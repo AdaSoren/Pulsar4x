@@ -1,0 +1,79 @@
+[
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "refining",
+      "Roles": ["refining"],
+      "Name": "Refining",
+      "EnergyPerPoint": 7
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "component-construction",
+      "Name": "Component Construction",
+      "EnergyPerPoint": 10
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "installation-construction",
+      "Name": "Installation Construction",
+      "EnergyPerPoint": 10
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "ordnance-construction",
+      "Roles": ["ordnance-construction"],
+      "Name": "Ordnance Construction",
+      "EnergyPerPoint": 10
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "ship-assembly",
+      "Roles": ["ship-assembly"],
+      "Name": "Ship Assembly",
+      "EnergyPerPoint": 5
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "agriculture",
+      "Roles": ["agriculture"],
+      "Name": "Agriculture",
+      "EnergyPerPoint": 1
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "manufacturing",
+      "Roles": ["manufacturing"],
+      "Name": "Manufacturing",
+      "EnergyPerPoint": 10
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "recycling",
+      "Name": "Recycling",
+      "EnergyPerPoint": 7
+    }
+  },
+  {
+    "Type": "IndustryType",
+    "Payload": {
+      "UniqueID": "advanced-recycling",
+      "Name": "Advanced Recycling",
+      "EnergyPerPoint": 25
+    }
+  }
+]

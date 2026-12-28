@@ -1,0 +1,58 @@
+using System;
+using GameEngine.Engine.Orders;
+using Pulsar4X.Components;
+using Pulsar4X.Engine;
+using Pulsar4X.Engine.Orders;
+
+namespace Pulsar4X.Storage
+{
+    public class AddComponentToStorageOrder : EntityAction
+    {
+        public override ActionLaneTypes ActionLanes => ActionLaneTypes.InteractWithSelf | ActionLaneTypes.InteractWithExternalEntity | ActionLaneTypes.InstantOrder;
+
+        public override bool IsBlocking => true;
+
+        public override string Name => "Add Component To Storage Order";
+
+        public override string Details => "Add a component to a cargo hold";
+
+        public ComponentInstance ComponentInstance { get; private set; }
+        public int Amount { get; private set; }
+
+        internal AddComponentToStorageOrder(Entity entity, ComponentInstance componentInstance, int amount = 1)
+        {
+            _entityCommanding = entity;
+            ComponentInstance = componentInstance;
+            Amount = amount;
+        }
+
+        public static AddComponentToStorageOrder Create(Entity entity, ComponentInstance componentInstance, int amount = 1)
+        {
+            var cmd = new AddComponentToStorageOrder(entity, componentInstance, amount)
+            {
+                RequestingFactionGuid = entity.FactionOwnerID,
+                EntityCommandingGuid = entity.Id,
+                CreatedDate = entity.Manager.ManagerSubpulses.StarSysDateTime,
+                UseActionLanes = false
+            };
+
+            return cmd;
+        }
+
+        public override EntityAction Clone()
+        {
+            throw new NotImplementedException();
+        }
+
+        internal override void Execute(DateTime atDateTime)
+        {
+            CargoTransferProcessor.AddCargoItems(EntityCommanding, ComponentInstance, Amount);
+            Succeed();
+        }
+
+        internal override bool IsValidCommand(Game game)
+        {
+            return true;
+        }
+    }
+}

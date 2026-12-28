@@ -1,0 +1,65 @@
+<Project Sdk="Microsoft.NET.Sdk" ToolsVersion="Current">
+  <PropertyGroup>
+    <!-- UI library; the executable shell is Pulsar4X.Client.Host (the composition root). -->
+    <OutputType>Library</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Pulsar4X.Client.Host" />
+    <InternalsVisibleTo Include="Pulsar4X.Tests" />
+  </ItemGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' " />
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' ">
+    <DefineConstants>DEBUG</DefineConstants>
+    <NoWarn>0414;0649;0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+
+    <PackageReference Include="Microsoft.Extensions.Configuration.Ini" Version="7.0.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Pulsar4X.Api\Pulsar4X.Api.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Copy all resource files with PreserveNewest -->
+    <Content Include="Resources\**\*.bmp;Resources\**\*.png;Resources\**\*.ico;Resources\**\*.ttf" Exclude="Resources\Portraits\**">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="Resources\Portraits\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <!-- The native libraries in Libs/<rid> are copied by the Host project: build/Natives.targets -->
+  <ItemGroup>
+    <Reference Include="ImGui.NET">
+      <HintPath>Libs\ImGui.NET.dll</HintPath>
+    </Reference>
+    <Reference Include="SDL3-CS">
+      <HintPath>Libs\SDL3-CS.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- Define a custom property for the data path -->
+    <AppDataPath Condition="'$(OS)' == 'Windows_NT'">$(APPDATA)\Pulsar4X\Pulsar4X</AppDataPath>
+    <AppDataPath Condition="'$(OS)' != 'Windows_NT'">$(HOME)/.local/share/Pulsar4X/Pulsar4X</AppDataPath>
+  </PropertyGroup>
+
+  <Target Name="CleanDataDirectory" BeforeTargets="PreBuildEvent">
+    <!--<RemoveDir Directories="$(OutputPath)Data" />-->
+  </Target>
+  <Target Name="CopyJsonData" AfterTargets="Build">
+    <ItemGroup>
+      <JsonDataFiles Include="..\GameData\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(JsonDataFiles)" DestinationFolder="$(AppDataPath)\Mods\%(RecursiveDir)" />
+  </Target>
+
+
+  <Import Project="$(MSBuildThisFileDirectory)../build/OrbitalMath.props" />
+</Project>

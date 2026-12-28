@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk" ToolsVersion="Current">
+  <PropertyGroup>
+    <Authors>Pulsar4XDevs</Authors>
+    <Company>Pulsar4X</Company>
+    <Product>Pulsar4x.Tests</Product>
+    <Version>1.0.0</Version>
+    <PackageId>Pulsar4X.Tests</PackageId>
+    <Nullable>enable</Nullable>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|AnyCPU' " />
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' " />
+  <ItemGroup>
+    <PackageReference Include="CoreCLR-NCalc" Version="2.2.113" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.7.2" />
+    <PackageReference Include="NUnit" Version="3.13.3" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="NUnit3TestAdapter" Version="4.5.0" />
+    <Compile Remove="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GameEngine\GameEngine.csproj" />
+    <ProjectReference Include="..\Pulsar4X.Damage.Abstractions\Pulsar4X.Damage.Abstractions.csproj" />
+    <!-- The new game menu path (mod loading + CreateGameCore) lives in the host; tests drive it directly. -->
+    <ProjectReference Include="..\Pulsar4X.Client.Host\Pulsar4X.Client.Host.csproj" />
+    <!-- The headless playthrough script parser and runner. -->
+    <ProjectReference Include="..\Pulsar4X.Playthrough\Pulsar4X.Playthrough.csproj" />
+    <!-- The browser bridge and the server program, driven over real HTTP and WebSockets. -->
+    <ProjectReference Include="..\Pulsar4X.Server.Web\Pulsar4X.Server.Web.csproj" />
+    <ProjectReference Include="..\Pulsar4X.Server.Host\Pulsar4X.Server.Host.csproj" />
+    <!-- A tiny damage engine plugin (and the library it depends on) the plugin loader tests load for real. Built, not referenced; it is copied below. -->
+    <ProjectReference Include="..\Pulsar4X.Tests.DamagePlugin\Pulsar4X.Tests.DamagePlugin.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- SDL itself, for tests that make a texture the way a window does on a headless (offscreen) renderer. -->
+    <Reference Include="SDL3-CS">
+      <HintPath>..\Pulsar4X.Client\Libs\SDL3-CS.dll</HintPath>
+    </Reference>
+    <!-- ImGui itself, for the Hit Replay export test that renders frames offscreen with a headless ImGui context. -->
+    <Reference Include="ImGui.NET">
+      <HintPath>..\Pulsar4X.Client\Libs\ImGui.NET.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <None Remove="mono_crash.197419f3c8.0.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="Data\MalformedData\Commander Name Theme - The Creators.json">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="Data\MalformedData\Minerals.json">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="Data\MalformedData\VersionInfo.vinfo">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="Data\Other\Minerals.json">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+    <None Update="Data\Other\VersionInfo.vinfo">
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+  <!-- Full-replace output Data so leftover official folders (e.g. old scenarios) cannot linger after GameData changes. Recopy this project's Data because CopyToOutputDirectory may already have run. -->
+  <Target Name="CopyJsonData" AfterTargets="Build">
+    <RemoveDir Directories="$(OutputPath)\Data" Condition="Exists('$(OutputPath)\Data')" />
+    <ItemGroup>
+      <JsonDataFiles Include="..\GameData\**\*" />
+      <TestDataFiles Include="Data\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(JsonDataFiles)" DestinationFolder="$(OutputPath)\Data\%(RecursiveDir)" />
+    <Copy SourceFiles="@(TestDataFiles)" DestinationFolder="$(OutputPath)\Data\%(RecursiveDir)" />
+  </Target>
+  <!-- The fixture plugin goes to damage-plugin-fixture/fixture-engine/ beside the tests, as a plugin folder would sit under damage-engines/. -->
+  <Target Name="CopyDamagePluginFixture" AfterTargets="Build">
+    <ItemGroup>
+      <FixturePluginFiles Include="..\Pulsar4X.Tests.DamagePlugin\bin\$(Configuration)\net10.0\*" />
+    </ItemGroup>
+    <RemoveDir Directories="$(OutputPath)\damage-plugin-fixture" Condition="Exists('$(OutputPath)\damage-plugin-fixture')" />
+    <Copy SourceFiles="@(FixturePluginFiles)" DestinationFolder="$(OutputPath)\damage-plugin-fixture\fixture-engine" />
+  </Target>
+  <Import Project="$(MSBuildThisFileDirectory)../build/OrbitalMath.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../build/DamageSim3D.props" />
+  <Import Project="$(MSBuildThisFileDirectory)../build/DamageSim3DCore.props" />
+</Project>
