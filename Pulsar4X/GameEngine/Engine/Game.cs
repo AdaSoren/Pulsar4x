@@ -155,6 +155,134 @@ namespace Pulsar4X.Engine
         [JsonProperty]
         public int LocalHumanFactionId { get; set; } = -1;
 
+        /// <summary>
+        /// Human factions beyond <see cref="LocalHumanFactionId"/> (multiplayer). Empty in every single-player
+        /// game and in saves from before multiplayer, so those behave exactly as before.
+        /// </summary>
+        [JsonProperty]
+        public HashSet<int> AdditionalHumanFactionIds { get; set; } = new();
+
+        /// <summary>How the shared clock is run when someone stops it. Saved with the game; the defaults are the
+        /// behaviour from before it existed, so old saves and single-player are unchanged.</summary>
+        [JsonProperty]
+        public Pulsar4X.Api.TimePolicy TimePolicy { get; set; } = new();
+
+        /// <summary>The rotating autosave: on or off, how often (game days) and how many files are kept. Saved with the game.
+        /// Default on, daily, 3 files. <see cref="Autosaver"/> does the work.</summary>
+        [JsonProperty]
+        public Pulsar4X.Api.AutosaveSettings Autosave { get; set; } = new();
+
+        /// <summary>Which game day the last autosave was taken for, and which file comes next. Saved, so a game loaded from
+        /// an autosave carries on the rotation (and does not save again straight away). Not part of the simulation.</summary>
+        [JsonProperty]
+        internal AutosaveProgress AutosaveProgress { get; set; } = new();
+
+        private GameAutosaver? _autosaver;
+
+        /// <summary>The autosave worker for this game (where it saves, the SM suspend hook, the result event). Not saved.</summary>
+        [JsonIgnore]
+        public GameAutosaver Autosaver => _autosaver ?? System.Threading.Interlocked.CompareExchange(ref _autosaver, new GameAutosaver(this), null) ?? _autosaver!;
+
+        /// <summary>When the next scheduled chunk starts (UTC), if the policy runs chunks. Saved, so a restart can catch up
+        /// on chunks missed while the host was down.</summary>
+        [JsonProperty]
+        public DateTime? NextChunkUtc { get; set; }
+
+        /// <summary>Persistent clock: the game date up to which each human faction was last played, to tell a returning player what they
+        /// missed. Kept up to date while they are connected, so a crash loses nothing the save does not.</summary>
+        [JsonProperty]
+        public System.Collections.Concurrent.ConcurrentDictionary<int, DateTime> LastPlayed { get; set; } = new();
+
+        /// <summary>How many connected players must agree before the host may enter Space Master on a hosted game. Saved with
+        /// the game like <see cref="TimePolicy"/>; the default (no vote) is the behaviour from before it existed.</summary>
+        [JsonProperty]
+        public Pulsar4X.Api.SmConsentPolicy SmConsentPolicy { get; set; } = new();
+
+        /// <summary>The SM action log every player sees (kinds, roles and anonymous counts only). Saved, newest
+        /// <see cref="MaxSmLogEntries"/> kept.</summary>
+        [JsonProperty]
+        public List<Pulsar4X.Api.SmLogEntry> SmLog { get; set; } = new();
+
+        public const int MaxSmLogEntries = 500;
+
+        /// <summary>Host-only and the rules for empires founded by joining players. Saved with the game like <see cref="TimePolicy"/>;
+        /// the default is the behaviour from before it existed (the host plays, nobody founds an empire).</summary>
+        [JsonProperty]
+        public Pulsar4X.Api.NewEmpirePolicy NewEmpires { get; set; } = new();
+
+        /// <summary>The starts set aside for new empires (<see cref="Pulsar4X.Api.NewEmpireSpawn.Premades"/>) not yet taken: each a star
+        /// system's id and the id of its homeworld. Saved.</summary>
+        [JsonProperty]
+        public List<Pulsar4X.Factions.PremadeStart> PremadeStarts { get; set; } = new();
+
+        /// <summary>The pre-made starts were set aside once (<see cref="Pulsar4X.Factions.NewcomerSpawner.ReservePremades"/>): a restart
+        /// does not set aside more when they are all taken. Saved.</summary>
+        [JsonProperty]
+        public bool PremadesSetAside { get; set; }
+
+        /// <summary>The faction whose player controls the clock, when set by the server host; otherwise the first human
+        /// (<see cref="LocalHumanFactionId"/>). Not saved: a server sets it at start.</summary>
+        [JsonIgnore]
+        public int? HostFactionId { get; set; }
+
+        /// <summary>The host's faction; -1 in a host-only game (<see cref="Pulsar4X.Api.NewEmpirePolicy.HostOnly"/>), where no faction is.</summary>
+        public int EffectiveHostFactionId => NewEmpires.HostOnly ? -1 : HostFactionId ?? LocalHumanFactionId;
+
+        /// <summary>The existing human factions that vote under the Majority trigger, whether or not anyone is connected.</summary>
+        private IEnumerable<int> VotingFactions()
+        {
+            if (!HasHumanFaction) yield break;
+            if (Factions.ContainsKey(LocalHumanFactionId)) yield return LocalHumanFactionId;
+            foreach (var id in AdditionalHumanFactionIds.OrderBy(i => i))
+                if (id != LocalHumanFactionId && Factions.ContainsKey(id)) yield return id;
+        }
+
+        /// <summary>How many human factions have halt on for <paramref name="type"/>, and how many there are.</summary>
+        public (int For, int Of) HaltVotes(Pulsar4X.Events.EventType type)
+        {
+            int of = 0, yes = 0;
+            foreach (var id in VotingFactions())
+            {
+                of++;
+                if (Factions[id].TryGetDataBlob<Pulsar4X.Factions.FactionInfoDB>(out var info)
+                    && info.EventLog != null && info.EventLog.HaltsOn(type))
+                    yes++;
+            }
+            return (yes, of);
+        }
+
+        /// <summary>
+        /// Whether the time policy lets <paramref name="factionId"/>'s halt on <paramref name="type"/> stop the shared
+        /// clock. Read live, so a host's change applies to the very next halt. With one human it is always true.
+        /// </summary>
+        internal bool PolicyAllowsHalt(int factionId, Pulsar4X.Events.EventType type)
+        {
+            if (TimePulse.RealtimeRate > 0) return false;   // the persistent clock stops for nobody's events
+            switch (TimePolicy.Trigger)
+            {
+                case Pulsar4X.Api.HaltTrigger.Host:
+                    return !HasHumanFaction || factionId == EffectiveHostFactionId;
+                case Pulsar4X.Api.HaltTrigger.Majority:
+                    var (yes, of) = HaltVotes(type);
+                    // With no human factions there is nobody to vote: treated as Any (the halt stops the clock).
+                    return of == 0 || yes * 2 > of;
+                default:
+                    return true;
+            }
+        }
+
+        /// <summary>True when the game has at least one human faction (false for headless runs and tests with none).</summary>
+        public bool HasHumanFaction => LocalHumanFactionId >= 0;
+
+        /// <summary>
+        /// Whether <paramref name="factionId"/> is played by a human: the local human faction or any of
+        /// <see cref="AdditionalHumanFactionIds"/>. Rules that treat "the player" differently from NPCs ask this,
+        /// so a game can have several players. In a one-human game it is the same test as
+        /// <c>factionId == LocalHumanFactionId</c>.
+        /// </summary>
+        public bool IsHumanFaction(int factionId)
+            => HasHumanFaction && (factionId == LocalHumanFactionId || AdditionalHumanFactionIds.Contains(factionId));
+
         /// <summary>This game's own event bus. Not saved: subscribers attach again after a load.</summary>
         [JsonIgnore]
         public EventManager Events { get; } = new();
@@ -216,6 +344,12 @@ namespace Pulsar4X.Engine
         {
             EntityIDCounter = _restoredEntityIdCounter;
             Ids.NextEntity = _restoredNextEntityId;
+            // A save may say "TimePolicy": null, or carry a policy this build cannot run: both fall back to the defaults.
+            if (TimePolicy == null || TimePolicy.Validate() != null) TimePolicy = new Pulsar4X.Api.TimePolicy();
+            if (SmConsentPolicy == null || SmConsentPolicy.Validate() != null) SmConsentPolicy = new Pulsar4X.Api.SmConsentPolicy();
+            if (NewEmpires == null || NewEmpires.Validate() != null) NewEmpires = new Pulsar4X.Api.NewEmpirePolicy();
+            PremadeStarts ??= new();
+            SmLog ??= new();
         }
 
         #region Current game on this thread
@@ -300,6 +434,9 @@ namespace Pulsar4X.Engine
 
             // The store's minerals and materials took cargoable ids while it loaded; this game's count after them.
             EntityIDCounter = modDataStore.Ids.NextCargo;
+            // A game from fresh setup asks players for SM consent (75%); a game read from a save keeps what it stored, or None
+            // when it stored nothing (the parameterless constructor above leaves the default). See SmConsentPolicy.NewGameDefault.
+            SmConsentPolicy = Pulsar4X.Api.SmConsentPolicy.NewGameDefault();
 
             using (EnterScope())
             {
@@ -413,12 +550,15 @@ namespace Pulsar4X.Engine
         /// Writes the save to <paramref name="path"/> (gzip-compressed json; the extension is the caller's), through a
         /// temporary file beside it so a failed save does not leave half a file in its place.
         /// </summary>
-        public static void SaveToFile(Game game, string path, bool compress = true)
+        /// <param name="setAutosaveBase">True (a player's Save or Save As) makes <paramref name="path"/> the game's save file: the
+        /// autosave files go beside it from now on (<see cref="GameAutosaver"/>). A server's backup copy passes false.</param>
+        public static void SaveToFile(Game game, string path, bool compress = true, bool setAutosaveBase = true)
         {
             string temp = path + ".tmp";
             using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
                 Save(game, file, compress);
             File.Move(temp, path, overwrite: true);
+            if (setAutosaveBase) game.Autosaver.SaveFilePath = path;
         }
 
         /// <summary>True when <paramref name="start"/> begins with the gzip magic bytes 1F 8B.</summary>
@@ -451,8 +591,11 @@ namespace Pulsar4X.Engine
         /// <summary><see cref="Load(Stream, Action{Game}?)"/> from a file: a gzip save or an older plain-json one.</summary>
         public static Game LoadFromFile(string path, Action<Game>? accept = null)
         {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16);
-            return Load(file, accept);
+            Game game;
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16))
+                game = Load(file, accept);
+            game.Autosaver.SaveFilePath = path;   // autosaves go beside the file the game was loaded from
+            return game;
         }
 
         public static Game Load(string json, Action<Game>? accept = null) => LoadWith(() => ReadGame(json), accept);
@@ -759,11 +902,11 @@ namespace Pulsar4X.Engine
                 }
             }
 
-            // A doom asteroid's impact pauses the player's clock (DoomAsteroidImpact halt, set by the client). The step
-            // ends an hour after the predicted date, by when the hourly DoomAsteroidProcessor has hit, so the pause lands
-            // there and not at the end of a long tick.
-            if (Factions.TryGetValue(LocalHumanFactionId, out var player) && player.TryGetDataBlob<FactionInfoDB>(out var playerInfo)
-                && playerInfo.EventLog != null && playerInfo.EventLog.HaltsOn(EventType.DoomAsteroidImpact))
+            // A doom asteroid's impact pauses the clock when a human player halts on it (DoomAsteroidImpact halt, set by the
+            // client). The step ends an hour after the predicted date, by when the hourly DoomAsteroidProcessor has hit, so
+            // the pause lands there and not at the end of a long tick.
+            if (Factions.Any(f => IsHumanFaction(f.Key) && f.Value.TryGetDataBlob<FactionInfoDB>(out var playerInfo)
+                && playerInfo.EventLog != null && playerInfo.EventLog.HaltsOn(EventType.DoomAsteroidImpact)))
             {
                 foreach (var doom in manager.GetAllDataBlobsOfType<Pulsar4X.DoomAsteroid.DoomsdayAsteroidDB>())
                 {
@@ -782,7 +925,7 @@ namespace Pulsar4X.Engine
         /// human faction recorded (headless, tests) lets any faction pause, as before.
         /// </summary>
         internal bool FactionCanHaltClock(int factionId)
-            => LocalHumanFactionId < 0 || factionId == LocalHumanFactionId;
+            => !HasHumanFaction || IsHumanFaction(factionId);
 
         bool FactionHaltsOn(Entity entity, EventType eventType)
         {

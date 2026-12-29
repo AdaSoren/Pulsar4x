@@ -197,7 +197,7 @@ public sealed class DamageService
         return false;
     }
 
-    /// <summary>Factions a player (not the space master) controls, plus the local human faction.</summary>
+    /// <summary>Factions a player (not the space master) controls, plus the human factions (the local one and, multiplayer, the others).</summary>
     HashSet<int> PlayerFactionIds()
     {
         var ids = new HashSet<int>();
@@ -206,6 +206,7 @@ public sealed class DamageService
                 ids.UnionWith(player.AccessRoles.Keys);
         if (_game.LocalHumanFactionId >= 0)
             ids.Add(_game.LocalHumanFactionId);
+        ids.UnionWith(_game.AdditionalHumanFactionIds);
         if (_game.GameMasterFaction != null)
             ids.Remove(_game.GameMasterFaction.Id);
         return ids;
