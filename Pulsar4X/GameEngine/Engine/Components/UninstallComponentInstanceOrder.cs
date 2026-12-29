@@ -1,0 +1,57 @@
+using System;
+using GameEngine.Engine.Orders;
+using Pulsar4X.Components;
+
+namespace Pulsar4X.Engine.Orders
+{
+    public class UninstallComponentInstanceOrder : EntityAction
+    {
+        public override ActionLaneTypes ActionLanes => ActionLaneTypes.InteractWithSelf | ActionLaneTypes.InteractWithExternalEntity | ActionLaneTypes.InstantOrder;
+
+        public override bool IsBlocking => true;
+
+        public override string Name => "Uninstall Component Instance";
+
+        public override string Details => "Remove a component from it's parent entity";
+
+        public ComponentInstance ComponentInstance { get; private set; }
+        public int Amount { get; private set; }
+
+        internal UninstallComponentInstanceOrder(Entity entity, ComponentInstance componentInstance, int amount = 1)
+        {
+            _entityCommanding = entity;
+            ComponentInstance = componentInstance;
+            Amount = amount;
+        }
+
+        public static UninstallComponentInstanceOrder Create(Entity entity, ComponentInstance componentInstance, int amount = 1)
+        {
+            var cmd = new UninstallComponentInstanceOrder(entity, componentInstance, amount)
+            {
+                RequestingFactionGuid = entity.FactionOwnerID,
+                EntityCommandingGuid = entity.Id,
+                CreatedDate = entity.Manager.ManagerSubpulses.StarSysDateTime,
+                UseActionLanes = false
+            };
+
+            return cmd;
+        }
+
+        public override EntityAction Clone()
+        {
+            throw new NotImplementedException();
+        }
+
+
+        internal override void Execute(DateTime atDateTime)
+        {
+            EntityCommanding.RemoveComponent(ComponentInstance);
+            Succeed();
+        }
+
+        internal override bool IsValidCommand(Game game)
+        {
+            return true;
+        }
+    }
+}

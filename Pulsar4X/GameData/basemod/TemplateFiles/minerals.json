@@ -1,0 +1,493 @@
+[
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "hydrocarbons",
+      "PartMatUniqueID": "kerosene",
+      "Name": "Hydrocarbons",
+      "Description": "Crude Oil, Coal and Natural Gas",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.3,
+      "VolumePerUnit": 0.0011111,
+      "Abundance": {
+        "Terrestrial": 0.2,
+        "GasGiant": 0.5,
+        "IceGiant": 0.6,
+        "Asteroid": 0.05,
+        "Comet": 0.3,
+        "DwarfPlanet": 0.4,
+        "Moon": 0.2,
+        "GasDwarf": 0.4
+      },
+      "LayerAbundance": {
+        "Mantle": 0.2,
+        "Seabed": 1.5
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "iron",
+      "PartMatUniqueID": "iron",
+      "Name": "Iron",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.388,
+      "VolumePerUnit": 0.0001270648,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.8,
+        "GasGiant": 0.01,
+        "IceGiant": 0.05,
+        "Asteroid": 0.3,
+        "Comet": 0.01,
+        "DwarfPlanet": 0.1,
+        "Moon": 0.2,
+        "GasDwarf": 0.01
+      },
+      "LayerAbundance": {
+        "Mantle": 0.8,
+        "Seabed": 0.25
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "aluminium",
+      "Name": "Aluminium",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "PartMatUniqueID": "aluminum",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.3,
+      "VolumePerUnit": 0.0003703703,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.7,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.1,
+        "Comet": 0.01,
+        "DwarfPlanet": 0.1,
+        "Moon": 0.1,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 0.6,
+        "Seabed": 0.1
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "copper",
+      "PartMatUniqueID": "copper",
+      "Name": "Copper",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 3.0,
+      "VolumePerUnit": 0.0001118568,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.0001,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.001,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.0005,
+        "Moon": 0.0001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.4,
+        "Seabed": 1.6
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "titanium",
+      "PartMatUniqueID": "titanium",
+      "Name": "Titanium",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 1.5,
+      "VolumePerUnit": 0.0002202643,
+      "ByProducts": {
+        "iron": 0.25,
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.005,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.001,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.002,
+        "Moon": 0.001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.3,
+        "Seabed": 1.2
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "lithium",
+      "PartMatUniqueID": "lithium",
+      "Name": "Lithium",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 5.0,
+      "VolumePerUnit": 0.0018691589,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.00002,
+        "GasGiant": 0.0,
+        "IceGiant": 0.001,
+        "Asteroid": 0.0001,
+        "Comet": 0.00001,
+        "DwarfPlanet": 0.00005,
+        "Moon": 0.00001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.2,
+        "Seabed": 1.3
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "chromium",
+      "PartMatUniqueID": "chromium",
+      "Name": "Chromium",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.8,
+      "VolumePerUnit": 0.0001388889,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.001,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.0005,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.0001,
+        "Moon": 0.0001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.8,
+        "Seabed": 0.2
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "fissionables",
+      "PartMatUniqueID": "uranium-oxide",
+      "Name": "Fissionables",
+      "Description": "Un-refined Fissionable Metals",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 10.0,
+      "VolumePerUnit": 0.0000531915,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.001,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.0001,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.0005,
+        "Moon": 0.0001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.5,
+        "Seabed": 0.15
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "silicon",
+      "PartMatUniqueID": "silicon",
+      "Name": "Silicon",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.1,
+      "VolumePerUnit": 0.000429185,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.9,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.3,
+        "Comet": 0.01,
+        "DwarfPlanet": 0.5,
+        "Moon": 0.2,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 0.9,
+        "Seabed": 0.15
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "graphite",
+      "PartMatUniqueID": "graphite",
+      "Name": "Graphite",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.5,
+      "VolumePerUnit": 0.00044,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.01,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.001,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.005,
+        "Moon": 0.001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 0.7,
+        "Seabed": 0.1
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "tungsten",
+      "PartMatUniqueID": "tungsten",
+      "Name": "Tungsten",
+      "Description": "A naturally-occurring mineral.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 20.0,
+      "VolumePerUnit": 0.000052,
+      "ByProducts": {
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.00001,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.000001,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.000005,
+        "Moon": 0.000001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.6,
+        "Seabed": 0.15
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "nickel",
+      "PartMatUniqueID": "nickel",
+      "Name": "Nickel",
+      "Description": "A naturally-occurring mineral in large deposits.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.45,
+      "VolumePerUnit": 0.000112259,
+      "ByProducts": {
+        "copper": 0.25,
+        "cobalt": 0.25,
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.008,
+        "GasGiant": 0.01,
+        "IceGiant": 0.03,
+        "Asteroid": 0.4,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.05,
+        "Moon": 0.01,
+        "GasDwarf": 0.01
+      },
+      "LayerAbundance": {
+        "Mantle": 2.0,
+        "Seabed": 2.0
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "water",
+      "Roles": ["water"],
+      "PartMatUniqueID": "water",
+      "Name": "Water",
+      "Description": "Essential for life, found in various forms across celestial bodies.",
+      "CargoTypeID": "fluid-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.188,
+      "VolumePerUnit": 0.001,
+      "Abundance": {
+        "Terrestrial": 0.5,
+        "GasGiant": 0.0,
+        "IceGiant": 0.5,
+        "Asteroid": 0.05,
+        "Comet": 0.8,
+        "DwarfPlanet": 0.3,
+        "Moon": 0.4,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 0.3,
+        "Seabed": 0
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "rare-earth-elements",
+      "PartMatUniqueID": "rare-earth-metal",
+      "Name": "Rare Earth Elements",
+      "Description": "A group of metals crucial for advanced technology and industry.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 15.0,
+      "VolumePerUnit": 0.00018,
+      "ByProducts": {
+        "fissionables": 0.25,
+        "regolith": 0.25
+      },
+      "Abundance": {
+        "Terrestrial": 0.0002,
+        "GasGiant": 0.0,
+        "IceGiant": 0.0,
+        "Asteroid": 0.0001,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.0001,
+        "Moon": 0.0001,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 1.7,
+        "Seabed": 1.4
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "regolith",
+      "PartMatUniqueID": "rock",
+      "Name": "Regolith",
+      "Description": "Loose, heterogeneous material covering solid rock on celestial bodies.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0, 
+      "ExtractionEnergy": 0.02,
+      "VolumePerUnit": 0.0004, 
+      "Abundance": {
+        "Terrestrial": 0.9,
+        "GasGiant": 0.0,
+        "IceGiant": 0.3,
+        "Asteroid": 0.8,
+        "Comet": 0.2,
+        "DwarfPlanet": 0.7,
+        "Moon": 0.8,
+        "GasDwarf": 0.0
+      },
+      "LayerAbundance": {
+        "Mantle": 0,
+        "Seabed": 0
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "cobalt",
+      "PartMatUniqueID": "cobalt",
+      "Name": "Cobalt",
+      "Description": "A hard blue-grey metal for batteries and superalloys. Found as a trace beside nickel, in laterites and magmatic sulfides, and in meteoritic nickel-iron.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 0.6,
+      "VolumePerUnit": 0.0001123596,
+      "Abundance": {
+        "Terrestrial": 0.0025,
+        "GasGiant": 0.002,
+        "IceGiant": 0.005,
+        "Asteroid": 0.02,
+        "Comet": 0.0,
+        "DwarfPlanet": 0.01,
+        "Moon": 0.002,
+        "GasDwarf": 0.002
+      },
+      "LayerAbundance": {
+        "Mantle": 1.0,
+        "Seabed": 1.8
+      }
+    }
+  },
+  {
+    "Type": "Mineral",
+    "Payload": {
+      "UniqueID": "spice",
+      "Roles": ["spice"],
+      "Name": "Spice",
+      "Description": "A rare luxury found only on Arrakis, in the Canopus system. Only a spice harvester gathers it. A colony that gets its spice is a little happier; one without it does not mind.",
+      "CargoTypeID": "general-storage",
+      "MassPerUnit": 1.0,
+      "ExtractionEnergy": 25,
+      "VolumePerUnit": 0.002,
+      "Abundance": {},
+      "LayerAbundance": {
+        "Mantle": 0,
+        "Seabed": 0
+      }
+    }
+  }
+]
