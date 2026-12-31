@@ -1,3 +1,4 @@
+using GameEngine.People;
 using Newtonsoft.Json;
 using Pulsar4X.Datablobs;
 
@@ -11,7 +12,24 @@ namespace Pulsar4X.Ships
 
         #region Properties
 
-        public int CommanderID { get; internal set; } = -1;
+        /// <summary>The captain, in the ship's active Captain seat (OfficerSeatsDB). Seating or clearing one boards or lands them in the crew count (ShipCrew.SyncCaptain).</summary>
+        [JsonIgnore]
+        public int CommanderID
+        {
+            get => _commanderID;
+            internal set
+            {
+                _commanderID = value;
+                if (OwningEntity != null)
+                {
+                    OfficerSeatsDB.SeatCaptain(OwningEntity, value);
+                    ShipCrew.SyncCaptain(OwningEntity);
+                }
+            }
+        }
+
+        // Saved under the old property name; loading sets the field, so it does not board anyone.
+        [JsonProperty("CommanderID")] int _commanderID = -1;
 
         public ShipDesign Design { get; private set; }
 

@@ -2,22 +2,293 @@
   {
     "Type": "ComponentTemplate",
     "Payload": {
-      "UniqueID": "warehouse-facility",
-      "Name": "Warehouse faciliy",
+      "UniqueID": "fluid-tank",
+      "Name": "Fluid Tank",
       "Formulas": {
-        "Description": "Stores General Cargo on a colony",
-        "Mass": "PropertyValue('Size Efficiency') * 1.5",
-        "Volume": "PropertyValue('Storage Volume') + PropertyValue('Size Efficiency')",
+        "Description": "A generic stainless fluid tank for ships. It holds one fluid at a time (water, waste water or oxygen): a fluid takes whole tanks, and an emptied tank can be filled with another fluid. Colony fluid storage is the Fluid Tank Farm; ship fuel tanks are separate.",
+        "Mass": "PropertyValue('Tank Volume') * 20 + 50",
+        "Volume": "PropertyValue('Tank Volume') * 1.1",
         "HTK": "0.5",
-        "CrewReq": "Max(1, PropertyValue('Size Efficiency') * 0.1)",
+        "CrewReq": "0",
         "ResearchCost": "0",
-        "CreditCost": "[Mass] * 0.12",
-        "BuildPointCost": "[Mass] * 4.5"
+        "CreditCost": "[Mass] * 0.1",
+        "BuildPointCost": "[Mass] * 0.2"
       },
       "ResourceCost": {
-        "iron": "[Mass] * 0.7",
-        "aluminium": "[Mass] * 0.2",
-        "plastic": "[Mass] * 0.1"
+        "pressure-vessel": "[Mass] * 0.80",
+        "fluid-system": "[Mass] * 0.20"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Site": {
+          "Kind": "fuel",
+          "Albedo": 0.5,
+          "Hardness": "Medium",
+          "HeightM": 8
+        },
+        "Zones": [
+          {
+            "Id": "tank-shell",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.05,
+            "W": 0.9,
+            "H": 0.9,
+            "Resources": {
+              "pressure-vessel": 1.0,
+              "fluid-system": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 1 }
+          },
+          {
+            "Id": "contents",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.1,
+            "W": 0.8,
+            "H": 0.8,
+            "Resources": {},
+            "Contents": "fuel",
+            "Rise": { "Form": "Block", "Top": 0.9 }
+          }
+        ],
+        "Hardpoints": []
+      },
+      "ComponentType":"Cargo Hold",
+      "MountType": "ShipComponent, ShipCargo",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "installation-construction",
+      "Properties": [
+        {
+          "Name": "Tank Volume",
+          "Units": "m^3",
+          "DescriptionFormula": "'Fluid the tank holds, m^3 (a tonne of water a m^3).'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "100000",
+          "MinFormula": "5",
+          "StepFormula": "5",
+          "PropertyFormula": "100"
+        },
+        {
+          "Name": "DBargsStor",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs('fluid-storage', PropertyValue('Tank Volume'))",
+          "AttributeType": "Pulsar4X.Storage.CargoStorageAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "fluid-tank-farm",
+      "Name": "Fluid Tank Farm",
+      "Formulas": {
+        "Description": "Bulk fluid storage on the ground: structural steel tanks at near-atmospheric pressure, with bunds, pipework and pumps. Each tank holds one fluid at a time (water, waste water or oxygen): a fluid takes whole tanks, and an emptied tank can be filled with another fluid. It carries no flight loads, so it is built from structural steel rather than pressure vessels and goes up far faster than a ship fluid tank. Colonies only; ship fluid tanks and ship fuel tanks are separate.",
+        "Mass": "PropertyValue('Tank Volume') * 20 + 50",
+        "Volume": "PropertyValue('Tank Volume') * 1.1",
+        "HTK": "0.5",
+        "CrewReq": "0",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.1",
+        "BuildPointCost": "[Mass] * 0.0225"
+      },
+      "ResourceCost": {
+        "structural-steel": "[Mass] * 0.80",
+        "fluid-system": "[Mass] * 0.20"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Site": {
+          "Kind": "fuel",
+          "Albedo": 0.4,
+          "Hardness": "Medium",
+          "HeightM": 8
+        },
+        "Zones": [
+          {
+            "Id": "bund-wall",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.02,
+            "Resources": {
+              "structural-steel": 0.1
+            },
+            "Rise": { "Form": "Wall", "Top": 0.15 }
+          },
+          {
+            "Id": "tank-west",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.04,
+            "W": 0.44,
+            "H": 0.85,
+            "Resources": {
+              "structural-steel": 1.0,
+              "fluid-system": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 1 }
+          },
+          {
+            "Id": "fluid-west",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.06,
+            "W": 0.4,
+            "H": 0.78,
+            "Resources": {},
+            "Contents": "fuel",
+            "Rise": { "Form": "Block", "Top": 0.9 }
+          },
+          {
+            "Id": "tank-east",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.52,
+            "W": 0.44,
+            "H": 0.85,
+            "Resources": {
+              "structural-steel": 1.0,
+              "fluid-system": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 1 }
+          },
+          {
+            "Id": "fluid-east",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.54,
+            "W": 0.4,
+            "H": 0.78,
+            "Resources": {},
+            "Contents": "fuel",
+            "Rise": { "Form": "Block", "Top": 0.9 }
+          }
+        ],
+        "Hardpoints": []
+      },
+      "ComponentType":"Cargo Hold",
+      "MountType": "PlanetInstallation",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "installation-construction",
+      "Properties": [
+        {
+          "Name": "Tank Volume",
+          "Units": "m^3",
+          "DescriptionFormula": "'Fluid the tank holds, m^3 (a tonne of water a m^3).'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "100000",
+          "MinFormula": "5",
+          "StepFormula": "5",
+          "PropertyFormula": "100"
+        },
+        {
+          "Name": "DBargsStor",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs('fluid-storage', PropertyValue('Tank Volume'))",
+          "AttributeType": "Pulsar4X.Storage.CargoStorageAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "warehouse-facility",
+      "Name": "Prefab Warehouse",
+      "Formulas": {
+        "Description": "A freightable general-cargo store, volume capped at 2000; the site warehouse is the large twin. Drop pods land it one way on a colony with no Spaceport, packed for a Construction Office to assemble.",
+        "Mass": "200 + PropertyValue('Storage Volume') * 2",
+        "Volume": "PropertyValue('Storage Volume') + PropertyValue('Size Efficiency')",
+        "HTK": "0.5",
+        "CrewReq": "Max(1, PropertyValue('Size Efficiency') * 0.1 * Pow(PropertyValue('Storage Volume') / 500, -0.25))",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.12 * Pow(PropertyValue('Storage Volume') / 500, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Storage Volume') / 500, 0.15)"
+      },
+      "ResourceCost": {
+        "light-structure": "[Mass] * 0.75",
+        "electric-motor": "[Mass] * 0.10",
+        "power-harness": "[Mass] * 0.05",
+        "control-unit": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Site": {
+          "Kind": "storage",
+          "Albedo": 0.6,
+          "Hardness": "Light",
+          "HeightM": 6
+        },
+        "Zones": [
+          {
+            "Id": "shed-wall",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.02,
+            "W": 0.8,
+            "H": 0.9,
+            "Thickness": 0.04,
+            "Resources": {
+              "light-structure": 2.0,
+              "power-harness": 1.0,
+              "electric-motor": 1.0,
+              "control-unit": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 1 }
+          },
+          {
+            "Id": "goods",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.74,
+            "H": 0.8,
+            "Resources": {  },
+            "Contents": "cargo",
+            "Rise": { "Form": "Block", "Top": 0.85 }
+          },
+          {
+            "Id": "loading-dock",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.84,
+            "W": 0.14,
+            "H": 0.6,
+            "Resources": {
+              "power-harness": 0.3,
+              "light-structure": 0.3
+            },
+            "Rise": { "Form": "Block", "Top": 0.2 }
+          }
+        ],
+        "Hardpoints": []
       },
       "ComponentType":"Cargo Hold",
       "MountType": "ShipCargo, PlanetInstallation",
@@ -25,17 +296,168 @@
       "IndustryTypeID": "installation-construction",
       "Properties": [
         {
+          "Name": "DBargsDropPod",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(750, 12)",
+          "AttributeType": "Pulsar4X.Storage.DropPodAtb"
+        },
+        {
+          "Name": "Power Draw",
+          "Better": "Lower",
+          "Units": "kW",
+          "DescriptionFormula": "'0.5 W per cubic metre of storage (automated, low light).'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "(PropertyValue('Storage Volume') * 0.0005) * Pow(PropertyValue('Storage Volume') / 500, -0.15)"
+        },
+        {
+          "Name": "DBargsPower",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Power Draw'), 3)",
+          "AttributeType": "Pulsar4X.Energy.PowerConsumerAtb"
+        },
+        {
           "Name": "Storage Volume",
           "DescriptionFormula": "'Larger cargo holds store more goods'",
           "GuiHint": "GuiSelectionMaxMinInt",
           "DataDict": {},
-          "MaxFormula": "10000",
+          "MaxFormula": "2000",
           "MinFormula": "10",
           "StepFormula": "100",
           "PropertyFormula": "500"
         },
         {
           "Name": "Size Efficiency",
+          "Better": "Higher",
+          "DescriptionFormula": "'The amount of volume taken up by racking, office space etc.'",
+          "GuiHint": "GuiTextDisplay",
+          "DataDict": {},
+          "PropertyFormula": "Max(1, PropertyValue('Storage Volume') * 0.01)"
+        },
+        {
+          "Name": "DBargsStor",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs('general-storage', PropertyValue('Storage Volume'))",
+          "AttributeType": "Pulsar4X.Storage.CargoStorageAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "warehouse-site",
+      "Name": "Warehouse",
+      "Formulas": {
+        "Description": "A site-built general-cargo store. Assembled in place. It cannot be freighted.",
+        "Mass": "PropertyValue('Size Efficiency') * 4",
+        "Volume": "PropertyValue('Storage Volume') + PropertyValue('Size Efficiency')",
+        "HTK": "0.5",
+        "CrewReq": "Max(10, PropertyValue('Size Efficiency') * 0.025 * Pow(PropertyValue('Storage Volume') / 1000000, -0.25))",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.12 * Pow(PropertyValue('Storage Volume') / 1000000, 0.1)",
+        "BuildPointCost": "8000 * Pow(PropertyValue('Storage Volume') / 1000000, 1.15)"
+      },
+      "ResourceCost": {
+        "structural-steel": "[Mass] * 0.60",
+        "space-crete": "[Mass] * 0.30",
+        "electric-motor": "[Mass] * 0.05",
+        "power-harness": "[Mass] * 0.05"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.5
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Site": {
+          "Kind": "storage",
+          "Albedo": 0.4,
+          "Hardness": "Medium",
+          "HeightM": 12
+        },
+        "Zones": [
+          {
+            "Id": "shed-wall",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.02,
+            "W": 0.8,
+            "H": 0.9,
+            "Thickness": 0.04,
+            "Resources": {
+              "space-crete": 1.0,
+              "structural-steel": 1.0,
+              "electric-motor": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 1 }
+          },
+          {
+            "Id": "goods",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.74,
+            "H": 0.8,
+            "Resources": {  },
+            "Contents": "cargo",
+            "Rise": { "Form": "Block", "Top": 0.85 }
+          },
+          {
+            "Id": "loading-dock",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.84,
+            "W": 0.14,
+            "H": 0.6,
+            "Resources": {
+              "space-crete": 0.3,
+              "power-harness": 0.3,
+              "structural-steel": 0.3
+            },
+            "Rise": { "Form": "Block", "Top": 0.2 }
+          }
+        ],
+        "Hardpoints": []
+      },
+      "ComponentType":"Cargo Hold",
+      "MountType": "PlanetInstallation",
+      "CargoTypeID": "None",
+      "IndustryTypeID": "installation-construction",
+      "Properties": [
+        {
+          "Name": "Power Draw",
+          "Better": "Lower",
+          "Units": "kW",
+          "DescriptionFormula": "'0.5 W per cubic metre of storage (automated, low light).'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "(PropertyValue('Storage Volume') * 0.0005) * Pow(PropertyValue('Storage Volume') / 1000000, -0.15)"
+        },
+        {
+          "Name": "DBargsPower",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Power Draw'), 3)",
+          "AttributeType": "Pulsar4X.Energy.PowerConsumerAtb"
+        },
+        {
+          "Name": "Storage Volume",
+          "DescriptionFormula": "'Larger cargo holds store more goods'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "10000000",
+          "MinFormula": "10000",
+          "StepFormula": "10000",
+          "LogScale": true,
+          "PropertyFormula": "1000000"
+        },
+        {
+          "Name": "Size Efficiency",
+          "Better": "Higher",
           "DescriptionFormula": "'The amount of volume taken up by racking, office space etc.'",
           "GuiHint": "GuiTextDisplay",
           "DataDict": {},
@@ -54,22 +476,82 @@
     "Type": "ComponentTemplate",
     "Payload": {
       "UniqueID": "general-cargo-hold",
-      "Name": "General Cargo Hold",
+      "Name": "Cargo Hold",
       "Formulas": {
         "Description": "Stores General Cargo on ships",
         "Mass": "PropertyValue('Size Efficiency') * 1.0",
         "Volume": "PropertyValue('Storage Volume') + PropertyValue('Size Efficiency')",
         "HTK": "0.5",
-        "CrewReq": "Max(1, PropertyValue('Size Efficiency') * 0.1)",
+        "CrewReq": "Max(1, 0.33 * Pow(PropertyValue('Size Efficiency'), 0.7))",
         "ResearchCost": "0",
-        "CreditCost": "[Mass] * 0.12",
-        "BuildPointCost": "[Mass] * 4.5"
+        "CreditCost": "[Mass] * 0.12 * Pow(PropertyValue('Storage Volume') / 500, 0.1)",
+        "BuildPointCost": "[Mass] * 0.25 * Pow(PropertyValue('Storage Volume') / 500, 0.15)"
       },
       "ResourceCost": {
-        "stainless-steel": "[Mass] * 0.5",
-        "aluminium": "[Mass] * 0.2",
-        "titanium": "[Mass] * 0.1",
-        "plastic": "[Mass] * 0.2"
+        "structural-steel": "[Mass] * 0.30",
+        "light-structure": "[Mass] * 0.55",
+        "electric-motor": "[Mass] * 0.10",
+        "control-unit": "[Mass] * 0.05"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.5,
+          "Height": 0.8
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0,
+          "SideDoors": true
+        },
+        "Form": "Column",
+        "Zones": [
+          {
+            "Id": "wall",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.05,
+            "Resources": {
+              "structural-steel": 1.0,
+              "light-structure": 1.0
+            }
+          },
+          {
+            "Id": "cargo-handling",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.1,
+            "H": 0.9,
+            "Resources": {
+              "electric-motor": 1.0,
+              "control-unit": 1.0,
+              "light-structure": 0.2
+            }
+          },
+          {
+            "Id": "contents",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.15,
+            "W": 0.8,
+            "H": 0.9,
+            "Resources": {},
+            "Contents": "cargo"
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "hatch",
+            "Kind": "cargo",
+            "X": 1.0,
+            "Y": 0.5,
+            "Faces": "Fore"
+          }
+        ]
       },
       "ComponentType":"Cargo Hold",
       "MountType": "ShipComponent, ShipCargo",
@@ -88,6 +570,7 @@
         },
         {
           "Name": "Size Efficiency",
+          "Better": "Higher",
           "DescriptionFormula": "'The amount of tonnage taken up by racking, office space etc.'",
           "GuiHint": "GuiTextDisplay",
           "DataDict": {},
@@ -105,68 +588,492 @@
   {
     "Type": "ComponentTemplate",
     "Payload": {
-      "UniqueID": "spaceport",
-      "Name": "Space Port",
+      "UniqueID": "crew-quarters",
+      "Name": "Crew Quarters",
       "Formulas": {
-        "Description": "Facility for transporting cargo and fuel to ships from the surface of a planet",
-        "Mass": "PropertyValue('Size') * 1.0",
-        "Volume": "PropertyValue('Size')",
+        "Description": "Bunks, lockers and a share of galley and washroom for the ship's own crew. A ship needs a bunk for every crew member the parts need. The bridge has its own cabins for officers. Bigger quarters share more, so each berth weighs less.",
+        "Mass": "250 * Pow(PropertyValue('Berths'), 0.85)",
+        "Volume": "[Mass] * 0.1",
         "HTK": "0.5",
-        "CrewReq": "Max(1, PropertyValue('Size') * 0.1)",
+        "CrewReq": "0.02 * Pow(PropertyValue('Berths'), 0.7)",
         "ResearchCost": "0",
         "CreditCost": "[Mass] * 0.12",
-        "BuildPointCost": "[Mass] * 4.5"
+        "BuildPointCost": "[Mass] * 0.5"
       },
       "ResourceCost": {
-        "iron": "[Mass] * 0.4",
-        "stainless-steel": "[Mass] * 0.3",
-        "aluminium": "[Mass] * 0.1",
-        "titanium": "[Mass] * 0.1",
-        "plastic": "[Mass] * 0.1"
+        "pressure-vessel": "[Mass] * 0.40",
+        "light-structure": "[Mass] * 0.35",
+        "fluid-system": "[Mass] * 0.15",
+        "power-harness": "[Mass] * 0.10"
       },
-      "ComponentType":"Cargo Hold",
-      "MountType": "ShipCargo, PlanetInstallation",
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.5
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "pressure-hull",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.06,
+            "Resources": {
+              "pressure-vessel": 1.0
+            }
+          },
+          {
+            "Id": "berths",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.06,
+            "W": 0.68,
+            "H": 0.88,
+            "Resources": {
+              "light-structure": 1.0,
+              "power-harness": 0.4
+            },
+            "Contents": "crew"
+          },
+          {
+            "Id": "life-support",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.74,
+            "W": 0.2,
+            "H": 0.88,
+            "Resources": {
+              "fluid-system": 1.0,
+              "power-harness": 0.6
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "hatch",
+            "Kind": "mount",
+            "X": 0.0,
+            "Y": 0.5,
+            "Faces": "Aft"
+          }
+        ]
+      },
+      "ComponentType": "Habitation",
+      "MountType": "ShipComponent, ShipCargo",
       "CargoTypeID": "general-storage",
       "IndustryTypeID": "installation-construction",
       "Properties": [
         {
-          "Name": "Size",
-          "DescriptionFormula": "'(Volume) - Larger facility transports more goods'",
+          "Name": "Berths",
+          "DescriptionFormula": "'How many crew these quarters sleep'",
           "GuiHint": "GuiSelectionMaxMinInt",
           "DataDict": {},
-          "MaxFormula": "2000000",
-          "MinFormula": "2000",
-          "StepFormula": "100",
-          "PropertyFormula": "12000"
-        },
-        {
-          "Name": "Rate vs Range",
-          "DescriptionFormula": "'How much shuttle space should be used for cargo vs fuel'",
-          "GuiHint": "GuiSelectionMaxMinInt",
-          "DataDict": {},
-          "MaxFormula": "9",
+          "MaxFormula": "1000",
           "MinFormula": "1",
           "StepFormula": "1",
-          "PropertyFormula": "5"
+          "LogScale": true,
+          "PropertyFormula": "10"
+        },
+        {
+          "Name": "Life Support at Full Berths",
+          "Units": "kW",
+          "DescriptionFormula": "'Life support with every berth filled: 1 kW per crew x the Closed-Loop Life Support factor at design time. Display only; the ship books life support for the crew actually aboard.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Berths') * TechData('tech-life-support-efficiency')"
+        },
+        {
+          "Name": "DBargs",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Berths'))",
+          "AttributeType": "Pulsar4X.Ships.CrewQuartersAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "passenger-hold",
+      "Name": "Passenger Quarters",
+      "Formulas": {
+        "Description": "Cabins, seats and a share of galley and washroom for people in transit between colonies. Packed tighter than crew quarters: each berth is four fifths of a crew berth, about 100 kg and 10 m^3 at 100 berths, less in bigger quarters. Each passenger aboard draws life support like a crew member, 1 kW x the Closed-Loop Life Support factor. A passenger (about 100 kg) is carried on top. Holds no freight.",
+        "Mass": "200 * Pow(PropertyValue('Berths'), 0.85)",
+        "Volume": "[Mass] * 0.1",
+        "HTK": "0.5",
+        "CrewReq": "Max(1, 0.06 * Pow(PropertyValue('Berths'), 0.7))",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.12",
+        "BuildPointCost": "[Mass] * 0.5"
+      },
+      "ResourceCost": {
+        "pressure-vessel": "[Mass] * 0.40",
+        "light-structure": "[Mass] * 0.35",
+        "fluid-system": "[Mass] * 0.15",
+        "power-harness": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.5
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "pressure-hull",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.06,
+            "Resources": {
+              "pressure-vessel": 1.0
+            }
+          },
+          {
+            "Id": "cabins",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.06,
+            "W": 0.68,
+            "H": 0.88,
+            "Resources": {
+              "light-structure": 1.0,
+              "power-harness": 0.4
+            },
+            "Contents": "crew"
+          },
+          {
+            "Id": "life-support",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.74,
+            "W": 0.2,
+            "H": 0.88,
+            "Resources": {
+              "fluid-system": 1.0,
+              "power-harness": 0.6
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "hatch",
+            "Kind": "mount",
+            "X": 0.0,
+            "Y": 0.5,
+            "Faces": "Aft"
+          }
+        ]
+      },
+      "ComponentType":"Cargo Hold",
+      "MountType": "ShipComponent, ShipCargo",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "installation-construction",
+      "Properties": [
+        {
+          "Name": "Berths",
+          "DescriptionFormula": "'How many people this hold can carry'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "200000",
+          "MinFormula": "10",
+          "StepFormula": "10",
+          "LogScale": true,
+          "PropertyFormula": "100"
+        },
+        {
+          "Name": "Life Support at Full Berths",
+          "Units": "kW",
+          "DescriptionFormula": "'Life support with every berth filled: 1 kW per passenger x the Closed-Loop Life Support factor at design time. Display only; the ship books life support for the passengers actually aboard.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Berths') * TechData('tech-life-support-efficiency')"
+        },
+        {
+          "Name": "DBargsStor",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs('passenger-storage', PropertyValue('Berths') * 0.065)",
+          "AttributeType": "Pulsar4X.Storage.CargoStorageAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "spaceport",
+      "Name": "Spaceport",
+      "Formulas": {
+        "Description": "A site-built launch site. Its pads fly cargo rockets between the colony and orbit, off Earth and other worlds only a Spaceport can lift from, and launch the colony's finished shipyard hulls, one ship a pad at a time, burning the design's Launch Fuel. Launch Pads sets the rate; Payload Class and Rated Delta-v set how much each launch lifts, how far, and the size of each pad. It stores half its size. Assembled in place. It cannot be freighted.",
+        "Mass": "PropertyValue('Size') * 2.5",
+        "Volume": "PropertyValue('Size')",
+        "HTK": "0.5",
+        "CrewReq": "Max(40, PropertyValue('Size') * 0.006 * Pow(PropertyValue('Size') / 100000, -0.25))",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.12 * Pow(PropertyValue('Size') / 100000, 0.1)",
+        "BuildPointCost": "8000 * Pow(PropertyValue('Size') / 100000, 1.15)"
+      },
+      "ResourceCost": {
+        "structural-steel": "[Mass] * 0.50",
+        "space-crete": "[Mass] * 0.30",
+        "fluid-system": "[Mass] * 0.05",
+        "power-harness": "[Mass] * 0.05",
+        "control-unit": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Site": {
+          "Kind": "spaceport",
+          "Albedo": 0.35,
+          "Hardness": "Heavy",
+          "HeightM": 20,
+          "AreaProperty": "Ground Area"
+        },
+        "Zones": [
+          {
+            "Id": "pad-west",
+            "Side": "Port",
+            "Op": "disc",
+            "X": 0.02,
+            "W": 0.3,
+            "H": 0.55,
+            "Resources": {
+              "space-crete": 1.0,
+              "structural-steel": 1.0
+            },
+            "Rise": { "Form": "Block", "Top": 0.04 }
+          },
+          {
+            "Id": "pad-east",
+            "Side": "Port",
+            "Op": "disc",
+            "X": 0.34,
+            "W": 0.3,
+            "H": 0.55,
+            "Resources": {
+              "space-crete": 1.0,
+              "structural-steel": 1.0
+            },
+            "Rise": { "Form": "Block", "Top": 0.04 }
+          },
+          {
+            "Id": "apron",
+            "Side": "Starboard",
+            "Op": "rect",
+            "X": 0.02,
+            "W": 0.62,
+            "H": 0.38,
+            "Resources": {
+              "space-crete": 0.5
+            },
+            "Rise": { "Form": "Block", "Top": 0.02 }
+          },
+          {
+            "Id": "terminal",
+            "Side": "Port",
+            "Op": "rect",
+            "X": 0.68,
+            "W": 0.3,
+            "H": 0.42,
+            "Resources": {
+              "structural-steel": 1.0,
+              "power-harness": 1.0,
+              "fluid-system": 1.0,
+              "control-unit": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 0.6 }
+          },
+          {
+            "Id": "cargo-shed",
+            "Side": "Starboard",
+            "Op": "shell",
+            "X": 0.68,
+            "W": 0.3,
+            "H": 0.5,
+            "Thickness": 0.03,
+            "Resources": {
+              "structural-steel": 1.0
+            },
+            "Rise": { "Form": "Hall", "Top": 0.8 }
+          },
+          {
+            "Id": "cargo",
+            "Side": "Starboard",
+            "Op": "rect",
+            "X": 0.7,
+            "W": 0.26,
+            "H": 0.44,
+            "Resources": {  },
+            "Contents": "cargo",
+            "Rise": { "Form": "Block", "Top": 0.7 }
+          }
+        ],
+        "Hardpoints": []
+      },
+      "ComponentType":"Cargo Hold",
+      "MountType": "PlanetInstallation",
+      "CargoTypeID": "None",
+      "IndustryTypeID": "installation-construction",
+      "RetiredPropertyNames": [ "Launch Vehicle" ],
+      "Properties": [
+        {
+          "Name": "Power Draw",
+          "Better": "Lower",
+          "Units": "kW",
+          "DescriptionFormula": "'Pad services, cranes and transfer handling, 2.5 W per m3 of the port.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "(PropertyValue('Size') * 0.0025) * Pow(PropertyValue('Size') / 100000, -0.15)"
+        },
+        {
+          "Name": "DBargsPower",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Power Draw'), 2)",
+          "AttributeType": "Pulsar4X.Energy.PowerConsumerAtb"
+        },
+        {
+          "Name": "Launch Pads",
+          "DescriptionFormula": "'How many launch pads, each flying one launch vehicle at a time. Each adds its payload every turnaround, launches one ship at a time, and the port grows by one pad lot.'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "40",
+          "MinFormula": "1",
+          "StepFormula": "1",
+          "PropertyFormula": "4"
+        },
+        {
+          "Name": "Payload Class",
+          "Units": "t",
+          "DescriptionFormula": "'Cargo one launch carries at the rated delta-v.\\nOn shorter hops the vehicle holds up to twice that.\\nA bigger class needs bigger pads. Shipyard Slip Maximum Size raises the limit, to 220 t.'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "Min(Floor((TechData('tech-shipyard-slip-max-size') + 95000) / 1000), 220)",
+          "MinFormula": "10",
+          "StepFormula": "5",
+          "PropertyFormula": "50"
+        },
+        {
+          "Name": "Rated Delta-v",
+          "Units": "m/s",
+          "DescriptionFormula": "'Delta-v at which a launch carries its full ' + PropertyValue('Payload Class') + ' t, the climb included.\\nNearer orbits take up to ' + PropertyValue('Vehicle Max Payload') + ' t, further ones less. A higher rating needs bigger pads.\\nTo low orbit: Earth about 9800 m/s, Mars 4700, Luna 1900.'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "Floor(18000 * PropertyValue('Engine Factor'))",
+          "MinFormula": "1000",
+          "StepFormula": "100",
+          "PropertyFormula": "14000"
+        },
+        {
+          "Name": "Engine Factor",
+          "GuiHint": "None",
+          "PropertyFormula": "(3615 + TechData('tech-conventional-engine-exhaust-velocity')) / 3615.0 / TechData('tech-conventional-engine-fuel-consumption')"
+        },
+        {
+          "Name": "Vehicle Exhaust Velocity",
+          "Units": "m/s",
+          "GuiHint": "None",
+          "PropertyFormula": "3615 * PropertyValue('Engine Factor')"
+        },
+        {
+          "Name": "Vehicle Max Payload",
+          "Units": "t",
+          "DescriptionFormula": "'The most cargo one launch vehicle holds, however short the hop.'",
+          "GuiHint": "None",
+          "PropertyFormula": "PropertyValue('Payload Class') * 2"
+        },
+        {
+          "Name": "Vehicle Dry Mass",
+          "Units": "t",
+          "GuiHint": "None",
+          "PropertyFormula": "PropertyValue('Payload Class') * 0.5"
+        },
+        {
+          "Name": "Pad Volume",
+          "Units": "m^3",
+          "GuiHint": "None",
+          "PropertyFormula": "22500 * (PropertyValue('Payload Class') / 50.0) * Pow(PropertyValue('Rated Delta-v') / (14000 * PropertyValue('Engine Factor')), 1.5)"
+        },
+        {
+          "Name": "Ship Launch Mass",
+          "Better": "Higher",
+          "Units": "kg",
+          "DescriptionFormula": "'Heaviest ship a pad lifts off Earth, 220 t at most.\\nRated delta-v to spare above the climb lifts a heavier ship, up to twice the payload class.\\nEasier climbs lift more (1.7 times off Mars, 3.7 off Luna). The rated delta-v must reach low orbit.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "Min(220000, 1000 * Max(PropertyValue('Payload Class'), Min(PropertyValue('Vehicle Max Payload'), (PropertyValue('Vehicle Dry Mass') + PropertyValue('Payload Class')) * (Exp(PropertyValue('Rated Delta-v') / PropertyValue('Vehicle Exhaust Velocity')) - 1) / (Exp(9400 / PropertyValue('Vehicle Exhaust Velocity')) - 1) - PropertyValue('Vehicle Dry Mass'))))"
+        },
+        {
+          "Name": "Launch Fuel",
+          "DescriptionFormula": "'The propellant the pads burn to lift a ship to orbit.'",
+          "GuiHint": "GuiFuelTypeSelection",
+          "DataDict": {
+            "fuel-storage": "'conventional'"
+          },
+          "PropertyFormula": "UniqueID('rp-1')"
+        },
+        {
+          "Name": "DBargsLaunch",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Ship Launch Mass'), PropertyValue('Launch Fuel'), PropertyValue('Launch Pads') * 1.0, PropertyValue('Rated Delta-v') * 1.0)",
+          "AttributeType": "Pulsar4X.Ships.LaunchComplexAtb"
+        },
+        {
+          "Name": "Size",
+          "Units": "m^3",
+          "DescriptionFormula": "'(Volume) 10000 m3 of control, fuel farm and cargo halls, and a lot for each pad.'",
+          "GuiHint": "None",
+          "PropertyFormula": "10000 + PropertyValue('Launch Pads') * PropertyValue('Pad Volume')"
         },
         {
           "Name": "Transfer Rate",
+          "Better": "Higher",
           "Units": "kg/s",
-          "DescriptionFormula": "'The rate at which cargo can be loaded an unloaded from this facility to a target'",
+          "DescriptionFormula": "'Cargo the pads move a second at the rated delta-v: a payload from each pad every turnaround, an hour at first. Construction Automation (faster handling) shortens the turnaround.'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "0.00075 * (PropertyValue('Size') * 0.5 + PropertyValue('Size') * 0.5 * PropertyValue('Rate vs Range') * 0.1)"
-        },
-        {
-          "Name": "Transfer Range",
-          "DescriptionFormula": "'How much deltaV can the shuttles housed by this facility expend to get a cargo load to a target'",
-          "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "1.0 * (PropertyValue('Size') * 0.5 - PropertyValue('Size') * 0.5 * PropertyValue('Rate vs Range') * 0.1)"
+          "PropertyFormula": "PropertyValue('Launch Pads') * PropertyValue('Payload Class') * 1000 / (3600 * (0.5 + 0.5 * TechData('tech-construction-automation')))"
         },
         {
           "Name": "DBArgsXfer",
           "GuiHint": "None",
-          "PropertyFormula": "AtbConstrArgs(PropertyValue('Transfer Rate'), PropertyValue('Transfer Range'))",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Transfer Rate'), PropertyValue('Rated Delta-v'), PropertyValue('Vehicle Exhaust Velocity'), PropertyValue('Payload Class') * 1000, PropertyValue('Vehicle Max Payload') * 1000, PropertyValue('Vehicle Dry Mass') * 1000)",
           "AttributeType": "Pulsar4X.Storage.CargoTransferAtb"
+        },
+        {
+          "Name": "Stored Volume",
+          "Better": "Higher",
+          "DescriptionFormula": "'Cargo volume this port keeps on the ground.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Size') * 0.5"
+        },
+        {
+          "Name": "DBargsStor",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(UniqueID('general-storage'), PropertyValue('Stored Volume'))",
+          "AttributeType": "Pulsar4X.Storage.CargoStorageAtb"
+        },
+        {
+          "Name": "Ground Area",
+          "Units": "m²",
+          "DescriptionFormula": "'Ground the facility covers, m²: its lot on the colony layout (Colony window, Layout tab).'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Size') * 0.5"
         }
       ]
     }
@@ -177,20 +1084,116 @@
       "UniqueID": "cargo-Shuttlebay",
       "Name": "Cargo Shuttlebay",
       "Formulas": {
-        "Description": "A shuttlebay on a ship dedicated to transfering cargo and fuel, comes with shuttle!",
-        "Mass": "PropertyValue('Size') * 1.5",
-        "Volume": "PropertyValue('Size')",
+        "Description": "A shuttlebay across the ship carrying its own cargo shuttles, a shuttle-sized armoured door for each shuttle position on each side, for moving cargo and fuel to and from other ships and colonies. Shuttle Count sets how many shuttles (the rate and the bay's size); Shuttle Class sets which: Light (3 t payload, 500 m/s), Standard (10 t, 1500 m/s), or Long-range (12 t, 3000 m/s; needs Composite Materials). Lifting cargo off the surface of a world with an atmosphere, or one that takes more than 2.5 km/s to reach orbit, needs a Spaceport on that colony. To land cargo on a colony with no Spaceport that the shuttles cannot reach, pack it in drop pods when loading it: the shuttles push the pods out from low orbit and they come down one way. The shuttles are chemical rockets (Chemical Rocketry): Rocket Engine Exhaust Velocity and Rocket Engine Fuel Consumption lengthen their reach, Construction Automation shortens their round trips. Composite Materials also lightens the bay and the shuttles by 15%.",
+        "Mass": "1.5 * PropertyValue('Bay Volume') * PropertyValue('Composite Factor') + PropertyValue('Door Count') * PropertyValue('Door Width') * PropertyValue('Door Height') * 20 + PropertyValue('Shuttle Count') * PropertyValue('Shuttle Dry Mass') * 1000 * PropertyValue('Composite Factor') * 1.10",
+        "Volume": "PropertyValue('Bay Volume')",
         "HTK": "0.5",
-        "CrewReq": "Max(5, PropertyValue('Size') * 0.001)",
+        "CrewReq": "Max(1, Ceiling((0.5 + 0.25 * PropertyValue('Shuttle Count')) * TechData('tech-construction-automation')))",
         "ResearchCost": "0",
-        "CreditCost": "[Mass] * 0.12",
-        "BuildPointCost": "[Mass] * 4.5"
+        "CreditCost": "[Mass] * 0.12 * Pow(PropertyValue('Bay Volume') / 2000, 0.1)",
+        "BuildPointCost": "[Mass] * 0.5 * Pow(PropertyValue('Bay Volume') / 2000, 0.15)"
       },
       "ResourceCost": {
-        "stainless-steel": "[Mass] * 0.3",
-        "aluminium": "[Mass] * 0.3",
-        "titanium": "[Mass] * 0.2",
-        "plastic": "[Mass] * 0.2"
+        "structural-steel": "[Mass] * 0.25",
+        "light-structure": "[Mass] * 0.55",
+        "electric-motor": "[Mass] * 0.10",
+        "fluid-system": "[Mass] * 0.05",
+        "control-unit": "[Mass] * 0.05"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0,
+          "Height": 0.6
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0,
+          "SpansBeam": true
+        },
+        "Form": "Column",
+        "Zones": [
+          {
+            "Id": "hangar",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.05,
+            "Resources": {
+              "structural-steel": 1.0,
+              "light-structure": 0.4
+            }
+          },
+          {
+            "Id": "cargo-handling",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.15,
+            "H": 0.7,
+            "Resources": {
+              "structural-steel": 0.3,
+              "electric-motor": 1.0
+            }
+          },
+          {
+            "Id": "shuttle",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.3,
+            "W": 0.6,
+            "H": 0.4,
+            "Resources": {
+              "light-structure": 1.0,
+              "fluid-system": 1.0,
+              "control-unit": 1.0
+            },
+            "Form": "Cylinder",
+            "Bond": "Loose"
+          },
+          {
+            "Id": "bay-doors-port",
+            "Side": "Port",
+            "Op": "rect",
+            "X": 0.2,
+            "W": 0.6,
+            "H": 0.05,
+            "Resources": {
+              "light-structure": 0.2
+            },
+            "Bond": "Bolted"
+          },
+          {
+            "Id": "bay-doors-starboard",
+            "Side": "Starboard",
+            "Op": "rect",
+            "X": 0.2,
+            "W": 0.6,
+            "H": 0.05,
+            "Resources": {
+              "light-structure": 0.2
+            },
+            "Bond": "Bolted"
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "cargo-port",
+            "Kind": "cargo",
+            "X": 0.5,
+            "Y": 0.0,
+            "Faces": "Port"
+          },
+          {
+            "Id": "cargo-starboard",
+            "Kind": "cargo",
+            "X": 0.5,
+            "Y": 1.0,
+            "Faces": "Starboard"
+          }
+        ]
       },
       "ComponentType":"Cargo Hold",
       "MountType": "ShipComponent, ShipCargo",
@@ -198,38 +1201,149 @@
       "IndustryTypeID": "installation-construction",
       "Properties": [
         {
-          "Name": "Size",
-          "DescriptionFormula": "'(Volume) - Larger bay transports more goods'",
+          "Name": "Shuttle Count",
+          "DescriptionFormula": "'How many shuttles the bay carries. Each adds its payload every round trip, and the bay grows to fit them: 15 m3 of doors, control and airlock, and each shuttle needs its own cell plus 40% for handling.'",
           "GuiHint": "GuiSelectionMaxMinInt",
           "DataDict": {},
-          "MaxFormula": "200000",
-          "MinFormula": "2000",
-          "StepFormula": "1000",
-          "PropertyFormula": "2000"
-        },
-        {
-          "Name": "Rate vs Range",
-          "DescriptionFormula": "'Does the shuttle have more fuel or more cargospace?'",
-          "GuiHint": "GuiSelectionMaxMinInt",
-          "DataDict": {},
-          "MaxFormula": "9",
+          "MaxFormula": "60",
           "MinFormula": "1",
           "StepFormula": "1",
-          "PropertyFormula": "5"
+          "PropertyFormula": "1"
+        },
+        {
+          "Name": "Shuttle Class",
+          "DescriptionFormula": "'Which shuttles. Light: 1.6 t dry, 3 t payload, 500 m/s, 5.0 x 2.4 x 2.0 m. Standard: 4.5 t, 10 t, 1500 m/s, 8.0 x 3.6 x 3.0 m. Long-range: 10 t, 12 t, 3000 m/s, 12.0 x 4.5 x 4.0 m, hydrolox; needs Composite Materials.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "EnumTypeName": "Pulsar4X.Storage.ShuttleClass",
+          "MaxFormula": "if(TechLevel('tech-composite-materials') > 0, 3, 2)",
+          "MinFormula": "1",
+          "StepFormula": "1",
+          "PropertyFormula": "2"
+        },
+        {
+          "Name": "Shuttle Dry Mass",
+          "Units": "t",
+          "DescriptionFormula": "'Each shuttle, empty: carried dry, its propellant not modelled.'",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 1.6, if(PropertyValue('Shuttle Class') < 2.5, 4.5, 10.0))"
+        },
+        {
+          "Name": "Shuttle Payload",
+          "Units": "t",
+          "DescriptionFormula": "'Cargo one shuttle carries each round trip.'",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 3.0, if(PropertyValue('Shuttle Class') < 2.5, 10.0, 12.0))"
+        },
+        {
+          "Name": "Class Range",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 500, if(PropertyValue('Shuttle Class') < 2.5, 1500, 3000))"
+        },
+        {
+          "Name": "Shuttle Exhaust Velocity",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 2.5, 3615, 4462)"
+        },
+        {
+          "Name": "Shuttle Length",
+          "Units": "m",
+          "DescriptionFormula": "'Each shuttle, nose to tail: it lies across the ship, nose inboard, so its tail faces its door.'",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 5.0, if(PropertyValue('Shuttle Class') < 2.5, 8.0, 12.0))"
+        },
+        {
+          "Name": "Shuttle Width",
+          "Units": "m",
+          "DescriptionFormula": "'Each shuttle, across its wings: along the ship in the bay.'",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 2.4, if(PropertyValue('Shuttle Class') < 2.5, 3.6, 4.5))"
+        },
+        {
+          "Name": "Shuttle Height",
+          "Units": "m",
+          "DescriptionFormula": "'Each shuttle, high.'",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 2.0, if(PropertyValue('Shuttle Class') < 2.5, 3.0, 4.0))"
+        },
+        {
+          "Name": "Shuttle Gap",
+          "Units": "m",
+          "DescriptionFormula": "'Clearance round each shuttle in its cell.'",
+          "GuiHint": "None",
+          "PropertyFormula": "if(PropertyValue('Shuttle Class') < 1.5, 0.6, if(PropertyValue('Shuttle Class') < 2.5, 0.8, 1.0))"
+        },
+        {
+          "Name": "Cell Volume",
+          "Units": "m^3",
+          "DescriptionFormula": "'The room one shuttle takes in the bay: its envelope and the gap round it.'",
+          "GuiHint": "None",
+          "PropertyFormula": "(PropertyValue('Shuttle Width') + PropertyValue('Shuttle Gap')) * (PropertyValue('Shuttle Length') + PropertyValue('Shuttle Gap')) * (PropertyValue('Shuttle Height') + PropertyValue('Shuttle Gap'))"
+        },
+        {
+          "Name": "Rows",
+          "DescriptionFormula": "'Rows of shuttles across the ship: 1 under 4 shuttles, else 2 back to back (one to the doors on each side).'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "if(PropertyValue('Shuttle Count') < 4, 1, 2)"
+        },
+        {
+          "Name": "Decks",
+          "DescriptionFormula": "'Decks of shuttles: 1 under 4 shuttles, 2 under 24, else 3.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "if(PropertyValue('Shuttle Count') < 4, 1, if(PropertyValue('Shuttle Count') < 24, 2, 3))"
+        },
+        {
+          "Name": "Side by Side",
+          "DescriptionFormula": "'Shuttles side by side along the ship.'",
+          "GuiHint": "None",
+          "PropertyFormula": "Ceiling(PropertyValue('Shuttle Count') * 1.0 / (PropertyValue('Rows') * PropertyValue('Decks')))"
+        },
+        {
+          "Name": "Door Width",
+          "Units": "m",
+          "DescriptionFormula": "'Each door, along the ship: the shuttle and its clearance.'",
+          "GuiHint": "None",
+          "PropertyFormula": "PropertyValue('Shuttle Width') + PropertyValue('Shuttle Gap')"
+        },
+        {
+          "Name": "Door Height",
+          "Units": "m",
+          "DescriptionFormula": "'Each door, high: the shuttle and its clearance; split across the middle, the top half swings up and the bottom half down.'",
+          "GuiHint": "None",
+          "PropertyFormula": "PropertyValue('Shuttle Height') + PropertyValue('Shuttle Gap')"
+        },
+        {
+          "Name": "Door Count",
+          "DescriptionFormula": "'Armoured doors: one per shuttle position on each side, each deck.'",
+          "GuiHint": "None",
+          "PropertyFormula": "2 * PropertyValue('Side by Side') * PropertyValue('Decks')"
+        },
+        {
+          "Name": "Bay Volume",
+          "Units": "m^3",
+          "DescriptionFormula": "'15 m3 of doors, control and airlock, and the shuttle cells taking 60% of the rest.'",
+          "GuiHint": "None",
+          "PropertyFormula": "15 + PropertyValue('Shuttle Count') * PropertyValue('Cell Volume') / 0.6"
+        },
+        {
+          "Name": "Composite Factor",
+          "GuiHint": "None",
+          "PropertyFormula": "if(TechLevel('tech-composite-materials') > 0, 0.85, 1)"
         },
         {
           "Name": "Transfer Rate",
+          "Better": "Higher",
           "Units": "kg/s",
-          "DescriptionFormula": "'The rate at which cargo can be loaded an unloaded from this facility to a target'",
+          "DescriptionFormula": "'Cargo the shuttles move a second: their payloads every round trip, an hour at first. Construction Automation (faster handling) shortens the trip.'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "0.001 * (PropertyValue('Size') * 0.5 + PropertyValue('Size') * 0.5 * PropertyValue('Rate vs Range') * 0.1)"
+          "PropertyFormula": "PropertyValue('Shuttle Count') * PropertyValue('Shuttle Payload') * 1000 / (3600 * (0.5 + 0.5 * TechData('tech-construction-automation')))"
         },
         {
           "Name": "Transfer Range",
+          "Better": "Higher",
           "Units": "m/s",
-          "DescriptionFormula": "'How much deltaV can the shuttles housed by this facility expend to get a cargo load to a target'",
+          "DescriptionFormula": "'Delta-v between the two ends the shuttles can bridge. Rocket Engine Exhaust Velocity raises it in step with their exhaust velocity (3615 m/s methalox, 4462 m/s hydrolox for Long-range), and Rocket Engine Fuel Consumption raises it as it cuts the propellant a burn takes.'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "1.5 * (PropertyValue('Size') * 0.5 - PropertyValue('Size') * 0.5 * PropertyValue('Rate vs Range') * 0.1)"
+          "PropertyFormula": "PropertyValue('Class Range') * (PropertyValue('Shuttle Exhaust Velocity') + TechData('tech-conventional-engine-exhaust-velocity')) / PropertyValue('Shuttle Exhaust Velocity') / TechData('tech-conventional-engine-fuel-consumption')"
         },
         {
           "Name": "DBArgsXfer",
@@ -243,24 +1357,299 @@
   {
     "Type": "ComponentTemplate",
     "Payload": {
-      "UniqueID": "ship-command",
-      "Name": "Ship Bridge",
+      "UniqueID": "salvage-module",
+      "Name": "Salvage Module",
       "Formulas": {
-        "Description": "Primary command space for ships",
-        "Mass": "PropertyValue('Console Space') * 100",
+        "Description": "Cutters, grapples and work pods for stripping wrecks: intact parts come out whole, damaged and destroyed parts and the hull as raw materials. Within its range of a wreck, Salvage the wreck from its panel.",
+        "Mass": "PropertyValue('Size') * 1.2",
+        "Volume": "PropertyValue('Size')",
+        "HTK": "0.5",
+        "CrewReq": "Max(4, 0.01 * Pow(PropertyValue('Size'), 0.7))",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.1",
+        "BuildPointCost": "[Mass] * 0.5"
+      },
+      "ResourceCost": {
+        "structural-steel": "[Mass] * 0.45",
+        "electric-motor": "[Mass] * 0.25",
+        "precision-assembly": "[Mass] * 0.10",
+        "power-harness": "[Mass] * 0.10",
+        "control-unit": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0,
+          "Height": 0.6
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0,
+          "SpansBeam": true
+        },
+        "Form": "Column",
+        "Zones": [
+          {
+            "Id": "bay",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.05,
+            "Resources": {
+              "structural-steel": 1.0,
+              "electric-motor": 0.3
+            }
+          },
+          {
+            "Id": "work-pods",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.2,
+            "W": 0.6,
+            "H": 0.5,
+            "Resources": {
+              "electric-motor": 1.0,
+              "precision-assembly": 1.0,
+              "power-harness": 1.0,
+              "control-unit": 1.0,
+              "structural-steel": 0.5
+            },
+            "Form": "Cylinder",
+            "Bond": "Loose"
+          }
+        ],
+        "Hardpoints": []
+      },
+      "ComponentType": "Salvage Module",
+      "MountType": "ShipComponent, ShipCargo",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "installation-construction",
+      "Properties": [
+        {
+          "Name": "Size",
+          "DescriptionFormula": "'(Volume) - A larger module strips a wreck faster'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "100000",
+          "MinFormula": "500",
+          "StepFormula": "500",
+          "PropertyFormula": "2000"
+        },
+        {
+          "Name": "Salvage Rate",
+          "Better": "Higher",
+          "Units": "kg/day",
+          "DescriptionFormula": "'Wreck mass (parts and hull) the module cuts free a day'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Size') * 10"
+        },
+        {
+          "Name": "Salvage Range",
+          "Better": "Higher",
+          "Units": "m/s",
+          "DescriptionFormula": "'How far its work pods reach, as a delta-v difference to the wreck'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "500"
+        },
+        {
+          "Name": "DBArgsSalvage",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Salvage Rate'), PropertyValue('Salvage Range'))",
+          "AttributeType": "Pulsar4X.Salvage.SalvageAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "towing-rig",
+      "Name": "Towing Rig",
+      "Formulas": {
+        "Description": "Grapples and a truss that hold another hull behind the ship: one of our ships or stations, or a wreck. The ship's engines push both, so its delta-v, acceleration and warp speed drop with the mass in tow. One hull at a time.",
+        "Mass": "200 + PropertyValue('Tow Rating') * 0.5",
+        "Volume": "[Mass] / 400",
+        "HTK": "0.5",
+        "CrewReq": "0",
+        "ResearchCost": "0",
+        "CreditCost": "[Mass] * 0.1",
+        "BuildPointCost": "[Mass] * 0.5"
+      },
+      "ResourceCost": {
+        "structural-steel": "[Mass] * 0.75",
+        "electric-motor": "[Mass] * 0.20",
+        "control-unit": "[Mass] * 0.05"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0,
+          "Height": 0.6
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0,
+          "SpansBeam": true
+        },
+        "Form": "Column",
+        "Zones": [
+          {
+            "Id": "truss",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.05,
+            "Resources": {
+              "structural-steel": 1.0
+            }
+          },
+          {
+            "Id": "grapples",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.2,
+            "W": 0.6,
+            "H": 0.5,
+            "Resources": {
+              "electric-motor": 1.0,
+              "control-unit": 1.0,
+              "structural-steel": 0.5
+            },
+            "Form": "Cylinder",
+            "Bond": "Loose"
+          }
+        ],
+        "Hardpoints": []
+      },
+      "ComponentType": "Towing Rig",
+      "MountType": "ShipComponent, ShipCargo",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "component-construction",
+      "Properties": [
+        {
+          "Name": "Tow Rating",
+          "Better": "Higher",
+          "Units": "t",
+          "DescriptionFormula": "'The heaviest hull it holds under way, cargo and fuel included'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "DataDict": {},
+          "MaxFormula": "100000",
+          "MinFormula": "100",
+          "StepFormula": "100",
+          "PropertyFormula": "2000"
+        },
+        {
+          "Name": "DBArgsTow",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Tow Rating') * 1000)",
+          "AttributeType": "Pulsar4X.Towing.TowAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "ship-command",
+      "Name": "Command Room",
+      "Formulas": {
+        "Description": "Command Room: the officer seats of a ship or station. A Captain seat makes it the bridge that runs the ship; with no captain the ship is at Helm (plotted actions only). A room with no Captain seat is an operations room: it keeps the ship at Helm if the bridge is lost. A rated Flag Deck adds the Flag Officer seat, for fleet command from a flagship or a station headquarters.",
+        "Mass": "500 * PropertyValue('Seat Factor') * PropertyValue('Flag Deck Factor')",
         "Volume": "[Mass] * 0.1",
         "HTK": "0.5",
-        "CrewReq": "PropertyValue('Console Space') * 0.25",
-        "ResearchCost": "PropertyValue('Console Space') * 0.5",
-        "CreditCost": "120",
+        "CrewReq": "1.25 * PropertyValue('Seat Factor') * PropertyValue('Flag Deck Factor')",
+        "ResearchCost": "0",
+        "CreditCost": "120 * PropertyValue('Seat Factor') * PropertyValue('Flag Deck Factor')",
         "BuildPointCost": "[Mass]"
       },
       "ResourceCost": {
-        "iron": "[Mass] * 0.5",
-        "aluminium": "[Mass] * 0.2",
-        "copper": "[Mass] * 0.1",
-        "plastic": "[Mass] * 0.1",
-        "stainless-steel": "[Mass] * 0.1"
+        "pressure-vessel": "[Mass] * 0.20",
+        "light-structure": "[Mass] * 0.30",
+        "fluid-system": "[Mass] * 0.10",
+        "power-harness": "[Mass] * 0.15",
+        "control-unit": "[Mass] * 0.25"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.5
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "pressure-hull",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.0,
+            "W": 1.0,
+            "H": 1.0,
+            "Thickness": 0.06,
+            "Resources": {
+              "pressure-vessel": 1.0,
+              "light-structure": 0.4
+            }
+          },
+          {
+            "Id": "bridge",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.06,
+            "W": 0.5,
+            "H": 0.88,
+            "Resources": {
+              "light-structure": 0.6,
+              "control-unit": 0.5
+            },
+            "Contents": "crew"
+          },
+          {
+            "Id": "computer-core",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.56,
+            "W": 0.2,
+            "H": 0.6,
+            "Resources": {
+              "control-unit": 0.5,
+              "power-harness": 1.0
+            }
+          },
+          {
+            "Id": "life-support",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.76,
+            "W": 0.18,
+            "H": 0.88,
+            "Resources": {
+              "fluid-system": 1.0
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "hatch",
+            "Kind": "mount",
+            "X": 0.0,
+            "Y": 0.5,
+            "Faces": "Aft"
+          },
+          {
+            "Id": "data",
+            "Kind": "data",
+            "X": 0.66,
+            "Y": 0.0,
+            "Faces": "Port"
+          }
+        ]
       },
       "ComponentType": "Admin",
       "MountType": "ShipComponent, ShipCargo",
@@ -268,29 +1657,134 @@
       "IndustryTypeID": "installation-construction",
       "Properties": [
         {
-          "Name": "Command Span",
-          "DescriptionFormula": "'How far this bridge can see. Body is this ship, Well is that body and its moons, System is the star.'",
+          "Name": "Flag Deck",
+          "DescriptionFormula": "'None is a plain Command Room. Well, System or Sector makes it a Flag Bridge too: a seat for a Flag Officer, who runs fleet goals over a well, a system, or a system and its neighbours (System needs a rank 6 officer, Sector rank 8).'",
           "GuiHint": "GuiEnumSelectionList",
-          "EnumTypeName" : "GameEngine.People.ShipCommandSpan",
+          "EnumTypeName" : "GameEngine.People.FlagReach",
           "MaxFormula": "3",
           "MinFormula": "0",
           "StepFormula": "1",
           "PropertyFormula": "0"
         },
         {
-          "Name": "Console Space",
-          "DescriptionFormula": "'Provides console space for bridge crew'",
-          "GuiHint": "GuiSelectionMaxMin",
-          "MaxFormula": "20",
-          "MinFormula": "1",
+          "Name": "Seat 1",
+          "DescriptionFormula": "'Officer seats in this room: Captain, Sensors, Weapons or Engineering. Fill one and an empty one follows, up to six; set one to None to remove it. A second seat of a role, here or in another room, is a backup: it gives nothing until the first is lost.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "EnumTypeName": "GameEngine.People.OfficerSeatRole",
+          "MaxFormula": "4",
+          "MinFormula": "0",
           "StepFormula": "1",
-          "PropertyFormula": "5"
+          "PropertyFormula": "1"
+        },
+        {
+          "Name": "Seat 2",
+          "DescriptionFormula": "'The next officer seat in this room, or None. Several seats share one room, so each costs less than a room of its own.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "GuiIsEnabledFormula": "if(PropertyValue('Seat 1') > 0, true, false)",
+          "EnumTypeName": "GameEngine.People.OfficerSeatRole",
+          "MaxFormula": "4",
+          "MinFormula": "0",
+          "StepFormula": "1",
+          "PropertyFormula": "0"
+        },
+        {
+          "Name": "Seat 3",
+          "DescriptionFormula": "'The next officer seat in this room, or None.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "GuiIsEnabledFormula": "if(PropertyValue('Seat 2') > 0, true, false)",
+          "EnumTypeName": "GameEngine.People.OfficerSeatRole",
+          "MaxFormula": "4",
+          "MinFormula": "0",
+          "StepFormula": "1",
+          "PropertyFormula": "0"
+        },
+        {
+          "Name": "Seat 4",
+          "DescriptionFormula": "'The next officer seat in this room, or None.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "GuiIsEnabledFormula": "if(PropertyValue('Seat 3') > 0, true, false)",
+          "EnumTypeName": "GameEngine.People.OfficerSeatRole",
+          "MaxFormula": "4",
+          "MinFormula": "0",
+          "StepFormula": "1",
+          "PropertyFormula": "0"
+        },
+        {
+          "Name": "Seat 5",
+          "DescriptionFormula": "'The next officer seat in this room, or None.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "GuiIsEnabledFormula": "if(PropertyValue('Seat 4') > 0, true, false)",
+          "EnumTypeName": "GameEngine.People.OfficerSeatRole",
+          "MaxFormula": "4",
+          "MinFormula": "0",
+          "StepFormula": "1",
+          "PropertyFormula": "0"
+        },
+        {
+          "Name": "Seat 6",
+          "DescriptionFormula": "'The last officer seat in this room, or None.'",
+          "GuiHint": "GuiEnumSelectionList",
+          "GuiIsEnabledFormula": "if(PropertyValue('Seat 5') > 0, true, false)",
+          "EnumTypeName": "GameEngine.People.OfficerSeatRole",
+          "MaxFormula": "4",
+          "MinFormula": "0",
+          "StepFormula": "1",
+          "PropertyFormula": "0"
+        },
+        {
+          "Name": "Officer Seats",
+          "DescriptionFormula": "'Officer seats in this room.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "Min(1, PropertyValue('Seat 1')) + Min(1, PropertyValue('Seat 2')) + Min(1, PropertyValue('Seat 3')) + Min(1, PropertyValue('Seat 4')) + Min(1, PropertyValue('Seat 5')) + Min(1, PropertyValue('Seat 6'))"
+        },
+        {
+          "Name": "Seat Factor",
+          "DescriptionFormula": "'The room against one with a single seat, in mass, volume, crew and cost: each seat after the first adds 35 %. A separate room for each seat costs 100 %, but one hit does not take them all.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "1 + 0.35 * Max(0, PropertyValue('Officer Seats') - 1)"
+        },
+        {
+          "Name": "Flag Deck Factor",
+          "DescriptionFormula": "'The room against one with no Flag Deck, in mass, volume, crew and cost: 25 % more for Well, 50 % for System, 75 % for Sector.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "1 + 0.25 * PropertyValue('Flag Deck')"
+        },
+        {
+          "Name": "DBargsOfficerSeats",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Seat 1'), PropertyValue('Seat 2'), PropertyValue('Seat 3'), PropertyValue('Seat 4'), PropertyValue('Seat 5'), PropertyValue('Seat 6'))",
+          "AttributeType": "GameEngine.People.OfficerSeatsAtb"
         },
         {
           "Name": "DBargs",
           "GuiHint": "None",
-          "PropertyFormula": "AtbConstrArgs((8 * PropertyValue('Command Span')) - (2 * PropertyValue('Command Span') * PropertyValue('Command Span')), PropertyValue('Console Space'))",
+          "PropertyFormula": "AtbConstrArgs(0, 5 * PropertyValue('Seat Factor'))",
           "AttributeType": "GameEngine.People.AdminSpaceAtb"
+        },
+        {
+          "Name": "DBargsFlag",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Flag Deck'), 5)",
+          "AttributeType": "GameEngine.People.FlagBridgeAtb"
+        },
+        {
+          "Name": "Officer Slots",
+          "DescriptionFormula": "'Cabins in the room for officers: one a seat and one for the Flag Officer of a rated Flag Deck, at least 2. The operators are crew and sleep in crew quarters.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "Max(2, PropertyValue('Officer Seats') + if(PropertyValue('Flag Deck') > 0, 1, 0))"
+        },
+        {
+          "Name": "Life Support at Full Officer Slots",
+          "Units": "kW",
+          "DescriptionFormula": "'Life support with every officer slot filled: 1 kW per person x the Closed-Loop Life Support factor at design time. Display only.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Officer Slots') * TechData('tech-life-support-efficiency')"
+        },
+        {
+          "Name": "DBargsOfficerSlots",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Officer Slots'))",
+          "AttributeType": "Pulsar4X.Ships.OfficerSlotsAtb"
         }
       ]
     }

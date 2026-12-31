@@ -27,7 +27,7 @@ namespace Pulsar4X.Client
     {
         internal bool DebugShowCenter = false;
 
-        protected IPosition _positionDB;
+        protected IPosition _positionDB = null!;
         protected Orbital.Vector3 _worldPosition_m { get; set; }
         public Orbital.Vector3 WorldPosition_AU
         {
@@ -53,7 +53,7 @@ namespace Pulsar4X.Client
         protected bool positionByDB;
         public SDL.Point ViewScreenPos;
         public List<Shape> Shapes = new List<Shape>(); //these could change with entity changes.
-        public Shape[] DrawShapes;
+        public Shape[] DrawShapes = null!;
         //public bool ShapesScaleWithZoom = false; //this possibly could change if you're zoomed in enough? normaly though, false for entity icons, true for orbit rings
         public float Scale = 1;
         public float Heading = 0;
@@ -86,25 +86,29 @@ namespace Pulsar4X.Client
 
         }
 
+        /// <summary>Where the icon's middle is on screen: its place on the map's plane; a star's or body's is its sphere's.</summary>
+        protected virtual Vector2 ScreenAt(Camera camera) => camera.ViewCoordinateV2_m(WorldPosition_m);
+
         public virtual void OnFrameUpdate(Matrix matrix, Camera camera)
         {
 
 
             ViewScreenPos = camera.ViewCoordinate_m(WorldPosition_m);
-            var pos = camera.ViewCoordinateV2_m(WorldPosition_m);
+            var pos = ScreenAt(camera);
             var mirrorMtx = Matrix.IDMirror(true, false);
             var scaleMtx = Matrix.IDScale(Scale, Scale);
             var posMtx = Matrix.IDTranslate(pos.X, pos.Y);
             Matrix mtx = mirrorMtx * scaleMtx * posMtx;
 
             int shapeCount = Shapes.Count;
-            int dsi = 0;
-            DrawShapes = new Shape[shapeCount];
+            int dsi = DebugShowCenter ? 3 : 0;
+            // Reuse last frame's arrays when the shape layout is unchanged: this runs for every
+            // icon every frame, and fresh arrays each time were a steady source of GC churn.
+            if (DrawShapes == null || DrawShapes.Length != shapeCount + dsi)
+                DrawShapes = new Shape[shapeCount + dsi];
 
             if (DebugShowCenter)
             {
-                dsi = 3;
-                DrawShapes = new Shape[shapeCount+dsi];
                 var mtxb = Matrix.IDTranslate(ViewScreenPos.X, ViewScreenPos.Y);
                 DrawShapes[0] = CreatePrimitiveShapes.CenterWidget(mtxb);
 
@@ -135,10 +139,18 @@ namespace Pulsar4X.Client
             for (int i = 0; i < shapeCount; i++)
             {
                 var shape = Shapes[i];
-                var manipulatedShape = new Shape();
-                manipulatedShape.Points = mtx.TransformToVector2(shape.Points);
+                var manipulatedShape = DrawShapes[i + dsi];
+                if (manipulatedShape == null || ReferenceEquals(manipulatedShape, shape)
+                    || manipulatedShape.Points == null || manipulatedShape.Points.Length != shape.Points.Length)
+                {
+                    manipulatedShape = new Shape { Points = new Orbital.Vector2[shape.Points.Length] };
+                    DrawShapes[i + dsi] = manipulatedShape;
+                }
+                var src = shape.Points;
+                var dst = manipulatedShape.Points;
+                for (int p = 0; p < src.Length; p++)
+                    dst[p] = mtx.TransformToVector2(src[p]);
                 manipulatedShape.Color = shape.Color;
-                DrawShapes[i+dsi] = manipulatedShape;
             }
         }
 
@@ -153,13 +165,14 @@ namespace Pulsar4X.Client
             {
                 SDL.SetRenderDrawColor(rendererPtr, shape.Color.R, shape.Color.G, shape.Color.B, shape.Color.A);
 
+                PolylineBatch.Begin(rendererPtr, camera);
                 for (int i = 0; i < shape.Points.Length - 1; i++)
                 {
-                    DrawPrimitive.RenderLineClipped(
-                        rendererPtr, camera,
+                    PolylineBatch.Add(
                         shape.Points[i].X, shape.Points[i].Y,
                         shape.Points[i + 1].X, shape.Points[i + 1].Y);
                 }
+                PolylineBatch.Flush();
             }
 
         }
@@ -170,7 +183,7 @@ namespace Pulsar4X.Client
     public class SimpleCircle : IDrawData
     {
         Shape _shape;
-        Shape _drawShape;
+        Shape _drawShape = null!;
         protected IPosition _positionDB;
         protected Vector3 _worldPosition;
         public SDL.Point ViewScreenPos;
@@ -205,11 +218,9 @@ namespace Pulsar4X.Client
 
             for (int i = 0; i < _shape.Points.Length - 1; i++)
             {
-                var x0 = Convert.ToInt32(_drawShape.Points[i].X);
-                var y0 = Convert.ToInt32(_drawShape.Points[i].Y);
-                var x1 = Convert.ToInt32(_drawShape.Points[i + 1].X);
-                var y1 = Convert.ToInt32(_drawShape.Points[i + 1].Y);
-                SDL.RenderLine(rendererPtr, x0, y0, x1, y1);
+                DrawPrimitive.RenderLineClipped(rendererPtr, camera,
+                    _drawShape.Points[i].X, _drawShape.Points[i].Y,
+                    _drawShape.Points[i + 1].X, _drawShape.Points[i + 1].Y);
             }
         }
 
@@ -244,7 +255,7 @@ namespace Pulsar4X.Client
     public class SimpleLine : IDrawData
     {
         Shape _shape;
-        Shape _drawShape;
+        Shape _drawShape = null!;
         protected IPosition _positionDB;
         protected Orbital.Vector3 _worldPosition;
         public SDL.Point ViewScreenPos;
@@ -281,11 +292,9 @@ namespace Pulsar4X.Client
 
             for (int i = 0; i < _shape.Points.Length - 1; i++)
             {
-                var x0 = Convert.ToInt32(_drawShape.Points[i].X);
-                var y0 = Convert.ToInt32(_drawShape.Points[i].Y);
-                var x1 = Convert.ToInt32(_drawShape.Points[i + 1].X);
-                var y1 = Convert.ToInt32(_drawShape.Points[i + 1].Y);
-                SDL.RenderLine(rendererPtr, x0, y0, x1, y1);
+                DrawPrimitive.RenderLineClipped(rendererPtr, camera,
+                    _drawShape.Points[i].X, _drawShape.Points[i].Y,
+                    _drawShape.Points[i + 1].X, _drawShape.Points[i + 1].Y);
             }
         }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GameEngine.Engine.Orders;
+using Pulsar4X.Energy;
 using Pulsar4X.Engine;
 using Pulsar4X.Extensions;
 using Pulsar4X.Movement;
@@ -54,40 +55,39 @@ public class AsteroidMineOrder : EntityAction
             CreatedDate = CreatedDate,
             ActionOnDate = ActionOnDate,
             ActionedOnDate = ActionedOnDate,
-            IsRunning = IsRunning,
+            Status = Status,
             PreviousUpdate = PreviousUpdate,
         };
     }
 
-    internal override bool IsFinished()
+    protected override void CheckProgress()
     {
-        if (_isFinished)
-            return true;
         if (!IsRunning || _entityCommanding == null || Target == null)
-            return false;
-        return !CanTakeMore(_entityCommanding, Target);
+            return;
+        if (!CanTakeMore(_entityCommanding, Target))
+            Succeed();
     }
 
     internal override void Execute(DateTime atDateTime)
     {
-        if (_isFinished)
+        if (IsFinished)
             return;
         if (_entityCommanding == null || Target == null)
         {
-            _isFinished = true;
+            Succeed();
             return;
         }
 
         if (!OnSite(_entityCommanding, Target))
         {
             _details = "Not at the asteroid";
-            _isFinished = true;
+            Succeed();
             return;
         }
 
         if (!IsRunning)
         {
-            IsRunning = true;
+            MarkRunning();
             PreviousUpdate = atDateTime;
             _details = "Mining";
             return;
@@ -107,18 +107,43 @@ public class AsteroidMineOrder : EntityAction
         if (rate > 0 && Target.TryGetDataBlob<MineralsDB>(out var minerals)
             && _entityCommanding.TryGetDataBlob<CargoStorageDB>(out var cargo))
         {
-            long budget = rate * wholeDays;
+            // Crew plan phase 3: a miner short of crew digs at F².
+            long budget = (long)Math.Floor(rate * wholeDays * Pulsar4X.Ships.ShipCrew.WorkRate(_entityCommanding) + 1e-9);
             var library = _entityCommanding.GetFactionCargoDefinitions();
             if (library != null && budget > 0)
             {
-                MineIntoHold(minerals, cargo, library, budget);
+                // Energy phase 6: digging takes each mineral's extraction energy from the ship's plant.
+                var plan = PlanMining(minerals, cargo, library, budget);
+                double needed = 0;
+                foreach (var (mineral, _, wanted) in plan)
+                    needed += MineKJ(mineral, wanted);
+                double share = 1;
+                if (needed > 0)
+                {
+                    double got = ShipPower.DrawEnergy(_entityCommanding, needed, wholeDays * 86400.0, atDateTime);
+                    share = Math.Clamp(got / needed, 0, 1);
+                }
+                long total = 0;
+                foreach (var (mineral, deposit, wanted) in plan)
+                {
+                    long units = (long)Math.Floor(wanted * share + 1e-9);
+                    if (units <= 0)
+                        continue;
+                    long stored = cargo.AddCargoByUnit(mineral, units);
+                    MiningHelper.Deplete(deposit, stored);
+                    total += stored;
+                }
+                if (needed > 0 && share < 1)
+                    _details = total > 0 ? "Mining, short of power" : "No power for the miner";
+                else
+                    _details = "Mining";
                 CargoTransferProcessor.UpdateMassFuelAndDeltaV(_entityCommanding);
             }
         }
 
         PreviousUpdate = atDateTime;
         if (!CanTakeMore(_entityCommanding, Target))
-            _isFinished = true;
+            Succeed();
     }
 
     internal override bool IsValidCommand(Game game)
@@ -126,30 +151,28 @@ public class AsteroidMineOrder : EntityAction
         return _entityCommanding != null && Target != null;
     }
 
-    static void MineIntoHold(MineralsDB minerals, CargoStorageDB cargo, CargoDefinitionsLibrary library, long budget)
+    /// <summary>kJ to dig this many units: mass x the mineral's extraction energy (kWh/kg) x 3600.</summary>
+    public static double MineKJ(Mineral mineral, long units)
+        => units > 0 ? units * (double)mineral.MassPerUnit * EmbodiedEnergy.ExtractionOf(mineral) * 3600.0 : 0;
+
+    /// <summary>What a day's budget would dig of each mineral, before power is counted.</summary>
+    static List<(Mineral mineral, MineralDeposit deposit, long wanted)> PlanMining(MineralsDB minerals, CargoStorageDB cargo, CargoDefinitionsLibrary library, long budget)
     {
+        var plan = new List<(Mineral, MineralDeposit, long)>();
         foreach (var (id, deposit) in minerals.Minerals)
         {
             if (deposit == null || deposit.Amount.Actual <= 0)
                 continue;
-
             if (!library.GetMinerals().TryGetValue(id, out var mineral) || mineral == null)
                 continue;
             if (!cargo.TypeStores.ContainsKey(mineral.CargoTypeID))
                 continue;
-
             long free = CargoMath.GetFreeUnitSpace(cargo, mineral);
-            long wanted = budget;
-            if (wanted > deposit.Amount.Actual)
-                wanted = deposit.Amount.Actual;
-            if (wanted > free)
-                wanted = free;
-            if (wanted <= 0)
-                continue;
-
-            long stored = cargo.AddCargoByUnit(mineral, wanted);
-            MiningHelper.Deplete(deposit, stored);
+            long wanted = Math.Min(budget, Math.Min(deposit.Amount.Actual, free));
+            if (wanted > 0)
+                plan.Add((mineral, deposit, wanted));
         }
+        return plan;
     }
 
     /// <summary>True when some mineral still on the rock will fit at least one more unit.</summary>
@@ -229,25 +252,24 @@ public class UnloadWaitOrder : EntityAction
             CreatedDate = CreatedDate,
             ActionOnDate = ActionOnDate,
             ActionedOnDate = ActionedOnDate,
-            IsRunning = IsRunning,
+            Status = Status,
         };
     }
 
-    internal override bool IsFinished() => _isFinished;
 
     internal override void Execute(DateTime atDateTime)
     {
-        if (_isFinished)
+        if (IsFinished)
             return;
         if (!IsRunning)
         {
-            IsRunning = true;
+            MarkRunning();
             _started = atDateTime;
             return;
         }
 
         if (_started != null && atDateTime - _started >= TimeSpan.FromDays(1))
-            _isFinished = true;
+            Succeed();
     }
 
     internal override bool IsValidCommand(Game game)

@@ -31,6 +31,7 @@ public class ColonySupplyTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
         var game = new Game(new NewGameSettings { MaxSystems = 4, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
         return game;
@@ -40,7 +41,7 @@ public class ColonySupplyTests
     public void QuietSystems()
     {
         foreach (var sys in Game.Systems)
-            sys.SetActivityState(SystemActivityState.Stasis);
+            sys.SetActivityStateInternal(SystemActivityState.Stasis);
     }
 
     [Test]
@@ -52,6 +53,9 @@ public class ColonySupplyTests
         var sibling = Colony(world, earth);
         Policy(root, "iron", min: 0, max: 0, auto: false, ask: 5, bid: 4);
         Policy(sibling, "iron", min: 0, max: 0, auto: false, ask: 5, bid: 4);
+        // E2: a row with nothing to buy or sell posts no listing. Give the root a surplus so the
+        // root still posts, which is what this test is checking alongside the sibling hand-off.
+        Stock(world, root, 40);
         var goal = new Goal(GoalType.SupplyLocal);
 
         var plan = new SupplyLocalPlan().Plan(root, goal, root.StarSysDateTime);
@@ -64,7 +68,8 @@ public class ColonySupplyTests
         Assert.That(plan.Actions.OfType<PostMarketListingAction>().Count(), Is.EqualTo(1));
 
         AgentProcessor.AssignGoal(sibling, handed.Goal);
-        Assert.That(sibling.GetDataBlob<GoalsDB>().ActiveGoal!.Type, Is.EqualTo(GoalType.RunMarket));
+        if (!sibling.TryGetDataBlob<GoalsDB>(out var goalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        Assert.That(goalsDB.ActiveGoal!.Type, Is.EqualTo(GoalType.RunMarket));
     }
 
     [Test]
@@ -74,8 +79,10 @@ public class ColonySupplyTests
         var earth = Body(world.System, null);
         var moon = Body(world.System, earth);
         var mars = Body(world.System, null);
-        Assert.That(earth.GetDataBlob<PositionDB>().Children.Contains(moon), Is.True);
-        Assert.That(earth.GetDataBlob<PositionDB>().Children.Contains(mars), Is.False);
+        if (!earth.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+        Assert.That(positionDB.Children.Contains(moon), Is.True);
+        if (!earth.TryGetDataBlob<PositionDB>(out var earthPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+        Assert.That(earthPositionDB.Children.Contains(mars), Is.False);
 
         var next = AnotherSystem("Next");
         var beyond = AnotherSystem("Beyond");
@@ -128,8 +135,10 @@ public class ColonySupplyTests
         Policy(sibling, "iron", 0, 0, false, 5, 4);
 
         var other = FactionFactory.CreateFaction(Game, "Neighbors-" + Guid.NewGuid().ToString("N"));
-        world.Faction.GetDataBlob<FactionInfoDB>().Stances[other.Id] = FactionStance.Friendly;
-        other.GetDataBlob<FactionInfoDB>().Stances[world.Faction.Id] = FactionStance.Friendly;
+        if (!world.Faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        factionInfoDB.Stances[other.Id] = FactionStance.Friendly;
+        if (!other.TryGetDataBlob<FactionInfoDB>(out var otherFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        otherFactionInfoDB.Stances[world.Faction.Id] = FactionStance.Friendly;
         var saved = world.Faction;
         world.Faction = other;
         var foreign = Colony(world, earth);
@@ -237,8 +246,10 @@ public class ColonySupplyTests
 
         Assert.That(plan.Status, Is.EqualTo(GoalStatus.Active), plan.Message);
         Assert.That(HandedIds(plan), Is.EquivalentTo(new[] { free.Id }));
-        Assert.That(moving.GetDataBlob<GoalsDB>().ActiveGoal!.Type, Is.EqualTo(GoalType.MoveTo));
-        Assert.That(supplying.GetDataBlob<GoalsDB>().ActiveGoal!.Type, Is.EqualTo(GoalType.SupplyLocal));
+        if (!moving.TryGetDataBlob<GoalsDB>(out var movingGoalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        Assert.That(movingGoalsDB.ActiveGoal!.Type, Is.EqualTo(GoalType.MoveTo));
+        if (!supplying.TryGetDataBlob<GoalsDB>(out var supplyingGoalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        Assert.That(supplyingGoalsDB.ActiveGoal!.Type, Is.EqualTo(GoalType.SupplyLocal));
     }
 
     [Test]
@@ -267,7 +278,8 @@ public class ColonySupplyTests
         var balance = Colony(world, earth);
         var balanced = translator.Translate(world.Faction, balance, new SupplyLocalCommand(balance.Id, SupplyMode.Balance));
         Assert.That(balanced.Accepted, Is.True, balanced.RejectionReason);
-        var balanceGoal = balance.GetDataBlob<GoalsDB>().ActiveGoal!;
+        if (!balance.TryGetDataBlob<GoalsDB>(out var balanceGoalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        var balanceGoal = balanceGoalsDB.ActiveGoal!;
         Assert.That(balanceGoal.Type, Is.EqualTo(GoalType.SupplyLocal));
         Assert.That(balanceGoal.SupplyMode, Is.EqualTo(SupplyMode.Balance));
         Assert.That(balanceGoal.Name, Is.EqualTo("Balance"));
@@ -276,12 +288,14 @@ public class ColonySupplyTests
         var stock = Colony(world, earth);
         var stocked = translator.Translate(world.Faction, stock, new SupplyLocalCommand(stock.Id, SupplyMode.Stockpile));
         Assert.That(stocked.Accepted, Is.True, stocked.RejectionReason);
-        Assert.That(stock.GetDataBlob<GoalsDB>().ActiveGoal!.Name, Is.EqualTo("Stockpile"));
+        if (!stock.TryGetDataBlob<GoalsDB>(out var stockGoalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        Assert.That(stockGoalsDB.ActiveGoal!.Name, Is.EqualTo("Stockpile"));
 
         var run = Colony(world, earth);
         var running = translator.Translate(world.Faction, run, new SupplyLocalCommand(run.Id, SupplyMode.Run));
         Assert.That(running.Accepted, Is.True, running.RejectionReason);
-        Assert.That(run.GetDataBlob<GoalsDB>().ActiveGoal!.Name, Is.EqualTo("Run markets"));
+        if (!run.TryGetDataBlob<GoalsDB>(out var runGoalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        Assert.That(runGoalsDB.ActiveGoal!.Name, Is.EqualTo("Run markets"));
 
         var bare = Entity.Create(world.Faction.Id);
         world.System.AddEntity(bare, new List<BaseDataBlob>
@@ -323,19 +337,23 @@ public class ColonySupplyTests
         var admin = new AdminSpaceDB();
         admin.CommanderSeats.Add(new AdminSpaceAbilityState(level, "command-bridge"));
         colony.SetDataBlob(admin);
+        // Bridge levels: reach wider than Ship comes from a Flag Bridge with a Flag Officer (docs/plans/bridge-levels-review.md).
+        BridgeTestKit.FlagForAdminLevel(colony, level);
     }
 
     static World NewSystem()
     {
         var faction = FactionFactory.CreateFaction(Game, "Supply-" + Guid.NewGuid().ToString("N"));
-        faction.GetDataBlob<FactionInfoDB>().Data.Unlock("iron");
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        factionFactionInfoDB.Data.Unlock("iron");
         var system = new StarSystem();
         system.Initialize(Game, "Supply-" + Guid.NewGuid().ToString("N"), -1);
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
         return new World
         {
             System = system,
             Faction = faction,
-            Iron = faction.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetAny("iron"),
+            Iron = factionInfoDB.Data.CargoGoods.GetAny("iron")!,
         };
     }
 
@@ -358,7 +376,7 @@ public class ColonySupplyTests
     {
         var system = new StarSystem();
         system.Initialize(Game, name + "-" + Guid.NewGuid().ToString("N"), -1);
-        system.SetActivityState(SystemActivityState.Stasis);
+        system.SetActivityStateInternal(SystemActivityState.Stasis);
         return system;
     }
 
@@ -378,7 +396,7 @@ public class ColonySupplyTests
         });
         gateFrom.SetDataBlob(new JumpPointDB(gateTo));
         gateTo.SetDataBlob(new JumpPointDB(gateFrom));
-        var info = faction.GetDataBlob<FactionInfoDB>();
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
         if (!info.KnownSystems.Contains(from.ID))
             info.KnownSystems.Add(from.ID);
         if (!info.KnownSystems.Contains(to.ID))
@@ -426,7 +444,8 @@ public class ColonySupplyTests
 
     static void Stock(World world, Entity colony, long units)
     {
-        Assert.That(colony.GetDataBlob<CargoStorageDB>().AddCargoByUnit(world.Iron, units), Is.EqualTo(units));
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        Assert.That(cargoStorageDB.AddCargoByUnit(world.Iron, units), Is.EqualTo(units));
     }
 
     static MarketPolicyRow Row(Entity colony, string cargoId)
@@ -441,8 +460,8 @@ public class ColonySupplyTests
 
     sealed class World
     {
-        public StarSystem System;
-        public Entity Faction;
-        public ICargoable Iron;
+        public StarSystem System = null!;
+        public Entity Faction = null!;
+        public ICargoable Iron = null!;
     }
 }

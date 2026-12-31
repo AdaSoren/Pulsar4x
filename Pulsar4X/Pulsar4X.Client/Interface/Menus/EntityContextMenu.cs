@@ -38,19 +38,21 @@ namespace Pulsar4X.Client
 
             //Creates all the context buttons
             ContextButton(typeof(SelectPrimaryBlankMenuHelper));
+            ContextButton(typeof(ZoomToThisBlankMenuHelper));
             ContextButton(typeof(PinCameraBlankMenuHelper));
             ContextButton(typeof(RenameWindow));
-            ContextButton(typeof(FireControl));
             ContextButton(typeof(CreateTransferWindow));
             ContextButton(typeof(GotoSystemBlankMenuHelper));
             ContextButton(typeof(WarpOrderWindow));
             ContextButton(typeof(ChangeCurrentOrbitWindow));
             ContextButton(typeof(NavWindow));
-            ContextButton(typeof(OrdersListWindow));
+            // A ship's queue is in the fleet window's Orders tab (Give orders); other entities keep their own list.
+            if (_entityState.BodyType != UserOrbitSettings.OrbitBodyType.Ship)
+                ContextButton(typeof(OrdersListWindow));
             if (_entityState.BodyType == UserOrbitSettings.OrbitBodyType.Ship
                 && ImGui.SmallButton("Give orders"))
             {
-                FleetWindow.GetInstance().OrderShip(_entityState.Id);
+                FleetWindow.GetInstance().ShowOrders(_entityState.Id);
                 ImGui.CloseCurrentPopup();
             }
             ImGui.EndGroup();

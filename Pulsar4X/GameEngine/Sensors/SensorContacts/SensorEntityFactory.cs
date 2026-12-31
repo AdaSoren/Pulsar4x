@@ -54,12 +54,12 @@ namespace Pulsar4X.Sensors
             //if (sensorInfo.DetectedEntity.HasDataBlob<OrbitDB>())
             //{ SetOrbitClone(detectedEntity.GetDataBlob<OrbitDB>(), sensorInfo); }
 
-            return sensorInfo.SensorContact;
+            return sensorInfo.SensorContact!;
         }
 
         private static SensorPositionDB SetPositionClone( SensorInfoDB sensorInfo)
         {
-            PositionDB position = sensorInfo.DetectedEntity.GetDataBlob<PositionDB>();
+            if (!sensorInfo.DetectedEntity.TryGetDataBlob<PositionDB>(out var position)) throw new KeyNotFoundException(nameof(PositionDB));
             SensorPositionDB sensorEntityPosition = new SensorPositionDB(position);
             //tweak add some random noise depending on quality;
             return sensorEntityPosition;
@@ -70,8 +70,8 @@ namespace Pulsar4X.Sensors
         {
 
             //var quality = sensorInfo.HighestDetectionQuality.detectedSignalQuality.Percent; //quality shouldn't affect positioning.
-            double signalBestMagnatude = sensorInfo.HighestDetectionQuality.SignalStrength_kW;
-            double signalNowMagnatude = sensorInfo.LatestDetectionQuality.SignalStrength_kW;
+            double signalBestMagnatude = sensorInfo.HighestDetectionQuality.SignalStrength_W;
+            double signalNowMagnatude = sensorInfo.LatestDetectionQuality.SignalStrength_W;
             if (signalNowMagnatude > 0)
             {
                 OrbitDB sensorEntityOrbit = GenericClone<OrbitDB>(detectedEntitesOrbit, sensorInfo);
@@ -83,8 +83,8 @@ namespace Pulsar4X.Sensors
         private static void SetTranslateClone(WarpMovingDB detectedEntitiesMove, SensorInfoDB sensorInfo)
         {
             //var quality = sensorInfo.HighestDetectionQuality.detectedSignalQuality.Percent; //quality shouldn't affect positioning.
-            //double signalBestMagnatude = sensorInfo.HighestDetectionQuality.detectedSignalStrength_kW;
-            double signalNowMagnatude = sensorInfo.LatestDetectionQuality.SignalStrength_kW;
+            //double signalBestMagnatude = sensorInfo.HighestDetectionQuality.detectedSignalStrength_W;
+            double signalNowMagnatude = sensorInfo.LatestDetectionQuality.SignalStrength_W;
             if (signalNowMagnatude > 0.0)
             {
                 var sensorEntityMove =  GenericClone<WarpMovingDB>(detectedEntitiesMove, sensorInfo);
@@ -105,9 +105,9 @@ namespace Pulsar4X.Sensors
         {
 
             T sensorEntitesDB;
-            if (sensorInfo.DetectedEntity.HasDataBlob<T>())
+            if (sensorInfo.DetectedEntity.TryGetDataBlob<T>(out var blob))
             {
-                sensorEntitesDB = sensorInfo.DetectedEntity.GetDataBlob<T>();
+                sensorEntitesDB = blob;
 
             }
             else

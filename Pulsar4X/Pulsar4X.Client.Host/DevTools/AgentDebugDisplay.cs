@@ -62,6 +62,8 @@ namespace Pulsar4X.Client
 
                 if (active != null)
                     ShowHandedOut(entity, active);
+                if (goals?.Memory != null)
+                    ShowMemory(entity, goals.Memory);
 
                 ShowActions(entity, given, active, dateFormat);
                 ShowLines(entity);
@@ -97,7 +99,7 @@ namespace Pulsar4X.Client
             int shown = Math.Min(upcoming.Count, 6);
             for (int i = 0; i < shown; i++)
             {
-                ImGui.Text(upcoming[i].when.ToString(dateFormat) + "  " + upcoming[i].processor);
+                ImGui.Text(DateDisplay.FormatDateTime(upcoming[i].when, seconds: true) + "  " + upcoming[i].processor);
             }
             if (upcoming.Count > shown)
                 ImGui.Text("+" + (upcoming.Count - shown) + " later interrupts");
@@ -155,6 +157,23 @@ namespace Pulsar4X.Client
                 ImGui.Text("Supply " + goal.SupplyMode);
 
             ImGui.Text("Weight " + goal.Weight.ToString("0.###"));
+            if (goal.Choice != null)
+                ImGui.TextWrapped(goal.Choice.Numbers());
+        }
+
+        static void ShowMemory(Entity entity, MemoryBook memory)
+        {
+            ImGui.Separator();
+            ImGui.Text("Remembers " + memory.Entries.Count + " of " + GoalsDB.MaxMemories);
+            foreach (var entry in memory.Entries.ToArray())
+            {
+                double strength = MemoryBook.StrengthOf(entry, entity.StarSysDateTime);
+                ImGui.Text(entry.Kind + "   " + EntityLabel(entity, entry.SubjectId)
+                    + (entry.OtherId >= 0 ? " to " + EntityLabel(entity, entry.OtherId) : "")
+                    + (entry.Text.Length > 0 ? "   " + entry.Text : "")
+                    + "   " + strength.ToString("0.00") + "   x" + entry.Times
+                    + (strength >= MemoryBook.BlockStrength ? "   until " + DateDisplay.FormatDateTime(MemoryBook.BlocksUntil(entry)) : ""));
+            }
         }
 
         static void ShowHandedOut(Entity entity, Goal goal)
@@ -237,7 +256,7 @@ namespace Pulsar4X.Client
                 ImGui.TableSetColumnIndex(2);
                 ImGui.Text(ActionDetail(action));
                 ImGui.TableSetColumnIndex(3);
-                ImGui.Text(action.ActionOnDate.Year < 2 ? "" : action.ActionOnDate.ToString(dateFormat));
+                ImGui.Text(action.ActionOnDate.Year < 2 ? "" : DateDisplay.FormatDateTime(action.ActionOnDate, seconds: true));
             }
 
             ImGui.EndTable();

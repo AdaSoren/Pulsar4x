@@ -12,8 +12,8 @@ public class ComponentPropertyBlueprintUI : BluePrintsUI
 {
     public string ParentID {get; private set;}
     private ComponentTemplatePropertyBlueprint[] _blueprints;
-    private string[] _attributeTypeNames;
-    private string[] _attributeFullNames;
+    private string[] _attributeTypeNames = null!;
+    private string[] _attributeFullNames = null!;
     public ComponentPropertyBlueprintUI(ModDataStore modDataStore, ComponentTemplateBlueprint componentBlueprint) : base(modDataStore, ModInstruction.DataType.ComponentTemplate )
     {
         ParentID = componentBlueprint.UniqueID;
@@ -55,14 +55,14 @@ public class ComponentPropertyBlueprintUI : BluePrintsUI
         foreach (var item in attributeTypes)
         {
             _attributeTypeNames[i] = item.Name;
-            _attributeFullNames[i] = item.FullName;
+            _attributeFullNames[i] = item.FullName ?? item.Name;
             i++;
         }
     }
 
     public void Display()
     {
-        ImGui.Columns(2);
+        ImGui.Columns(2, "##component-property-bp", true);
         ImGui.SetColumnWidth(0,150);
         //ImGui.SetColumnWidth(1,400);
 

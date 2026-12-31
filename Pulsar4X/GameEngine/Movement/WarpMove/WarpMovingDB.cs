@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.Serialization;
+using System.Collections.Generic;
 using Newtonsoft.Json;
 using Pulsar4X.Orbital;
 using Pulsar4X.Engine;
@@ -52,6 +53,15 @@ namespace Pulsar4X.Movement
         public Vector3 ExitPointAbsolute { get; internal set; }
 
         public Vector3 ExitPointrelative { get; internal set; }
+
+        /// <summary>
+        /// Sustain booked when this bubble opened. Old saves leave this 0 and ChargedSustain false.
+        /// </summary>
+        public double SustainDemandKW { get; internal set; }
+
+        public bool ChargedSustain { get; internal set; }
+
+        public string LimitLine { get; internal set; } = "";
         public KeplerElements EndpointTargetOrbit { get; private set; }
 
         [JsonProperty]
@@ -59,9 +69,9 @@ namespace Pulsar4X.Movement
 
 
         [JsonProperty] 
-        internal PositionDB TargetPositionDB;
+        internal PositionDB? TargetPositionDB;
         [JsonIgnore]
-        public PositionDB GetTargetPosDB
+        public PositionDB? GetTargetPosDB
         {
             get { return TargetPositionDB; }
         }
@@ -117,7 +127,8 @@ namespace Pulsar4X.Movement
             EndpointTargetOrbit = endpointTargetOrbit;
             SavedNewtonionVector = MoveMath.GetRelativeState(thisEntity).Velocity; //TODO: this needs to check GameSettings.UseRelativeVelocity
             TargetEntity = targetEntity;
-            TargetPositionDB = targetEntity.GetDataBlob<PositionDB>();
+            if (!targetEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            TargetPositionDB = positionDB;
             Heading_Radians = (float)Vector3.AngleBetween(startState.pos, ExitPointAbsolute);
         }
 
@@ -134,6 +145,9 @@ namespace Pulsar4X.Movement
 
             HasStarted = db.HasStarted;
             TargetPositionDB = db.TargetPositionDB;
+            SustainDemandKW = db.SustainDemandKW;
+            ChargedSustain = db.ChargedSustain;
+            LimitLine = db.LimitLine;
 
         }
         // JSON deserialization callback.
