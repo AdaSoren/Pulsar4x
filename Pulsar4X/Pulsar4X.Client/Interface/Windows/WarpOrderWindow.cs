@@ -43,7 +43,7 @@ namespace Pulsar4X.Client
 
         private NewtonionRadialOrderUI? _newtonUI;
 
-        string _displayText;
+        string _displayText = null!;
         string _tooltipText = "";
 
         WarpMoveOrderWidget? _moveWidget;
@@ -94,7 +94,7 @@ namespace Pulsar4X.Client
             };
 
             var mainWin = (PulsarMainWindow)_uiState.ViewPort;
-            mainWin.MouseButtonUpOccured += (object sender, SDL.Event e) => {
+            mainWin.MouseButtonUpOccured += (object? sender, SDL.Event e) => {
                 if (e.Button.Button == 1)
                     fsm[(byte)CurrentState, (byte)Events.SelectedPosition].Invoke();
                 else if (e.Button.Button == 3)
@@ -114,9 +114,9 @@ namespace Pulsar4X.Client
 
         internal static WarpOrderWindow GetInstance(EntityState entity, bool SMMode = false)
         {
-            if(!_uiState.TryGetUniqueWindow<WarpOrderWindow>(out var window))
+            if(!_uiState.WindowManager.TryGetUniqueWindow<WarpOrderWindow>(out var window))
             {
-                window = _uiState.AddUniqueWindow(new WarpOrderWindow(entity.Id, entity.StarSystemId!));
+                window = _uiState.WindowManager.AddUniqueWindow(new WarpOrderWindow(entity.Id, entity.StarSystemId!));
                 return window;  // Entity is set from ctor.
             }
 
@@ -343,146 +343,148 @@ namespace Pulsar4X.Client
             ImGui.SetNextWindowSize(size, ImGuiCond.FirstUseEver);
             ImGui.SetNextWindowPos(pos, ImGuiCond.FirstUseEver);
 
-            if (Window.Begin(_displayText, ref IsActive, _flags))
+            using (var w = Window.Scope(_displayText, ref IsActive, _flags))
             {
-                //put calcs that needs refreshing each frame in here. (ie calculations from mouse cursor position)
-                if (_endpointTargetOrbitWidget != null)
+                if (w.Visible)
                 {
-                    switch (CurrentState)
+                    //put calcs that needs refreshing each frame in here. (ie calculations from mouse cursor position)
+                    if (_endpointTargetOrbitWidget != null)
                     {
-                        case States.NeedsEntity:
+                        switch (CurrentState)
+                        {
+                            case States.NeedsEntity:
 
-                            break;
-                        case States.NeedsTarget:
-                            {
-
-                            }
-
-                            break;
-                        case States.NeedsInsertionPoint:
-                            {
-
-                                if (_strictNewtonMode)
+                                break;
+                            case States.NeedsTarget:
                                 {
-                                    if (_newtonUI != null)
+
+                                }
+
+                                break;
+                            case States.NeedsInsertionPoint:
+                                {
+
+                                    if (_strictNewtonMode)
+                                    {
+                                        if (_newtonUI != null)
+                                        {
+                                            if (NewtonUIDisplay())
+                                                InsertionCalcs();
+                                        }
+                                        CurrentState = States.NeedsActioning;
+                                    }
+                                    else
+                                    {
+                                        var system = System;
+                                        var orbitTarget = OrbitTarget;
+                                        if (system != null && orbitTarget != null)
+                                        {
+                                            var mouseWorldPos = _uiState.Camera.MouseWorldCoordinate_m();
+                                            var targetAbsPos = orbitTarget.AbsolutePositionM(system, _uiState.PrimarySystemDateTime);
+                                            _endpointInsertionPoint_m = mouseWorldPos - targetAbsPos; //relative to the target body
+
+                                            _moveWidget?.SetArrivalPosition(_endpointInsertionPoint_m);
+                                            _endpointTargetOrbit = OrbitalMath.KeplerFromPositionAndVelocity(_stdGravParamTargetBody_m, _endpointInsertionPoint_m, _endpointInitalVelocity_m, _departureDateTime);
+                                            _endpointTargetOrbitWidget.SetParametersFromKeplerElements(_endpointTargetOrbit, _endpointInsertionPoint_m);
+                                        }
+                                    }
+
+                                    break;
+                                }
+
+                            case States.NeedsActioning:
+                                {
+                                    if (_strictNewtonMode && _newtonUI != null)
                                     {
                                         if (NewtonUIDisplay())
                                             InsertionCalcs();
                                     }
-                                    CurrentState = States.NeedsActioning;
-                                }
-                                else
-                                {
-                                    var system = System;
-                                    var orbitTarget = OrbitTarget;
-                                    if (system != null && orbitTarget != null)
+                                    else
                                     {
-                                        var mouseWorldPos = _uiState.Camera.MouseWorldCoordinate_m();
-                                        var targetAbsPos = orbitTarget.AbsolutePositionM(system, _uiState.PrimarySystemDateTime);
-                                        _endpointInsertionPoint_m = mouseWorldPos - targetAbsPos; //relative to the target body
-
-                                        _moveWidget?.SetArrivalPosition(_endpointInsertionPoint_m);
-                                        _endpointTargetOrbit = OrbitalMath.KeplerFromPositionAndVelocity(_stdGravParamTargetBody_m, _endpointInsertionPoint_m, _endpointInitalVelocity_m, _departureDateTime);
+                                        _endpointTargetOrbit = OrbitalMath.KeplerCircularFromPosition(_stdGravParamCurrentBody, _endpointInsertionPoint_m, _departureDateTime);
                                         _endpointTargetOrbitWidget.SetParametersFromKeplerElements(_endpointTargetOrbit, _endpointInsertionPoint_m);
                                     }
-                                }
 
+                                    break;
+                                }
+                            default:
                                 break;
-                            }
-
-                        case States.NeedsActioning:
-                            {
-                                if (_strictNewtonMode && _newtonUI != null)
-                                {
-                                    if (NewtonUIDisplay())
-                                        InsertionCalcs();
-                                }
-                                else
-                                {
-                                    _endpointTargetOrbit = OrbitalMath.KeplerCircularFromPosition(_stdGravParamCurrentBody, _endpointInsertionPoint_m, _departureDateTime);
-                                    _endpointTargetOrbitWidget.SetParametersFromKeplerElements(_endpointTargetOrbit, _endpointInsertionPoint_m);
-                                }
-
-                                break;
-                            }
-                        default:
-                            break;
+                        }
                     }
+
+
+                    PlainText.Tooltip(_tooltipText);
+                    ImGui.Text("Target: ");
+                    if (TargetEntity != null)
+                    {
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(TargetEntity.GetView<NameView>()?.Name ?? "Unknown");
+                    }
+
+                    if (ImGui.CollapsingHeader("Orbit Data"))
+                    {
+
+                        ImGui.Text("InsertionSpeed: ");
+                        ImGui.TextUnformatted("Initial: "+Stringify.Distance(_endpointInitalSpeed_m) + "/s");
+                        ImGui.TextUnformatted("Target: " + Stringify.Distance(_endpointTargetSpeed_m) + "/s");
+
+                        ImGui.Text("Eccentricity: ");
+                        ImGui.TextUnformatted("Initial: "+Stringify.Quantity(_endpointInitialOrbit.Eccentricity));
+                        ImGui.TextUnformatted("Target: "+Stringify.Quantity(_endpointTargetOrbit.Eccentricity));
+
+
+                        ImGui.Text("Apoapsis: ");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(Stringify.Distance(_endpointTargetOrbit.Apoapsis) + " (Alt: " + Stringify.Distance(_apAlt) + ")");
+
+                        ImGui.Text("Periapsis: ");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(Stringify.Distance(_endpointTargetOrbit.Periapsis) + " (Alt: " + Stringify.Distance(_peAlt) + ")");
+
+                        ImGui.Text("DepartureSpeed: ");
+                        ImGui.TextUnformatted( Stringify.Distance( _departureOrbitalSpeed_m) + "/s");
+
+                        ImGui.Text("Departure Vector: ");
+                        ImGui.TextUnformatted("X: " + Stringify.Distance(_departureState.vel.X)+ "/s");
+                        ImGui.TextUnformatted("Y: " + Stringify.Distance(_departureState.vel.Y)+ "/s");
+
+                        ImGui.Text("Departure Angle: ");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(_departureProgradeAngle.ToString("g3") + " radians or " + Angle.ToDegrees(_departureProgradeAngle).ToString("F") + " deg ");
+
+                        ImGui.Text("Insertion Vector: ");
+                        ImGui.TextUnformatted("X: " + Stringify.Distance(_endpointInitalVelocity_m.X)+ "/s");
+                        ImGui.TextUnformatted("Y: " + Stringify.Distance(_endpointInitalVelocity_m.Y)+ "/s");
+                        ImGui.TextUnformatted("Z: " + Stringify.Distance(_endpointInitalVelocity_m.Z)+ "/s");
+
+                        ImGui.Text("Insertion RelativePosition: ");
+                        ImGui.TextUnformatted("X: " + Stringify.Distance(_endpointInsertionPoint_m.X));
+                        ImGui.TextUnformatted("Y: " + Stringify.Distance(_endpointInsertionPoint_m.Y));
+                        ImGui.TextUnformatted("Z: " + Stringify.Distance(_endpointInsertionPoint_m.Z));
+
+                        ImGui.Text("LoAN: ");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(_endpointTargetOrbit.LoAN.ToString("g3"));
+
+                        ImGui.Text("AoP: ");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted(_endpointTargetOrbit.AoP.ToString("g3"));
+
+                        ImGui.Text("LoP Angle: ");
+                        ImGui.SameLine();
+                        ImGui.TextUnformatted((_endpointTargetOrbit.LoAN + _endpointTargetOrbit.AoP).ToString("g3") + " radians or " + Angle.ToDegrees(_endpointTargetOrbit.LoAN + _endpointTargetOrbit.AoP).ToString("F") + " deg ");
+
+                        if (_endpointTargetOrbitWidget != null)
+                            ImGui.TextUnformatted("Is Retrograde " + _endpointTargetOrbitWidget.IsRetrogradeOrbit.ToString());
+
+                    }
+
+                    if (ImGui.Button("Action Order") && CurrentState == States.NeedsActioning) //only do suff if clicked if it's usable.
+                    {
+                        fsm[(byte)CurrentState, (byte)Events.ClickedAction].Invoke();
+                    }
+
                 }
-
-
-                ImGui.SetTooltip(_tooltipText);
-                ImGui.Text("Target: ");
-                if (TargetEntity != null)
-                {
-                    ImGui.SameLine();
-                    ImGui.Text(TargetEntity.GetView<NameView>()?.Name ?? "Unknown");
-                }
-
-                if (ImGui.CollapsingHeader("Orbit Data"))
-                {
-
-                    ImGui.Text("InsertionSpeed: ");
-                    ImGui.Text("Initial: "+Stringify.Distance(_endpointInitalSpeed_m) + "/s");
-                    ImGui.Text("Target: " + Stringify.Distance(_endpointTargetSpeed_m) + "/s");
-
-                    ImGui.Text("Eccentricity: ");
-                    ImGui.Text("Initial: "+Stringify.Quantity(_endpointInitialOrbit.Eccentricity));
-                    ImGui.Text("Target: "+Stringify.Quantity(_endpointTargetOrbit.Eccentricity));
-
-
-                    ImGui.Text("Apoapsis: ");
-                    ImGui.SameLine();
-                    ImGui.Text(Stringify.Distance(_endpointTargetOrbit.Apoapsis) + " (Alt: " + Stringify.Distance(_apAlt) + ")");
-
-                    ImGui.Text("Periapsis: ");
-                    ImGui.SameLine();
-                    ImGui.Text(Stringify.Distance(_endpointTargetOrbit.Periapsis) + " (Alt: " + Stringify.Distance(_peAlt) + ")");
-
-                    ImGui.Text("DepartureSpeed: ");
-                    ImGui.Text( Stringify.Distance( _departureOrbitalSpeed_m) + "/s");
-
-                    ImGui.Text("Departure Vector: ");
-                    ImGui.Text("X: " + Stringify.Distance(_departureState.vel.X)+ "/s");
-                    ImGui.Text("Y: " + Stringify.Distance(_departureState.vel.Y)+ "/s");
-
-                    ImGui.Text("Departure Angle: ");
-                    ImGui.SameLine();
-                    ImGui.Text(_departureProgradeAngle.ToString("g3") + " radians or " + Angle.ToDegrees(_departureProgradeAngle).ToString("F") + " deg ");
-
-                    ImGui.Text("Insertion Vector: ");
-                    ImGui.Text("X: " + Stringify.Distance(_endpointInitalVelocity_m.X)+ "/s");
-                    ImGui.Text("Y: " + Stringify.Distance(_endpointInitalVelocity_m.Y)+ "/s");
-                    ImGui.Text("Z: " + Stringify.Distance(_endpointInitalVelocity_m.Z)+ "/s");
-
-                    ImGui.Text("Insertion RelativePosition: ");
-                    ImGui.Text("X: " + Stringify.Distance(_endpointInsertionPoint_m.X));
-                    ImGui.Text("Y: " + Stringify.Distance(_endpointInsertionPoint_m.Y));
-                    ImGui.Text("Z: " + Stringify.Distance(_endpointInsertionPoint_m.Z));
-
-                    ImGui.Text("LoAN: ");
-                    ImGui.SameLine();
-                    ImGui.Text(_endpointTargetOrbit.LoAN.ToString("g3"));
-
-                    ImGui.Text("AoP: ");
-                    ImGui.SameLine();
-                    ImGui.Text(_endpointTargetOrbit.AoP.ToString("g3"));
-
-                    ImGui.Text("LoP Angle: ");
-                    ImGui.SameLine();
-                    ImGui.Text((_endpointTargetOrbit.LoAN + _endpointTargetOrbit.AoP).ToString("g3") + " radians or " + Angle.ToDegrees(_endpointTargetOrbit.LoAN + _endpointTargetOrbit.AoP).ToString("F") + " deg ");
-
-                    if (_endpointTargetOrbitWidget != null)
-                        ImGui.Text("Is Retrograde " + _endpointTargetOrbitWidget.IsRetrogradeOrbit.ToString());
-
-                }
-
-                if (ImGui.Button("Action Order") && CurrentState == States.NeedsActioning) //only do suff if clicked if it's usable.
-                {
-                    fsm[(byte)CurrentState, (byte)Events.ClickedAction].Invoke();
-                }
-
-                Window.End();
             }
 
         }

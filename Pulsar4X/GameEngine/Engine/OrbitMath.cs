@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Pulsar4X.Orbital;
 using Pulsar4X.Extensions;
 using Pulsar4X.Events;
@@ -34,9 +35,11 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double FuelCostToLowOrbit(Entity planetEntity, double payload)
         {
+            if (!planetEntity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            if (!planetEntity.TryGetDataBlob<MassVolumeDB>(out var planetEntityMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
             return FuelCostToLowOrbit(
-                planetEntity.GetDataBlob<MassVolumeDB>().RadiusInM,
-                planetEntity.GetDataBlob<MassVolumeDB>().MassDry, payload
+                massVolumeDB.RadiusInM,
+                planetEntityMassVolumeDB.MassDry, payload
             );
         }
 
@@ -50,8 +53,10 @@ namespace Pulsar4X.Engine
         /// <returns>mass of fuel required in kg</returns>
         public static double FuelCostToOrbit(Entity planetEntity, double payload, double targetOrbitRadius)
         {
-            var planetRadius = planetEntity.GetDataBlob<MassVolumeDB>().RadiusInM;
-            var planetMass = planetEntity.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!planetEntity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var planetRadius = massVolumeDB.RadiusInM;
+            if (!planetEntity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB2)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var planetMass = massVolumeDB2.MassDry;
             var lowOrbit = LowOrbitRadius(planetRadius);
 
             if (targetOrbitRadius <= 0 || targetOrbitRadius < lowOrbit)
@@ -75,7 +80,8 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double FuelBurned(Entity ship, double dv, double mass)
         {
-            var ve = ship.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
+            if (!ship.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var ve = newtonThrustAbilityDB.ExhaustVelocity;
             double fuelBurned = TsiolkovskyFuelUse(mass, ve, dv);
             return fuelBurned;
         }
@@ -87,20 +93,25 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double GetEmptyWetDV(Entity entity, CargoDefinitionsLibrary cargoLibrary)
         {
-            var fuelTypeID = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelType;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var entityNewtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var fuelTypeID = entityNewtonThrustAbilityDB.FuelType;
             var fuelType = cargoLibrary.GetAny(fuelTypeID);
 
             if(fuelType == null) throw new NullReferenceException("fuelType cannot be null");
 
             //var burnRate = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelBurnRate;
-            var exhaustVelocity = entity.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var massDry = entity.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var exhaustVelocity = newtonThrustAbilityDB.ExhaustVelocity;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var entityMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var massDry = entityMassVolumeDB.MassDry;
             //var totalMass = entity.GetDataBlob<MassVolumeDB>().MassTotal;
-            var parentMass = entity.GetSOIParentEntity().GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!entity.GetSOIParentEntity().TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var parentMass = massVolumeDB.MassTotal;
 
             //var cargoMass = entity.GetDataBlob<CargoStorageDB>().TotalStoredMass;
             //var fuelMass = entity.GetDataBlob<CargoStorageDB>().GetMassStored(fuelType);
-            var fuelMassMax = entity.GetDataBlob<CargoStorageDB>().GetMassMax(fuelType);
+            if (!entity.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            var fuelMassMax = cargoStorageDB.GetMassMax(fuelType);
             var massTotal = massDry + fuelMassMax;
             //var sgp = OrbitMath.CalculateStandardGravityParameterInM3S2(massTotal, parentMass);
 
@@ -116,18 +127,23 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double GetWetDV(Entity entity, double cargoMass, CargoDefinitionsLibrary cargoLibrary)
         {
-            var fuelTypeID = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelType;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var fuelTypeID = newtonThrustAbilityDB.FuelType;
             var fuelType = cargoLibrary.GetAny(fuelTypeID);
 
             if(fuelType == null) throw new NullReferenceException("fuelType cannot be null");
 
             //var burnRate = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelBurnRate;
-            var exhaustVelocity = entity.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var massDry = entity.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB2)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var exhaustVelocity = newtonThrustAbilityDB2.ExhaustVelocity;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var massDry = massVolumeDB.MassDry;
             //var totalMass = entity.GetDataBlob<MassVolumeDB>().MassTotal;
-            var parentMass = entity.GetSOIParentEntity().GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!entity.GetSOIParentEntity().TryGetDataBlob<MassVolumeDB>(out var massVolumeDB2)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var parentMass = massVolumeDB2.MassTotal;
 
-            var fuelMassMax = entity.GetDataBlob<CargoStorageDB>().GetMassMax(fuelType);
+            if (!entity.TryGetDataBlob<CargoStorageDB>(out var entityCargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            var fuelMassMax = entityCargoStorageDB.GetMassMax(fuelType);
             var massCargoDry = massDry + cargoMass;
             var massTotal = massCargoDry + fuelMassMax;
 
@@ -145,9 +161,12 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double GetWetDV(Entity entity, double cargoMass, double fuelMass)
         {
-            var exhaustVelocity = entity.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var massDry = entity.GetDataBlob<MassVolumeDB>().MassDry;
-            var parentMass = entity.GetSOIParentEntity().GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var exhaustVelocity = newtonThrustAbilityDB.ExhaustVelocity;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var massDry = massVolumeDB.MassDry;
+            if (!entity.GetSOIParentEntity().TryGetDataBlob<MassVolumeDB>(out var massVolumeDB2)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var parentMass = massVolumeDB2.MassTotal;
 
             var massCargoDry = massDry + cargoMass;
             var massTotal = massCargoDry + fuelMass;
@@ -164,15 +183,20 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double GetDV(Entity entity, double cargoMass, CargoDefinitionsLibrary cargoLibrary)
         {
-            var exhaustVelocity = entity.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var massDry = entity.GetDataBlob<MassVolumeDB>().MassDry;
-            var parentMass = entity.GetSOIParentEntity().GetDataBlob<MassVolumeDB>().MassTotal;
-            var fuelTypeID = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelType;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var exhaustVelocity = newtonThrustAbilityDB.ExhaustVelocity;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var massDry = massVolumeDB.MassDry;
+            if (!entity.GetSOIParentEntity().TryGetDataBlob<MassVolumeDB>(out var massVolumeDB2)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var parentMass = massVolumeDB2.MassTotal;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB2)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var fuelTypeID = newtonThrustAbilityDB2.FuelType;
             var fuelType = cargoLibrary.GetAny(fuelTypeID);
 
             if(fuelType == null) throw new NullReferenceException("fuelType cannot be null");
 
-            var fuelMass = entity.GetDataBlob<CargoStorageDB>().GetMassStored(fuelType, false);
+            if (!entity.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            var fuelMass = cargoStorageDB.GetMassStored(fuelType, false);
 
             var massCargoDry = massDry + cargoMass;
             var massTotal = massCargoDry + fuelMass;
@@ -189,16 +213,21 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double GetDV(Entity entity)
         {
-            var exhaustVelocity = entity.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var massDry = entity.GetDataBlob<MassVolumeDB>().MassDry;
-            var parentMass = entity.GetSOIParentEntity().GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var exhaustVelocity = newtonThrustAbilityDB.ExhaustVelocity;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var massDry = massVolumeDB.MassDry;
+            if (!entity.GetSOIParentEntity().TryGetDataBlob<MassVolumeDB>(out var massVolumeDB2)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var parentMass = massVolumeDB2.MassTotal;
 
-            var cargoLib = entity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods;
-            var fuelTypeID = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelType;
+            if (!entity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            var cargoLib = factionInfoDB.Data.CargoGoods;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB2)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var fuelTypeID = newtonThrustAbilityDB2.FuelType;
             var fuelType = cargoLib.GetAny(fuelTypeID);
 
             if(fuelType == null) throw new NullReferenceException("fuelType cannot be null");
-            var storage = entity.GetDataBlob<CargoStorageDB>();
+            if (!entity.TryGetDataBlob<CargoStorageDB>(out var storage)) throw new KeyNotFoundException(nameof(CargoStorageDB));
             var totalCargo = storage.TotalStoredMass;
             var fuelMass = storage.GetMassStored(fuelType, false);
             var dryCargo = totalCargo - fuelMass;
@@ -261,7 +290,7 @@ namespace Pulsar4X.Engine
             if (orbit.Parent == null)//if we're the parent sun
                 return OrbitMath.GetPosition(orbit, ta);
             //else if we're a child
-            Vector3 rootPos = GetAbsolutePosition((OrbitDB)orbit.ParentDB, atDateTime);
+            Vector3 rootPos = GetAbsolutePosition((OrbitDB)orbit.ParentDB!, atDateTime);
 
             if (orbit.IsStationary)
             {
@@ -288,18 +317,10 @@ namespace Pulsar4X.Engine
         /// <param name="atDateTime">At date time.</param>
         public static Vector3 InstantaneousOrbitalVelocityVector_m(OrbitDB orbit, DateTime atDateTime)
         {
-            var position = GetPosition(orbit, atDateTime);
-            var sma = orbit.SemiMajorAxis;
-            if (orbit.GravitationalParameter_m3S2 == 0 || sma == 0)
+            if (orbit.GravitationalParameter_m3S2 == 0 || orbit.SemiMajorAxis == 0)
                 return new Vector3(); //so we're not returning NaN;
-            var sgp = orbit.GravitationalParameter_m3S2;
-
-            double e = orbit.Eccentricity;
-            double trueAnomaly = orbit.GetTrueAnomaly(atDateTime);
-            double aoP = orbit.ArgumentOfPeriapsis;
-            double i = orbit.Inclination;
-            double loAN = orbit.LongitudeOfAscendingNode;
-            return ParentLocalVeclocityVector(sgp, position, sma, e, trueAnomaly, aoP, i, loAN);
+            // One Kepler solve: the position and the velocity share the true anomaly.
+            return InstantaneousOrbitalVelocityVector_m(orbit, atDateTime, orbit.GetTrueAnomaly(atDateTime));
         }
 
         /// <summary>
@@ -311,18 +332,14 @@ namespace Pulsar4X.Engine
         /// <param name="preCalculatedTrueAnomaly">Pre-calculated true anomaly to avoid redundant calculation.</param>
         public static Vector3 InstantaneousOrbitalVelocityVector_m(OrbitDB orbit, DateTime atDateTime, double preCalculatedTrueAnomaly)
         {
-            var position = GetPosition(orbit, preCalculatedTrueAnomaly);
             var sma = orbit.SemiMajorAxis;
             if (orbit.GravitationalParameter_m3S2 == 0 || sma == 0)
                 return new Vector3(); //so we're not returning NaN;
-            var sgp = orbit.GravitationalParameter_m3S2;
-
-            double e = orbit.Eccentricity;
-            double trueAnomaly = preCalculatedTrueAnomaly;
-            double aoP = orbit.ArgumentOfPeriapsis;
-            double i = orbit.Inclination;
-            double loAN = orbit.LongitudeOfAscendingNode;
-            return ParentLocalVeclocityVector(sgp, position, sma, e, trueAnomaly, aoP, i, loAN);
+            var position = GetPosition(orbit, preCalculatedTrueAnomaly);
+            // Cached cos/sin of LoAN and inclination: no per-call rotation matrices (perf 2026-11-28).
+            var (cosLoAN, sinLoAN, cosIncl, sinIncl) = orbit.GetCachedTrigValues();
+            return ParentLocalVeclocityVector(orbit.GravitationalParameter_m3S2, position, sma, orbit.Eccentricity,
+                preCalculatedTrueAnomaly, orbit.ArgumentOfPeriapsis, cosLoAN, sinLoAN, cosIncl, sinIncl);
         }
 
         /// <summary>
@@ -335,7 +352,19 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double LowOrbitRadius(Entity planetEntity)
         {
-            return LowOrbitRadius(planetEntity.GetDataBlob<MassVolumeDB>().RadiusInM);
+            if (!planetEntity.TryGetDataBlob<MassVolumeDB>(out var massVolume)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            return LowOrbitRadius(massVolume.RadiusInM, massVolume.MassDry);
+        }
+
+        /// <summary>
+        /// As <see cref="LowOrbitRadius(double)"/>, but no lower than where an orbit goes at 1% of the speed of light
+        /// (r = GM/v²): next to a neutron star or black hole, 1.1 radii would be a turn every millisecond. It only raises the
+        /// low orbit of a white dwarf or smaller. SnapshotMoves.LowOrbitRadiusM in the client is the same sum.
+        /// </summary>
+        public static double LowOrbitRadius(double radiusInM, double mass_kg)
+        {
+            double fastest = 0.01 * UniversalConstants.Units.SpeedOfLightInMetresPerSecond;
+            return Math.Max(LowOrbitRadius(radiusInM), GeneralMath.StandardGravitationalParameter(mass_kg) / (fastest * fastest));
         }
         public static double LowOrbitRadius(double planetRadiusInM)
         {
@@ -403,8 +432,8 @@ namespace Pulsar4X.Engine
             if(!TryGetEccentricAnomaly(orbit.Eccentricity, currentMeanAnomaly, out double E))
             {
                 var datetime = orbit.Parent.StarSysDateTime;
-                var e = Event.Create(EventType.Opps, datetime, "Non-convergence of Newton's method while calculating Eccentric Anomaly.");
-                EventManager.Instance.Publish(e);
+                var e = Event.Create(EventType.EngineError, datetime, "Non-convergence of Newton's method while calculating Eccentric Anomaly.");
+                orbit.Parent.Manager?.Game.Events.Publish(e);
             }
             return E;
         }
@@ -420,8 +449,8 @@ namespace Pulsar4X.Engine
             if(!TryGetHyperbolicAnomaly(orbit.Eccentricity, hyperbolicMeanAnomaly, out double F))
             {
                 var datetime = orbit.Parent.StarSysDateTime;
-                var e = Event.Create(EventType.Opps, datetime, "Non-convergence of Newton's method while calculating Hyperbolic Anomaly.");
-                EventManager.Instance.Publish(e);
+                var e = Event.Create(EventType.EngineError, datetime, "Non-convergence of Newton's method while calculating Hyperbolic Anomaly.");
+                orbit.Parent.Manager?.Game.Events.Publish(e);
             }
             return F;
         }
@@ -445,7 +474,13 @@ namespace Pulsar4X.Engine
             }
             else
             {
+                // Seconds from periapsis to the outbound crossing, less the epoch's own seconds
+                // from periapsis (Mh0 / n: negative while inbound). An orbit built on entering a
+                // sphere has its epoch at the entry, and the crossing used to come half a pass
+                // early, so ChangeSOIProcessor dropped it as stale and a flyby never left.
                 t_s = TimeFromTrueAnomalyHyperbolic(orbitDB.GravitationalParameter_m3S2, a, e, ta);
+                if (orbitDB.MeanMotion > 0 && double.IsFinite(orbitDB.MeanAnomalyAtEpoch))
+                    t_s -= orbitDB.MeanAnomalyAtEpoch / orbitDB.MeanMotion;
             }
             return orbitDB.Epoch + TimeSpan.FromSeconds(t_s);
         }
@@ -460,8 +495,10 @@ namespace Pulsar4X.Engine
         public static double BurnTime(Entity ship, double dv, double mass)
         {
             //var mass = ship.GetDataBlob<MassVolumeDB>().MassTotal;
-            var ve = ship.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var burnRate = ship.GetDataBlob<NewtonThrustAbilityDB>().FuelBurnRate;
+            if (!ship.TryGetDataBlob<NewtonThrustAbilityDB>(out var shipNewtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var ve = shipNewtonThrustAbilityDB.ExhaustVelocity;
+            if (!ship.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var burnRate = newtonThrustAbilityDB.FuelBurnRate;
             double fuelBurned = TsiolkovskyFuelUse(mass, ve, dv);
             double tburn = fuelBurned / burnRate;
             return tburn;
@@ -478,25 +515,45 @@ namespace Pulsar4X.Engine
         /// <returns></returns>
         public static double SGP(Entity parent, Entity child) =>
             GeneralMath.StandardGravitationalParameter(
-                    parent.GetDataBlob<MassVolumeDB>().MassTotal,
-                    child.GetDataBlob<MassVolumeDB>().MassTotal);
+                    (parent.TryGetDataBlob<MassVolumeDB>(out var parentMassVolumeDB) ? parentMassVolumeDB : throw new KeyNotFoundException(nameof(MassVolumeDB))).MassTotal,
+                    (child.TryGetDataBlob<MassVolumeDB>(out var childMassVolumeDB) ? childMassVolumeDB : throw new KeyNotFoundException(nameof(MassVolumeDB))).MassTotal);
 
         /// <summary>
-        /// returns the SOI radius of *this* orbital body,
-        /// ie for the SOI radius of earth give the orbitDB of earth.
-        /// TODO: what do we want to return if orbit is the sun? currently returning null.
+        /// Capture and brake planning stop this far inside the sphere.
+        /// Exit detection uses the sphere itself, not this margin.
         /// </summary>
-        /// <param name="orbit"></param>
-        /// <returns></returns>
+        public const double SoiCaptureFraction = 0.9;
+
+        /// <summary>
+        /// A scheduled exit is stale when the ship is still this far inside the sphere.
+        /// </summary>
+        public const double SoiExitEpsilon = 1e-6;
+
+        /// <summary>
+        /// A body's sphere is a patched-conic frame only when it is at least this many low-orbit
+        /// radii (<see cref="LowOrbitRadius(double)"/>, 1.1 body radii). Below that no parking or
+        /// capture orbit fits inside it with margin: a one-level capture needs its aim inside 0.8
+        /// of the sphere, and the bound orbit inside <see cref="SoiCaptureFraction"/>. Sol Deimos
+        /// (sphere ~8.3 km, low orbit ~6.8 km) and Phobos (sphere inside the body) are both below
+        /// it, so ships rendezvous with them around Mars instead of entering their spheres.
+        /// </summary>
+        public const double MinSoiLowOrbits = 1.5;
+
+        /// <summary>
+        /// Sphere of this body, in metres. Same number as <c>Entity.GetSOI_m</c>.
+        /// The star, and an orbit that is not on an entity yet, are infinite.
+        /// </summary>
         public static double GetSOIRadius(OrbitDB orbit)
         {
-            return GetSOI(orbit.SemiMajorAxis, orbit._myMass, orbit._parentMass);
+            if (orbit?.OwningEntity == null)
+                return double.PositiveInfinity;
+            return orbit.OwningEntity.GetSOI_m();
         }
 
-        public static OrbitDB FindSOIForOrbit(OrbitDB orbit, Vector3 AbsolutePosition)
+        public static OrbitDB? FindSOIForOrbit(OrbitDB orbit, Vector3 AbsolutePosition)
         {
             var soi = orbit.SOI_m;
-            var pos = orbit.OwningEntity.GetDataBlob<PositionDB>();
+            if (!orbit.OwningEntity.TryGetDataBlob<PositionDB>(out var pos)) throw new KeyNotFoundException(nameof(PositionDB));
             if (AbsolutePosition.GetDistanceTo_m(pos) < soi)
             {
                 foreach (OrbitDB? subOrbit in orbit.ChildrenDBs)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using Pulsar4X.Orbital;
+using Pulsar4X.Components;
 using Pulsar4X.Datablobs;
 using Pulsar4X.Fleets;
 using Pulsar4X.Damage;
@@ -11,6 +12,7 @@ using Pulsar4X.People;
 using Pulsar4X.Engine;
 using Pulsar4X.Galaxy;
 using Pulsar4X.Movement;
+using Pulsar4X.Sensors;
 
 namespace Pulsar4X.Ships
 {
@@ -27,7 +29,8 @@ namespace Pulsar4X.Ships
         public static Entity CreateShip(ShipDesign shipDesign, Entity ownerFaction, Entity parent, string? shipName = null)
         {
 
-            double distanceFromParent = parent.GetDataBlob<MassVolumeDB>().RadiusInM * 2;
+            if (!parent.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            double distanceFromParent = massVolumeDB.RadiusInM * 2;
             var pos = new Vector3(distanceFromParent, 0, 0);
             var orbit = OrbitDB.FromPosition(parent, pos, shipDesign.MassPerUnit, parent.StarSysDateTime);
             return CreateShip(shipDesign, ownerFaction, orbit, parent, shipName);
@@ -46,7 +49,8 @@ namespace Pulsar4X.Ships
         {
 
 
-            var distanceFromParent = parent.GetDataBlob<MassVolumeDB>().RadiusInM * 2;
+            if (!parent.TryGetDataBlob<MassVolumeDB>(out var parentMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var distanceFromParent = parentMassVolumeDB.RadiusInM * 2;
 
             var x = distanceFromParent * Math.Cos(angleRad);
             var y = distanceFromParent * Math.Sin(angleRad);
@@ -108,26 +112,34 @@ namespace Pulsar4X.Ships
             dataBlobs.Add(compInstances);
             ActionQueueDB ordable = new ActionQueueDB();
             dataBlobs.Add(ordable);
+            dataBlobs.Add(new SensorProfileDB { Reflectivity = SensorProfileTools.ShipAlbedo(shipDesign), AlbedoCurve = SensorProfileTools.ShipAlbedoCurve(shipDesign) });
             var ship = Entity.Create();
             ship.FactionOwnerID = ownerFaction.Id;
             starsys.AddEntity(ship, dataBlobs);
 
 
-            //some DB's need tobe created after the entity.
-            var namedb = new NameDB(ship.Id.ToString());
+            // some DBs need to be created after the entity. The default name is the ship's name, not its id, so two
+            // same-seed games in one process do not differ only because ids are process-wide.
             if (string.IsNullOrEmpty(shipName))
-            {
-                shipName = NameFactory.GetShipName(ownerFaction.Manager.Game);
-            }
-
+                shipName = NameFactory.GetShipName(ownerFaction.Manager.Game, starsys.RNG); // the system's stream: this can run on a system thread
+            var namedb = new NameDB(shipName);
             namedb.SetName(ownerFaction.Id, shipName);
 
             ship.SetDataBlob(namedb);
             ship.SetDataBlob(orbit);
 
-            foreach (var item in shipDesign.Components)
+            // Slot ids name each copy of a component design: "s<k>:<design id>" (SlotIdFor). Damage engines report against them.
+            for (int row = 0; row < shipDesign.Components.Count; row++)
             {
-                ship.AddComponent(item.design, item.count);
+                var item = shipDesign.Components[row];
+                for (int n = 0; n < item.count; n++)
+                    ship.AddComponent(new ComponentInstance(item.design) { SlotId = SlotIdFor(shipDesign.Components, row, n) });
+            }
+
+            if (shipDesign.Station)
+            {
+                Stations.WorkBeforeCharging(ship);
+                ship.SetDataBlob(new SurfaceLinkDB());
             }
 
             if (ship.HasDataBlob<NewtonThrustAbilityDB>())
@@ -135,8 +147,33 @@ namespace Pulsar4X.Ships
                 NewtonionMovementProcessor.UpdateNewtonThrustAbilityDB(ship);
             }
 
+            // Crew plan phase 3: a new ship starts fully crewed (scenario and test ships). A launch
+            // then sets its crew from the colony (ShipCrew.BoardAtLaunch).
+            ShipCrew.CrewFully(ship);
+
             return ship;
         }
+
+        /// <summary>
+        /// The slot id of the <paramref name="n"/>th component in row <paramref name="row"/> of a ship design's
+        /// <paramref name="components"/>: "s&lt;k&gt;:&lt;design id&gt;", the k-th copy of that component design counting down the list.
+        /// It does not depend on the order of the rows of other designs, so reordering the list does not move a pin or a held
+        /// part to another part (designer overhaul phase 4: stable slot ids).
+        /// </summary>
+        public static string SlotIdFor(IReadOnlyList<(ComponentDesign design, int count)> components, int row, int n)
+        {
+            var design = components[row].design;
+            int k = n;
+            for (int r = 0; r < row; r++)
+            {
+                if (components[r].design.UniqueID == design.UniqueID)
+                    k += components[r].count;
+            }
+            return SlotId(k, design);
+        }
+
+        /// <summary>The slot id of copy number <paramref name="k"/> (from 0) of <paramref name="design"/> on a ship.</summary>
+        internal static string SlotId(int k, ComponentDesign design) => $"s{k}:{design.UniqueID}";
 
         public static void DestroyShip(Entity shipToDestroy)
         {
@@ -149,6 +186,9 @@ namespace Pulsar4X.Ships
 
             var game = shipToDestroy.Manager.Game;
             var faction = game.Factions[shipToDestroy.FactionOwnerID];
+
+            // A fight aboard ends with it
+            Pulsar4X.GroundCombat.ShipBoarding.ShipLost(shipToDestroy);
 
             // Remove the ship from its fleet
             if(faction.TryGetDataBlob<FleetDB>(out var fleetDB))
@@ -171,14 +211,17 @@ namespace Pulsar4X.Ships
             }
 
             // Kill any officers on board
-            // (currently just the commander)
-            // TODO: check for additional people on board (passengers, officers, scientists etc)
-            if(shipToDestroy.TryGetDataBlob<ShipInfoDB>(out var shipInfoDB)
-                && shipToDestroy.Manager.TryGetEntityById(shipInfoDB.CommanderID, out var commanderEntity))
+            // (the captain and the officers in the ship's other seats)
+            // TODO: check for additional people on board (passengers, scientists etc)
+            foreach (int officerId in GameEngine.People.OfficerSeatsDB.OfficersOn(shipToDestroy))
             {
-                CommanderFactory.DestroyCommander(commanderEntity);
+                if (shipToDestroy.Manager.TryGetGlobalEntityById(officerId, out var officer) && officer.IsValid)
+                    CommanderFactory.DestroyCommander(officer);
             }
 
+
+            // Cargo still aboard (holds destroyed earlier have already dumped theirs) scatters as salvage crates
+            Pulsar4X.Storage.CargoCrates.DropAllCargo(shipToDestroy);
 
             // Remove the ship entity from the game
             shipToDestroy.Destroy();

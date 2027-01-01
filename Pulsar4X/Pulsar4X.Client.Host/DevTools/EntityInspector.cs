@@ -45,15 +45,17 @@ namespace Pulsar4X.Client
         /// <param name="entity"></param>
         public static void Begin(Entity entity)
         {
-            if (Window.Begin("Entity Inspector", ref _isActive))
+            using (var w = Window.Scope("Entity Inspector", ref _isActive))
             {
-                if(entity.Id != _entityID || (entity.Manager != null && entity.Manager.GetAllDataBlobsForEntity(entity.Id).Count != _dataBlobs.Length))
-                    Refresh(entity);
+                if (w.Visible)
+                {
+                    if(entity.Id != _entityID || (entity.Manager != null && entity.Manager.GetAllDataBlobsForEntity(entity.Id).Count != _dataBlobs.Length))
+                        Refresh(entity);
 
-                DisplayDatablobs(entity);
+                    DisplayDatablobs(entity);
+            
+                }
             }
-
-            Window.End();
 
         }
 
@@ -109,7 +111,7 @@ namespace Pulsar4X.Client
 
             ImGui.BeginChild("InnerColomns", size);
 
-            ImGui.Columns(2);
+            ImGui.Columns(2, "##entity-inspector", true);
 
             _seen.Clear();
             _mineralNames = null;
@@ -645,7 +647,7 @@ namespace Pulsar4X.Client
 
             var componentsByDesign = instancesDB.ComponentsByDesign;
             var faction = instancesDB.OwningEntity.Manager.Game.Factions[instancesDB.OwningEntity.FactionOwnerID];
-            FactionInfoDB factionInfoDB = faction.GetDataBlob<FactionInfoDB>();
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
 
             string[] designNames = new string[componentsByDesign.Count];
             string[][] componentNames = new string[componentsByDesign.Count][];

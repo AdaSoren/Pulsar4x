@@ -24,6 +24,8 @@ public class FactionBlueprint : Blueprint
     public List<string>? ComponentDesigns { get; set; }
     public List<string>? ShipDesigns { get; set; }
     public List<FleetBlueprint>? Fleets { get; set; }
+    /// <summary>The faction brain's goal profile (<see cref="Pulsar4X.Factions.Ai.FactionAiProfileKind"/> name), or null for none.</summary>
+    public string? AiProfile { get; set; }
 
     public struct FleetBlueprint
     {
@@ -36,6 +38,8 @@ public class FactionBlueprint : Blueprint
         public string DesignId { get; set; }
         public string Name { get; set; }
         public List<CargoBlueprint>? Cargo { get; set; }
+        /// <summary>True for a starting ship that flies without a captain (e.g. the Sensor Sat, which has no spare berth).</summary>
+        public bool NoCaptain { get; set; }
     }
 
     public struct CargoBlueprint

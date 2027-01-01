@@ -48,6 +48,8 @@ namespace Pulsar4X.Tests
                 new CirculariseAction(),
                 new MatchOrbitAction(),
                 new ChangeOrbitalAltitudeAction(),
+                new SoiTransferAction(),
+                new AerobrakeCampaignAction(),
                 new NewtonThrustAction(),
                 new ThrustToTargetCmd(),
                 new Thrust90ToTargetCmd(),
@@ -69,6 +71,7 @@ namespace Pulsar4X.Tests
             var modLoader = new ModLoader();
             var modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
             var game = new Game(new NewGameSettings(), modDataStore);
             var sys = new StarSystem();
             sys.Initialize(game, "Clone", -1);
