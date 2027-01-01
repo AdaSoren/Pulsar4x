@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Pulsar4X.Components;
 using Pulsar4X.DataStructures;
+using Pulsar4X.Factions;
 
 namespace Pulsar4X.Industry;
 
@@ -43,8 +44,39 @@ public class LocalConstructionJob
     /// </summary>
     public Dictionary<string, long> ResourcesRemaining { get; set; } = new();
 
-    /// <summary>Mount or Assemble.</summary>
-    public string Kind => Instance != null ? "Mount" : "Assemble";
+    /// <summary>
+    /// Production line whose facility this job replaces. Null for a plain mount or assemble.
+    /// The line id is the old facility's instance id. The cost is still the new design's mount or assemble cost.
+    /// </summary>
+    public string? UpgradeLineId { get; set; }
+
+    /// <summary>
+    /// Energy to scrap the site-built facility this upgrade takes off, kWh
+    /// (<see cref="FacilityUpgrade.ScrapEnergyFraction"/> of its build energy). Spent on the colony
+    /// grid in step with the job's points. 0 for a plain job or a crate that comes off whole.
+    /// </summary>
+    public double ScrapEnergy { get; set; }
+
+    /// <summary>Scrap energy spent so far, kWh.</summary>
+    public double ScrapEnergyUsed { get; set; }
+
+    /// <summary>Charges the scrap energy for points just applied.</summary>
+    internal void ChargeScrap(long points)
+    {
+        if (points <= 0 || ScrapEnergy <= 0 || PointCost <= 0)
+            return;
+        ScrapEnergyUsed = Math.Min(ScrapEnergy, ScrapEnergyUsed + ScrapEnergy * points / PointCost);
+    }
+
+    /// <summary>Mount or Assemble. An upgrade is "Upgrade (Mount)" or "Upgrade (Assemble)".</summary>
+    public string Kind
+    {
+        get
+        {
+            string kind = Instance != null ? "Mount" : "Assemble";
+            return UpgradeLineId != null ? "Upgrade (" + kind + ")" : kind;
+        }
+    }
 
     public LocalConstructionJob(ComponentDesign design, ComponentInstance? instance = null, int pointsAccumulated = 0)
     {
@@ -76,6 +108,10 @@ public class LocalConstructionJob
     public static bool IsSiteOnly(ComponentDesign design)
         => design.ComponentMountType.HasFlag(ComponentMountType.PlanetInstallation)
            && !design.ComponentMountType.HasFlag(ComponentMountType.ShipCargo);
+
+    /// <summary>Why a new <paramref name="design"/> cannot be made yet: its research is not finished. Null when it can.</summary>
+    public static string? ResearchRefusal(FactionInfoDB factionInfo, ComponentDesign design)
+        => factionInfo.IndustryDesigns.ContainsKey(design.UniqueID) ? null : $"{design.Name} has not been researched yet.";
 
     public bool IsComplete => PointCost > 0 && PointsAccumulated >= PointCost;
 

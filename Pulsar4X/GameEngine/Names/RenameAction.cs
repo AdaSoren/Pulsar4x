@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using Pulsar4X.Engine;
 using Pulsar4X.Engine.Orders;
@@ -11,9 +12,9 @@ namespace Pulsar4X.Names
 
         public override bool IsBlocking => false;
 
-        public override string Name { get; } = "Rename";
+        public override string Name => "Rename";
 
-        public override string Details { get; } = "Renames This Entity";
+        public override string Details => "Renames This Entity";
 
         Entity _factionEntity;
         internal override Entity EntityCommanding { get { return _entityCommanding; } }
@@ -35,15 +36,11 @@ namespace Pulsar4X.Names
 
         internal override void Execute(DateTime atDateTime)
         {
-            var namedb = _entityCommanding.GetDataBlob<NameDB>();
+            if (!_entityCommanding.TryGetDataBlob<NameDB>(out var namedb)) throw new KeyNotFoundException(nameof(NameDB));
             namedb.SetName(_factionEntity.Id, NewName);
-            _isFinished = true;
+            Succeed();
         }
 
-        internal override bool IsFinished()
-        {
-            return _isFinished;
-        }
 
         internal override bool IsValidCommand(Game game)
         {

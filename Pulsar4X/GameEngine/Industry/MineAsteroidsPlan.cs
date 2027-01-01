@@ -13,6 +13,8 @@ using Pulsar4X.Logistics;
 using Pulsar4X.Movement;
 using Pulsar4X.Ships;
 using Pulsar4X.Storage;
+using Pulsar4X.Api;
+using Pulsar4X.Modding;
 
 namespace Pulsar4X.Industry;
 
@@ -37,9 +39,9 @@ public class MineAsteroidsPlan : IGoalPlanner
     public PlanResult PlanActions(Entity ship, Goal goal)
     {
         if (!ship.HasDataBlob<AsteroidMineAbilityDB>())
-            return PlanResult.Fail("no asteroid miner");
+            return PlanResult.Fail("no asteroid miner", FailCause.Unit);
         if (!ship.TryGetDataBlob<ActionQueueDB>(out var queue))
-            return PlanResult.Fail("no action queue");
+            return PlanResult.Fail("no action queue", FailCause.Unit);
 
         var existing = queue.ActionsFor(goal);
         if (existing.Count > 0)
@@ -66,7 +68,7 @@ public class MineAsteroidsPlan : IGoalPlanner
         if (next == null)
         {
             if (reason == "no warp")
-                return PlanResult.Fail("no warp");
+                return PlanResult.Fail("no warp", FailCause.Unit);
             return PlanResult.Done("nothing left to mine");
         }
 
@@ -91,6 +93,9 @@ public class MineAsteroidsPlan : IGoalPlanner
             if (!subunit.HasDataBlob<AsteroidMineAbilityDB>())
                 continue;
             if (!MovePlanner.CanMove(subunit, out _))
+                continue;
+            // An automated ship follows hand-downs from a Flag Bridge only (docs/plans/bridge-levels-review.md).
+            if (!CommandGate.FollowsFleet(subunit, fleet))
                 continue;
             if (FleetChildDuty.WorkingThisGoal(subunit, goal))
             {
@@ -132,8 +137,10 @@ public class MineAsteroidsPlan : IGoalPlanner
         goal.TargetEntityID = rock.Id;
         goal.DestEntityId = -1;
 
-        if (!MovePlanner.TryBuildMoveActions(ship, rock, out var moveActions, out var moveReason))
-            return PlanResult.Fail(string.IsNullOrEmpty(moveReason) ? "cannot reach the asteroid" : moveReason);
+        if (MoveRefuelStop.TryPlan(ship, rock, goal, ship.StarSysDateTime, out var refuel))
+            return refuel;
+        if (!MovePlanner.TryBuildMoveActions(ship, rock, out var moveActions, out var moveReason, goal))
+            return PlanResult.Fail(string.IsNullOrEmpty(moveReason) ? "cannot reach the asteroid" : moveReason, FailCause.Unreachable);
 
         moveActions.Add(new AsteroidMineOrder(ship, rock));
         string name = rock.GetOwnersName();
@@ -145,7 +152,7 @@ public class MineAsteroidsPlan : IGoalPlanner
         if (!TryDestination(ship, goal, out var dest, out var selling, out var reason))
         {
             if (reason == "no warp")
-                return PlanResult.Fail("no warp");
+                return PlanResult.Fail("no warp", FailCause.Unit);
             return PlanResult.Continue(
                 new List<EntityAction> { new UnloadWaitOrder(ship) },
                 "no place to unload");
@@ -154,10 +161,14 @@ public class MineAsteroidsPlan : IGoalPlanner
         goal.DestEntityId = dest.Id;
         string name = dest.GetOwnersName();
 
+        if ((!selling || !MarketExchangeAction.InRange(ship, dest))
+            && MoveRefuelStop.TryPlan(ship, dest, goal, ship.StarSysDateTime, out var refuel))
+            return refuel;
+
         if (!selling)
         {
-            if (!MovePlanner.TryBuildMoveActions(ship, dest, out var unloadMoves, out var unloadReason))
-                return PlanResult.Fail(string.IsNullOrEmpty(unloadReason) ? "cannot reach the colony" : unloadReason);
+            if (!MovePlanner.TryBuildMoveActions(ship, dest, out var unloadMoves, out var unloadReason, goal))
+                return PlanResult.Fail(string.IsNullOrEmpty(unloadReason) ? "cannot reach the colony" : unloadReason, FailCause.Unit);
             if (unloadMoves.Count > 0)
                 return PlanResult.Continue(unloadMoves, $"Unloading at {name}");
             return PlanUnload(ship, dest);
@@ -167,8 +178,8 @@ public class MineAsteroidsPlan : IGoalPlanner
         // The spawn orbit is already "there" for movement and still outside a short cargo range.
         if (!MarketExchangeAction.InRange(ship, dest))
         {
-            if (!MovePlanner.TryBuildMoveActions(ship, dest, out var moveActions, out var moveReason))
-                return PlanResult.Fail(string.IsNullOrEmpty(moveReason) ? "cannot reach the colony" : moveReason);
+            if (!MovePlanner.TryBuildMoveActions(ship, dest, out var moveActions, out var moveReason, goal))
+                return PlanResult.Fail(string.IsNullOrEmpty(moveReason) ? "cannot reach the colony" : moveReason, FailCause.Unit);
             if (moveActions.Count == 0)
                 TryDropIntoRange(ship, dest, moveActions);
             if (moveActions.Count > 0)
@@ -301,7 +312,7 @@ public class MineAsteroidsPlan : IGoalPlanner
             {
                 if (!IsMineableRock(ship, body) || claimed.Contains(body.Id))
                     continue;
-                if (!AsteroidMineOrder.CanTakeMore(ship, body))
+                if (!AsteroidMineOrder.CanTakeMore(ship, body) || GoalMemory.Avoids(ship, body.Id, ship.StarSysDateTime))
                     continue;
                 rocks.Add(body);
             }
@@ -418,7 +429,7 @@ public class MineAsteroidsPlan : IGoalPlanner
     }
 
     /// <summary>
-    /// One foreign office can buy the whole mineral hold at <see cref="CeresStart.LotPrice"/>.
+    /// One foreign office can buy the whole mineral hold at CeresStart.LotPrice.
     /// Fuel in the tanks is not part of the lot. An owned colony unloads instead.
     /// </summary>
     static bool CanTakeLot(Entity ship, Entity colony)
@@ -442,9 +453,10 @@ public class MineAsteroidsPlan : IGoalPlanner
 
         double volume = 0;
         long units = 0;
+        string generalStorage = CoreRoles.Id(game, CoreIdKind.CargoType, CoreIds.GeneralStorage);
         foreach (var (mineral, count) in carried)
         {
-            if (count <= 0 || mineral.VolumePerUnit <= 0 || mineral.CargoTypeID != "general-storage")
+            if (count <= 0 || mineral.VolumePerUnit <= 0 || mineral.CargoTypeID != generalStorage)
                 return false;
             if (string.IsNullOrEmpty(mineral.UniqueID) || !info.Data.CargoGoods.IsMineral(mineral.UniqueID))
                 return false;
@@ -452,10 +464,10 @@ public class MineAsteroidsPlan : IGoalPlanner
             units += count;
         }
 
-        if (volume > CargoMath.GetFreeVolume(cargo, "general-storage"))
+        if (volume > CargoMath.GetFreeVolume(cargo, generalStorage))
             return false;
 
-        return MarketExchangeAction.Affordable(game, colony.FactionOwnerID, CeresStart.LotPrice) >= units;
+        return MarketExchangeAction.Affordable(game, colony.FactionOwnerID, CeresStart.LotPrice(game, info.Data)) >= units;
     }
 
     static List<(ICargoable item, long amount)> UnloadAmounts(Entity ship, Entity colony)

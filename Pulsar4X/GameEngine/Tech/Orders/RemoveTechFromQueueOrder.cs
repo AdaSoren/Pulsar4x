@@ -40,7 +40,7 @@ public class RemoveTechFromQueueOrder : EntityAction
 
     internal override void Execute(DateTime atDateTime)
     {
-        _isFinished = true;
+        Succeed();
         if(!_labEntity.TryGetDataBlob<ResearcherDB>(out var researcherDB))
             return;
 
@@ -49,7 +49,7 @@ public class RemoveTechFromQueueOrder : EntityAction
 
         researcherDB.TechQueue.TryRemoveItem(_techId);
 
-        EventManager.Instance.Publish(
+        _labEntity.Manager.Game.Events.Publish(
             Event.Create(
                     EventType.TechnologyRemovedFromQueue,
                     atDateTime,
@@ -57,12 +57,11 @@ public class RemoveTechFromQueueOrder : EntityAction
                     _labEntity.FactionOwnerID,
                     _labEntity.Manager.ManagerID,
                     _labEntity.Id));
+
+        // A lab with or without a project draws differently: refresh its colony's demand now.
+        Pulsar4X.Energy.ColonyPowerProcessor.RefreshLab(_labEntity);
     }
 
-    internal override bool IsFinished()
-    {
-        return _isFinished;
-    }
 
     internal override bool IsValidCommand(Game game)
     {

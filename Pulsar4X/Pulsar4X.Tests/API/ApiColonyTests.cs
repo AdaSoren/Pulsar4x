@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using NUnit.Framework;
 using Pulsar4X.Api;
 using Pulsar4X.Colonies;
@@ -21,8 +22,7 @@ namespace Pulsar4X.Tests
             var session = Connect();
             var faction = _game.Factions[session.FactionId];
 
-            // Plant a colony on a body in the test system (the default-humans start can't be used:
-            // DefaultStartFactory's design-file paths predate the basemod reorganisation).
+            // Plant a colony on a body in the test system (there is no default-humans helper).
             var species = SpeciesFactory.CreateSpeciesHuman(faction, _game.GlobalManager);
             var planet = _game.Systems[0].GetAllEntitiesWithDataBlob<SystemBodyInfoDB>()
                 .First(b => b.HasDataBlob<MassVolumeDB>() && b.HasDataBlob<NameDB>());
@@ -110,7 +110,7 @@ namespace Pulsar4X.Tests
 
             // …and queue positions that don't exist are too.
             var moveResult = _server.SubmitCommand(session,
-                new MoveConstructionJobCommand(colony.Id, 0, MoveUp: true));
+                new MoveConstructionJobCommand(colony.Id, 0, MoveUp: true, "no-such-design"));
             Assert.That(moveResult.Accepted, Is.False);
             Assert.That(moveResult.RejectionReason, Does.Contain("queue position"));
         }
@@ -129,7 +129,8 @@ namespace Pulsar4X.Tests
             var result = _server.SubmitCommand(session, new CreateColonyCommand(session.FactionId, planet.Id));
 
             Assert.That(result.Accepted, Is.True, result.RejectionReason);
-            var colonies = faction.GetDataBlob<Pulsar4X.Factions.FactionInfoDB>().Colonies;
+            if (!faction.TryGetDataBlob<Pulsar4X.Factions.FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(Pulsar4X.Factions.FactionInfoDB));
+            var colonies = factionInfoDB.Colonies;
             Assert.That(colonies, Has.Count.EqualTo(1));
             Assert.That(_projector.ProjectEntity(colonies[0], session.FactionId).GetView<ColonyView>()?.PlanetEntityId,
                 Is.EqualTo(planet.Id));

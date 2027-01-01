@@ -114,6 +114,13 @@ namespace Pulsar4X.Engine
         }
 
         /// <summary>
+        /// True while the hotloop processors of a sub-step run. Some of them have not yet moved their entities to the
+        /// sub-step (the orbit and movement passes run after the weapons and guidance passes), so a PositionDB read now
+        /// can be a pass old. The instance processors that follow see every position at the sub-step.
+        /// </summary>
+        internal bool HotloopsRunning => IsProcessing && !_instanceProcessorsRunning;
+
+        /// <summary>
         /// constructor for json
         /// </summary>
         [JsonConstructor]
@@ -141,6 +148,12 @@ namespace Pulsar4X.Engine
             _entityManager = entityManager;
             _processManager = entityManager.Game.ProcessorManager;
             _game = entityManager.Game;
+            // Only _systemLocalDateTime is saved. These two are the "now" that AddSystemInterupt
+            // schedules from. Left at default(DateTime), the first datablob added after a load
+            // (for example a spawned faction on the global manager) computed a slot in year 0001
+            // and threw "Trying to add an interrupt in the past".
+            _processToDateTime = _systemLocalDateTime;
+            _subStepDateTime = _systemLocalDateTime;
         }
 
         private void InitHotloopProcessors()
@@ -176,6 +189,35 @@ namespace Pulsar4X.Engine
             {
                 _instanceProcessorsQueue.Add(nextDateTime, (actionProcessor, entity));
             }
+        }
+
+        /// <summary>True when <paramref name="actionProcessor"/> is already queued for <paramref name="entity"/>.</summary>
+        internal bool HasEntityInterupt(string actionProcessor, Entity entity)
+        {
+            lock (_lock)
+            {
+                foreach (var qi in _instanceProcessorsQueue)
+                {
+                    if (qi.Item.Item1 == actionProcessor && qi.Item.Item2 == entity)
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Queues <paramref name="actionProcessor"/> for <paramref name="entity"/> at the first time it can still run,
+        /// unless one is already queued for it. While the instance processors run, the current sub-step is already
+        /// split off (<see cref="AddEntityInterupt"/> would drop it), so it goes one second later.
+        /// </summary>
+        internal void AddEntityInteruptOnce(string actionProcessor, Entity entity)
+        {
+            if (HasEntityInterupt(actionProcessor, entity))
+                return;
+            var at = NextSafeInterruptTime;
+            if (_instanceProcessorsRunning)
+                at = at.AddSeconds(1);
+            AddEntityInterupt(at, actionProcessor, entity);
         }
 
         /// <summary>
@@ -245,20 +287,14 @@ namespace Pulsar4X.Engine
 
         /// <summary>
         /// Drop queued <see cref="AgentProcessor"/> rows for one entity.
-        /// Warp arrivals and action-queue interrupts on that entity stay.
-        /// High index first: <see cref="TimeQueue{T}.RemoveAt"/> shifts the tail.
+        /// Warp arrivals and action-queue interrupts on that entity stay. Runs on every reschedule, so it works in place.
         /// </summary>
         internal void RemoveAgentInterrupts(Entity entity)
         {
             lock (_lock)
             {
-                var queued = _instanceProcessorsQueue.ToList();
-                for (int i = queued.Count - 1; i >= 0; i--)
-                {
-                    var item = queued[i].Item;
-                    if (item.Item1 == nameof(AgentProcessor) && item.Item2 == entity)
-                        _instanceProcessorsQueue.RemoveAt(i);
-                }
+                _instanceProcessorsQueue.RemoveAll(queued =>
+                    queued.Item.Item1 == nameof(AgentProcessor) && queued.Item.Item2 == entity);
             }
         }
 
@@ -282,8 +318,10 @@ namespace Pulsar4X.Engine
                     idx += 1;
                 }
 
-                foreach (var i in removekeys)
-                    _instanceProcessorsQueue.RemoveAt(i);
+                // Highest index first: removing a lower one first would shift the rest (and hit the wrong items, or
+                // run past the end when the entity had two or more queued processors).
+                for (int k = removekeys.Count - 1; k >= 0; k--)
+                    _instanceProcessorsQueue.RemoveAt(removekeys[k]);
             }
         }
 
@@ -316,6 +354,8 @@ namespace Pulsar4X.Engine
             //keep processing the system till we've reached the wanted datetime
             Performance.BeginInterval();
             IsProcessing = true;
+            // While this system runs, game.RNG, portrait seeds and new ids come from this system (see EntityManager.Current).
+            using var scope = _entityManager.EnterProcessing();
 
             // TODO: fix this. it doesn't let time progress in SM mode
             // if (!SpinWait.SpinUntil(_entityManager.HaveAllListnersProcessed, TimeSpan.FromMilliseconds(500)))
@@ -421,7 +461,9 @@ namespace Pulsar4X.Engine
                     else
                     {
                         var baseFrequency = proc.RunFrequency;
-                        var scaledFrequency = TimeSpan.FromTicks((long)(baseFrequency.Ticks * FrequencyMultiplier));
+                        // Combat passes keep their one-second cadence in a Background system (see IFullRateHotloopProcessor).
+                        double multiplier = proc is IFullRateHotloopProcessor ? 1.0 : FrequencyMultiplier;
+                        var scaledFrequency = TimeSpan.FromTicks((long)(baseFrequency.Ticks * multiplier));
                         HotLoopProcessorsNextRun[type] = _subStepDateTime + scaledFrequency;
                     }
                 }

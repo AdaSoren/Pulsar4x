@@ -52,7 +52,13 @@ namespace Pulsar4X.Client
 
             var known = galaxy.KnownSystems;
             if (known.Count == _syncedSystemCount)
+            {
+                // A system we renamed keeps its place; only its label changes.
+                foreach (var summary in known)
+                    if (_galMapLabels.ContainsKey(summary.SystemId))
+                        _galMapLabels[summary.SystemId] = summary.Name;
                 return;
+            }
             _syncedSystemCount = known.Count;
 
             int i = 0;
@@ -132,16 +138,21 @@ namespace Pulsar4X.Client
                     ImGui.SetNextWindowPos(new System.Numerics.Vector2(screenPos.X + 20, screenPos.Y - textHeight * 0.5f), ImGuiCond.Always);
 
                     bool isActive = true;
-                    Window.Begin("galLabel##" + systemId, ref isActive,
+                    using (var w = Window.Scope("galLabel##" + systemId, ref isActive,
                         ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.AlwaysAutoResize |
                         ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoBringToFrontOnFocus |
-                        ImGuiWindowFlags.NoScrollWithMouse);
+                        ImGuiWindowFlags.NoScrollWithMouse))
+                    {
+                        if (w.Visible)
+                        {
 
-                    ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 1f, 1f, 1f));
-                    ImGui.TextUnformatted(label);
-                    ImGui.PopStyleColor();
+                        ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 1f, 1f, 1f));
+                        ImGui.TextUnformatted(label);
+                        ImGui.PopStyleColor();
 
-                    Window.End();
+                    
+                        }
+                    }
                     ImGui.PopStyleColor();
                     ImGui.PopStyleVar(2);
                 }
@@ -152,9 +163,12 @@ namespace Pulsar4X.Client
         {
             SyncKnownSystems();
 
+            // Only the system on screen needs its icons moved to the camera each frame; the rest
+            // just keep their icon set and physics in step with the galaxy.
+            string? drawn = _state.Camera.ZoomLevel < 0.99 ? null : SelectedStarSysGuid;
             foreach(var (id, system) in RenderedMaps)
             {
-                system.Update();
+                system.Update(frameUpdate: id == drawn);
             }
         }
 

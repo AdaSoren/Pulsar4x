@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Numerics;
 using ImGuiNET;
 
 namespace Pulsar4X.Client.Interface.Widgets;
@@ -22,50 +23,116 @@ public static class Window
     private static string _currentWindowTitle = "";
 #endif
 
+    /// <summary>
+    /// A disposable Begin/End pair. End always runs, even when Begin returns false
+    /// (collapsed or clipped), the body returns early, or the body throws.
+    /// </summary>
+    public readonly struct Handle : IDisposable
+    {
+        public bool Visible { get; }
+
+        internal Handle(bool visible)
+        {
+            Visible = visible;
+        }
+
+        public void Dispose() => End();
+    }
+
+    public static Handle Scope(string title, [CallerFilePath] string callerFilePath = "")
+        => new Handle(Begin(title, callerFilePath));
+
+    public static Handle Scope(string title, ref bool isActive, [CallerFilePath] string callerFilePath = "")
+        => new Handle(Begin(title, ref isActive, callerFilePath));
+
+    public static Handle Scope(string title, ref bool isActive, ImGuiWindowFlags flags, [CallerFilePath] string callerFilePath = "")
+        => new Handle(Begin(title, ref isActive, flags, callerFilePath));
+
+    public static Handle Scope(string title, ImGuiWindowFlags flags, [CallerFilePath] string callerFilePath = "")
+        => new Handle(Begin(title, flags, callerFilePath));
+
+#if DEBUG
+    /// <summary>
+    /// Test entry to Scope that does not mention ImGui types, so Pulsar4X.Tests
+    /// can call it without referencing ImGui.NET.
+    /// </summary>
+    internal static Handle DebugScope(string title, ref bool isActive)
+        => Scope(title, ref isActive);
+#endif
+
     public static bool Begin(string title, [CallerFilePath] string callerFilePath = "")
     {
-#if DEBUG
-        ValidateBeginCall(title);
-#endif
-        return ImGui.Begin(GetWindowTitle(title, callerFilePath));
+        bool unused = true;
+        return BeginCore(title, ref unused, closable: false, ImGuiWindowFlags.None, callerFilePath);
     }
 
     public static bool Begin(string title, ref bool isActive, [CallerFilePath] string callerFilePath = "")
-    {
-#if DEBUG
-        ValidateBeginCall(title);
-#endif
-        return ImGui.Begin(GetWindowTitle(title, callerFilePath), ref isActive);
-    }
+        => BeginCore(title, ref isActive, closable: true, ImGuiWindowFlags.None, callerFilePath);
 
     public static bool Begin(string title, ref bool isActive, ImGuiWindowFlags flags, [CallerFilePath] string callerFilePath = "")
-    {
-#if DEBUG
-        ValidateBeginCall(title);
-#endif
-        return ImGui.Begin(GetWindowTitle(title, callerFilePath), ref isActive, flags);
-    }
+        => BeginCore(title, ref isActive, closable: true, flags, callerFilePath);
 
     public static bool Begin(string title, ImGuiWindowFlags flags, [CallerFilePath] string callerFilePath = "")
     {
+        bool unused = true;
+        return BeginCore(title, ref unused, closable: false, flags, callerFilePath);
+    }
+
+    private static bool BeginCore(string title, ref bool isActive, bool closable, ImGuiWindowFlags flags, string callerFilePath)
+    {
 #if DEBUG
         ValidateBeginCall(title);
+        if (DebugSuppressImGui)
+            return DebugBeginVisible;
 #endif
-        return ImGui.Begin(GetWindowTitle(title, callerFilePath), flags);
+        var dock = DockLayout.Place(title);
+        flags |= dock;
+        string imguiTitle = GetWindowTitle(title, callerFilePath);
+
+        // A window that hides its title bar, or has its own menu bar, keeps ImGui's way; every other gets the kit title bar.
+        bool custom = (flags & (ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.MenuBar)) == 0;
+        bool visible;
+        if (custom)
+        {
+            // The title bar lives in ImGui's menu bar: a strip along the top that the content scrolls under, not with.
+            // Its height is the font size plus twice the frame padding, set here for this Begin only.
+            ImGui.PushStyleVar(ImGuiStyleVar.FramePadding,
+                new Vector2(ImGui.GetStyle().FramePadding.X, MathF.Max(0f, (TitleBar.Height - ImGui.GetFontSize()) * 0.5f)));
+            var withBar = flags | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.MenuBar;
+            visible = closable ? ImGui.Begin(imguiTitle, ref isActive, withBar) : ImGui.Begin(imguiTitle, withBar);
+            ImGui.PopStyleVar();
+            if (visible)
+                TitleBar.Draw(title, imguiTitle, ref isActive, closable);
+        }
+        else
+        {
+            visible = closable ? ImGui.Begin(imguiTitle, ref isActive, flags) : ImGui.Begin(imguiTitle, flags);
+        }
+        return Docked(Guard(visible, flags), title, dock);
+    }
+
+    /// <summary>After a successful Begin, keep the window reachable (not bigger than the screen, title bar on screen).</summary>
+    private static bool Guard(bool visible, ImGuiWindowFlags flags)
+    {
+        if (visible)
+            UiScaler.KeepWindowOnScreen(flags);
+        return visible;
+    }
+
+    /// <summary>After a docked window's Begin, let the layout read back what the player resized.</summary>
+    private static bool Docked(bool visible, string title, ImGuiWindowFlags dock)
+    {
+        if (dock != ImGuiWindowFlags.None)
+            DockLayout.Placed(title, dock);
+        return visible;
     }
 
     public static void End()
     {
 #if DEBUG
-        if (_beginCount == 0)
-        {
-            throw new InvalidOperationException("End() called without a matching Begin()");
-        }
-        _beginCount--;
-        if (_beginCount == 0)
-        {
-            _currentWindowTitle = "";
-        }
+        LeaveBegin();
+        if (DebugSuppressImGui)
+            return;
 #endif
         ImGui.End();
     }
@@ -81,6 +148,43 @@ public static class Window
         }
         _beginCount++;
         _currentWindowTitle = title;
+    }
+
+    static void LeaveBegin()
+    {
+        if (_beginCount == 0)
+        {
+            throw new InvalidOperationException("End() called without a matching Begin()");
+        }
+        _beginCount--;
+        if (_beginCount == 0)
+        {
+            _currentWindowTitle = "";
+        }
+    }
+
+    /// <summary>The wrapper's nest count. For tests; does not open an ImGui window.</summary>
+    internal static int DebugBeginCount => _beginCount;
+
+    /// <summary>Enter the nest check without ImGui, matching a collapsed Begin that still must End.</summary>
+    internal static void DebugEnterBegin(string title) => ValidateBeginCall(title);
+
+    internal static void DebugLeaveEnd() => LeaveBegin();
+
+    /// <summary>
+    /// When true, Begin/End skip ImGui so tests can drive Scope through the wrapper state.
+    /// </summary>
+    internal static bool DebugSuppressImGui;
+
+    /// <summary>The value Begin returns while DebugSuppressImGui is set (e.g. a collapsed window).</summary>
+    internal static bool DebugBeginVisible = true;
+
+    internal static void DebugReset()
+    {
+        _beginCount = 0;
+        _currentWindowTitle = "";
+        DebugSuppressImGui = false;
+        DebugBeginVisible = true;
     }
 #endif
 
@@ -131,7 +235,7 @@ public static class Window
     {
         try
         {
-            string currentDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            string? currentDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
             while (!string.IsNullOrEmpty(currentDirectory))
             {
                 if (Directory.GetFiles(currentDirectory, "*.csproj").Length > 0)

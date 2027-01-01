@@ -3,6 +3,7 @@ using System.Numerics;
 using ImGuiNET;
 using Pulsar4X.Client;
 using Stringify = Pulsar4X.Api.Stringify;
+using Pulsar4X.Api;
 
 namespace Pulsar4X.Client.Interface;
 
@@ -25,7 +26,7 @@ public class Displays
         }
         else if(gravSurvey.HasSurveyStarted)
         {
-            ImGui.TextColored(Styles.OkColor, "In progress " + gravSurvey.PercentComplete.ToString("0.#") + "%");
+            PlainText.Colored(Styles.OkColor, "In progress " + gravSurvey.PercentComplete.ToString("0.#") + "%");
         }
         else
         {
@@ -58,7 +59,7 @@ public class Displays
         if (parentId is int pid && system.GetEntity(pid)?.GetView<Pulsar4X.Api.NameView>() is { } parentName)
         {
             ImGui.PushStyleColor(ImGuiCol.Text, Styles.DescriptiveColor);
-            ImGui.TextWrapped("Orbiting " + parentName.Name);
+            PlainText.Wrapped("Orbiting " + parentName.Name);
             ImGui.PopStyleColor();
         }
 
@@ -78,7 +79,7 @@ public class Displays
         if (colony != null)
         {
             var ownerColor = colony.Relation == Pulsar4X.Api.OwnerRelation.Owned ? Styles.GoodColor : Styles.OkColor;
-            ImGui.TextColored(ownerColor, colony.GetView<Pulsar4X.Api.NameView>()?.Name ?? "Unknown");
+            PlainText.Colored(ownerColor, colony.GetView<Pulsar4X.Api.NameView>()?.Name ?? "Unknown");
         }
         else
         {
@@ -90,19 +91,11 @@ public class Displays
         TooltipLabel("Geo Survey");
         if (body.GetView<Pulsar4X.Api.GeoSurveyView>() is { } geoSurvey)
         {
-            if (geoSurvey.IsSurveyComplete)
-            {
-                isSurveyed = true;
-                ImGui.TextColored(Styles.GoodColor, "Complete");
-            }
-            else if (geoSurvey.HasSurveyStarted)
-            {
-                ImGui.TextColored(Styles.OkColor, "In progress " + geoSurvey.PercentComplete.ToString("0.#") + "%");
-            }
-            else
-            {
-                ImGui.TextColored(Styles.BadColor, "Not started");
-            }
+            // Recon is enough to read the body's basics; crust and the deeper layers add detail.
+            isSurveyed = GeoSurveyUi.HasRecon(geoSurvey);
+            PlainText.Colored(GeoSurveyDisplay.ToneColor(GeoSurveyUi.SummaryTone(geoSurvey)), GeoSurveyUi.Summary(geoSurvey));
+            if (ImGui.IsItemHovered())
+                PlainText.Tooltip(GeoSurveyUi.Tooltip(geoSurvey));
         }
         else
         {
@@ -115,17 +108,17 @@ public class Displays
             var atmo = body.GetView<Pulsar4X.Api.AtmosphereView>();
 
             TooltipLabel("Gravity");
-            ImGui.Text(Stringify.Velocity(bodyView.GravityMetresPerSec2));
+            ImGui.TextUnformatted(Stringify.Velocity(bodyView.GravityMetresPerSec2));
             ImGui.NextColumn();
 
             TooltipLabel("Temperature");
             double temp = atmo?.SurfaceTemperatureC ?? bodyView.SurfaceTemperatureC;
-            ImGui.Text(temp.ToString("0.#") + " °C");
+            ImGui.TextUnformatted(temp.ToString("0.#") + " °C");
             ImGui.NextColumn();
 
             TooltipLabel("Atmosphere");
             if (atmo != null)
-                ImGui.Text(Stringify.Quantity(atmo.PressureAtm) + " atm");
+                ImGui.TextUnformatted(Stringify.Quantity(atmo.PressureAtm) + " atm");
             else
                 ImGui.TextColored(Styles.NeutralColor, "None");
             ImGui.NextColumn();
@@ -133,11 +126,11 @@ public class Displays
             if (atmo != null)
             {
                 TooltipLabel("Oxygen");
-                var oxygen = atmo.Composition.FirstOrDefault(g => g.Id == "oxygen");
+                var oxygen = atmo.Composition.FirstOrDefault(g => g.Id == CoreIds.Oxygen);
                 if (oxygen != null)
                 {
                     if (oxygen.PartialPressureAtm > 0.001f)
-                        ImGui.TextColored(Styles.GoodColor, oxygen.PartialPressureAtm.ToString("0.0##") + " atm");
+                        PlainText.Colored(Styles.GoodColor, oxygen.PartialPressureAtm.ToString("0.0##") + " atm");
                     else
                         ImGui.TextColored(Styles.OkColor, "Trace");
                 }
@@ -157,7 +150,8 @@ public class Displays
 
             TooltipLabel("Minerals");
             if (body.HasView<Pulsar4X.Api.MineralDepositsView>())
-                ImGui.TextColored(Styles.GoodColor, "Detected");
+                PlainText.Colored(GeoSurveyUi.MineralsArePartial(body.GetView<Pulsar4X.Api.GeoSurveyView>()) ? Styles.OkColor : Styles.GoodColor,
+                    GeoSurveyUi.MineralsArePartial(body.GetView<Pulsar4X.Api.GeoSurveyView>()) ? "Detected (partial)" : "Detected");
             else
                 ImGui.TextColored(Styles.NeutralColor, "None");
             ImGui.NextColumn();
@@ -182,6 +176,12 @@ public class Displays
             IntelDisplay.OfferLine(system, body.Id, Pulsar4X.Api.IntelKind.Geo, "geo chart", uiState);
     }
 
+    /// <summary>Jump point tooltip: where it leads, or that it leads to an unexplored star.</summary>
+    public static void JumpPoint(JumpPointView jump, GlobalUIState uiState)
+    {
+        ImGui.TextUnformatted(JumpPointUi.LeadsTo(jump, uiState.GameClient?.Galaxy));
+    }
+
     /// <summary>Snapshot-based star tooltip.</summary>
     public static void Star(Pulsar4X.Api.StarView star)
     {
@@ -189,23 +189,40 @@ public class Displays
         ImGui.SetColumnWidth(0, 140);
 
         TooltipLabel("Spectral Type");
-        ImGui.Text(star.SpectralType + star.SpectralSubDivision.ToString() + " " + star.LuminosityClass);
+        ImGui.TextUnformatted(StarText.Kind(star));
         ImGui.NextColumn();
 
         TooltipLabel("Class");
-        ImGui.Text(star.SpectralClass ?? "");
+        ImGui.TextUnformatted(star.SpectralClass ?? "");
         ImGui.NextColumn();
 
-        TooltipLabel("Temperature");
-        ImGui.Text(star.SurfaceTemperatureC.ToString("#,##0") + " °C");
-        ImGui.NextColumn();
+        if (!star.IsBlackHole)
+        {
+            TooltipLabel("Temperature");
+            ImGui.TextUnformatted(star.SurfaceTemperatureC.ToString("#,##0") + " °C");
+            ImGui.NextColumn();
+        }
 
         TooltipLabel("Luminosity");
-        ImGui.Text(star.Luminosity.ToString("0.###") + " L☉");
+        ImGui.TextUnformatted(StarText.Luminosity(star.Luminosity) + (star.Luminosity > 0 ? " L☉" : ""));
         ImGui.NextColumn();
 
+        if (star.HighEnergyLuminosity > 0)
+        {
+            TooltipLabel(star.IsPulsar ? "Beams" : "X-rays");
+            ImGui.TextUnformatted(StarText.Luminosity(star.HighEnergyLuminosity) + " L☉");
+            ImGui.NextColumn();
+        }
+
+        if (star.SpinPeriodS > 0)
+        {
+            TooltipLabel("Spin");
+            ImGui.TextUnformatted(StarText.Spin(star.SpinPeriodS));
+            ImGui.NextColumn();
+        }
+
         TooltipLabel("Habitable Zone");
-        ImGui.Text(star.MinHabitableRadiusAu.ToString("0.##") + " – " + star.MaxHabitableRadiusAu.ToString("0.##") + " AU");
+        ImGui.TextUnformatted(StarText.HabitableZone(star));
         ImGui.NextColumn();
 
         ImGui.Columns(1);
@@ -221,7 +238,7 @@ public class Displays
 
     private static void TooltipLabel(string text)
     {
-        ImGui.TextColored(Styles.DescriptiveColor, text);
+        PlainText.Colored(Styles.DescriptiveColor, text);
         ImGui.NextColumn();
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.Serialization;
+using System.Collections.Generic;
 using Newtonsoft.Json;
 using Pulsar4X.Orbital;
 using Pulsar4X.Engine;
@@ -52,6 +53,15 @@ namespace Pulsar4X.Movement
         public Vector3 ExitPointAbsolute { get; internal set; }
 
         public Vector3 ExitPointrelative { get; internal set; }
+
+        /// <summary>
+        /// Sustain booked when this bubble opened. Old saves leave this 0 and ChargedSustain false.
+        /// </summary>
+        public double SustainDemandKW { get; internal set; }
+
+        public bool ChargedSustain { get; internal set; }
+
+        public string LimitLine { get; internal set; } = "";
         public KeplerElements EndpointTargetOrbit { get; private set; }
 
         [JsonProperty]
@@ -59,9 +69,9 @@ namespace Pulsar4X.Movement
 
 
         [JsonProperty] 
-        internal PositionDB TargetPositionDB;
+        internal PositionDB? TargetPositionDB;
         [JsonIgnore]
-        public PositionDB GetTargetPosDB
+        public PositionDB? GetTargetPosDB
         {
             get { return TargetPositionDB; }
         }
@@ -93,9 +103,10 @@ namespace Pulsar4X.Movement
             SavedNewtonionVector = MoveMath.GetRelativeState(thisEntity).Velocity; //TODO: this needs to check GameSettings.UseRelativeVelocity
             TargetEntity = null;
 
-            Heading_Radians = (float)Vector3.AngleBetween(startState.pos, ExitPointAbsolute);
-
-            Heading_Radians = (float)Math.Atan2(targetPosition_m.Y, targetPosition_m.X);
+            var delta = ExitPointAbsolute - EntryPointAbsolute;
+            Heading_Radians = delta.X * delta.X + delta.Y * delta.Y > 0
+                ? (float)Math.Atan2(delta.Y, delta.X)
+                : 0f;
         }
 
         /// <summary>
@@ -117,13 +128,18 @@ namespace Pulsar4X.Movement
             EndpointTargetOrbit = endpointTargetOrbit;
             SavedNewtonionVector = MoveMath.GetRelativeState(thisEntity).Velocity; //TODO: this needs to check GameSettings.UseRelativeVelocity
             TargetEntity = targetEntity;
-            TargetPositionDB = targetEntity.GetDataBlob<PositionDB>();
-            Heading_Radians = (float)Vector3.AngleBetween(startState.pos, ExitPointAbsolute);
+            if (!targetEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            TargetPositionDB = positionDB;
+            var delta = ExitPointAbsolute - EntryPointAbsolute;
+            Heading_Radians = delta.X * delta.X + delta.Y * delta.Y > 0
+                ? (float)Math.Atan2(delta.Y, delta.X)
+                : 0f;
         }
 
         public WarpMovingDB(WarpMovingDB db)
         {
             LastProcessDateTime = db.LastProcessDateTime;
+            Heading_Radians = db.Heading_Radians;
             SavedNewtonionVector = db.SavedNewtonionVector;
             EntryPointAbsolute = db.EntryPointAbsolute;
             ExitPointAbsolute = db.ExitPointAbsolute;
@@ -134,6 +150,9 @@ namespace Pulsar4X.Movement
 
             HasStarted = db.HasStarted;
             TargetPositionDB = db.TargetPositionDB;
+            SustainDemandKW = db.SustainDemandKW;
+            ChargedSustain = db.ChargedSustain;
+            LimitLine = db.LimitLine;
 
         }
         // JSON deserialization callback.

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using NUnit.Framework;
 using Pulsar4X.Datablobs;
@@ -23,14 +24,16 @@ namespace Pulsar4X.Tests
     public class CaptureEllipseTests
     {
         static readonly Game Game = InitializeGame();
-        StarSystem _sys;
+        StarSystem _sys = null!;
         DateTime _epoch;
+        internal DateTime Epoch => _epoch;
 
         static Game InitializeGame()
         {
             var modLoader = new ModLoader();
             var modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
             var game = new Game(new NewGameSettings(), modDataStore);
             game.Settings.EnforceSingleThread = true;
             return game;
@@ -40,7 +43,7 @@ namespace Pulsar4X.Tests
         public void SetUp()
         {
             foreach (var sys in Game.Systems)
-                sys.SetActivityState(SystemActivityState.Stasis);
+                sys.SetActivityStateInternal(SystemActivityState.Stasis);
             _sys = new StarSystem();
             _sys.Initialize(Game, "Capture", -1);
             _sys.IncrementExternalObserver(priority: true);
@@ -51,8 +54,9 @@ namespace Pulsar4X.Tests
         public void CaptureOrbitAtNinetyPercentSoi_IsBound()
         {
             var (mars, ship, r, mu) = MarsAndShip(deltaV: 1);
-            double soi = OrbitMath.GetSOIRadius(mars.GetDataBlob<OrbitDB>());
-            double ra = 0.9 * soi;
+            if (!mars.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            double soi = OrbitMath.GetSOIRadius(orbitDB);
+            double ra = OrbitMath.SoiCaptureFraction * soi;
             var pos = new Vector3(r, 0, 0);
             double a = (r + ra) / 2.0;
             double vCap = Math.Sqrt(mu * (2.0 / r - 1.0 / a));
@@ -71,16 +75,17 @@ namespace Pulsar4X.Tests
             var (mars, ship, _, _) = MarsAndShip(budget);
             Place(mars, ship, speeds.R, speeds.Hyperbolic);
             double fuelBefore = FuelMass(ship);
-            double soi = OrbitMath.GetSOIRadius(mars.GetDataBlob<OrbitDB>());
+            if (!mars.TryGetDataBlob<OrbitDB>(out var marsOrbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            double soi = OrbitMath.GetSOIRadius(marsOrbitDB);
 
             var action = RunCircularise(ship);
 
             Assert.AreEqual(ActionStatus.Succeeded, action.Status, action.FailureMessage);
             Assert.That(action.Details, Does.StartWith("Elliptical orbit around"));
             Assert.IsTrue(ship.TryGetDataBlob<OrbitDB>(out var orbit));
-            Assert.Less(orbit.Eccentricity, 1);
+            Assert.Less(orbit!.Eccentricity, 1);
             Assert.GreaterOrEqual(orbit.Eccentricity, 0.05, "a partial burn is not a full circularise");
-            Assert.LessOrEqual(orbit.Apoapsis, soi * 0.9 * 1.01);
+            Assert.LessOrEqual(orbit.Apoapsis, soi * OrbitMath.SoiCaptureFraction * 1.01);
             Assert.Less(FuelMass(ship), fuelBefore);
         }
 
@@ -92,15 +97,18 @@ namespace Pulsar4X.Tests
             var (mars, ship, _, _) = MarsAndShip(budget);
             Place(mars, ship, speeds.R, speeds.Hyperbolic);
             double fuelBefore = FuelMass(ship);
-            double eBefore = ship.GetDataBlob<OrbitDB>().Eccentricity;
+            if (!ship.TryGetDataBlob<OrbitDB>(out var shipOrbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            double eBefore = shipOrbitDB.Eccentricity;
 
             var action = RunCircularise(ship);
 
             Assert.AreEqual(ActionStatus.Failed, action.Status);
             Assert.AreEqual("not enough ΔV", action.FailureMessage);
             Assert.AreEqual(fuelBefore, FuelMass(ship));
-            Assert.GreaterOrEqual(ship.GetDataBlob<OrbitDB>().Eccentricity, 1);
-            Assert.AreEqual(eBefore, ship.GetDataBlob<OrbitDB>().Eccentricity);
+            if (!ship.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            Assert.GreaterOrEqual(orbitDB.Eccentricity, 1);
+            if (!ship.TryGetDataBlob<OrbitDB>(out var orbitDB2)) throw new KeyNotFoundException(nameof(OrbitDB));
+            Assert.AreEqual(eBefore, orbitDB2.Eccentricity);
         }
 
         [Test]
@@ -114,7 +122,7 @@ namespace Pulsar4X.Tests
 
             Assert.AreEqual(ActionStatus.Succeeded, action.Status, action.FailureMessage);
             Assert.IsTrue(ship.TryGetDataBlob<OrbitDB>(out var orbit));
-            Assert.Less(orbit.Eccentricity, 0.05);
+            Assert.Less(orbit!.Eccentricity, 0.05);
         }
 
         [Test]
@@ -129,14 +137,15 @@ namespace Pulsar4X.Tests
             Assert.Greater(circDv, 1, "precondition: the trim is more than the 0.01 m/s snap");
             SetBudget(ship, circDv * 0.5);
             Place(mars, ship, r, v);
-            double eBefore = ship.GetDataBlob<OrbitDB>().Eccentricity;
+            if (!ship.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            double eBefore = orbitDB.Eccentricity;
 
             var action = RunCircularise(ship);
 
             Assert.AreEqual(ActionStatus.Succeeded, action.Status, action.FailureMessage);
             Assert.That(action.Details, Does.StartWith("Elliptical orbit around"));
             Assert.IsTrue(ship.TryGetDataBlob<OrbitDB>(out var orbit));
-            Assert.Less(orbit.Eccentricity, eBefore);
+            Assert.Less(orbit!.Eccentricity, eBefore);
             Assert.GreaterOrEqual(orbit.Eccentricity, 0.05);
         }
 
@@ -178,7 +187,8 @@ namespace Pulsar4X.Tests
             goal.Status = GoalStatus.Completed;
             goal.Message = done.Message;
             ShipLogBook.NoteOutcome(ship, goal, _epoch);
-            Assert.That(ship.GetDataBlob<ShipLogDB>().Entries[^1].Text,
+            if (!ship.TryGetDataBlob<ShipLogDB>(out var shipLogDB)) throw new KeyNotFoundException(nameof(ShipLogDB));
+            Assert.That(shipLogDB.Entries[^1].Text,
                 Does.StartWith("Arrived at Mars. Elliptical orbit around"));
         }
 
@@ -200,7 +210,8 @@ namespace Pulsar4X.Tests
                 Message = reason,
             };
             ShipLogBook.NoteOutcome(ship, goal, _epoch);
-            string text = ship.GetDataBlob<ShipLogDB>().Entries[^1].Text;
+            if (!ship.TryGetDataBlob<ShipLogDB>(out var shipShipLogDB)) throw new KeyNotFoundException(nameof(ShipLogDB));
+            string text = shipShipLogDB.Entries[^1].Text;
             Assert.That(text, Does.StartWith("Could not reach Mars."));
             Assert.That(text, Does.Contain("Not enough Δv to orbit"));
         }
@@ -215,11 +226,140 @@ namespace Pulsar4X.Tests
             Assert.IsInstanceOf<CirculariseAction>(actions[1]);
         }
 
+        [Test]
+        public void DivingLeftover_ShortOfCircularise_RaisesPeriapsisToTheLowOrbit()
+        {
+            var (mars, ship, low, mu) = MarsAndShip(1);
+            double r = low * 3;
+            var vel = Diving(mu, r);
+            double toCircular = Math.Sqrt(mu / r + vel.Length() * vel.Length() - 2 * Math.Sqrt(mu / r) * vel.Y);
+            double raise = RaiseCost(ship, mars, r, vel);
+            Assert.Less(raise, toCircular * 0.9, "precondition: the raise is cheaper than the circularise");
+            SetBudget(ship, (raise + toCircular) / 2);
+            PlaceVelocity(mars, ship, r, vel);
+            double fuelBefore = FuelMass(ship);
+            var goal = new Goal(GoalType.MoveTo) { TargetEntityID = mars.Id };
+
+            var queued = new MoveToPlan().Plan(ship, goal, _epoch);
+
+            Assert.AreEqual(GoalStatus.Active, queued.Status, queued.Message);
+            var action = queued.Actions.OfType<CirculariseAction>().Single();
+            RunCircularise(ship, action);
+            Assert.AreEqual(ActionStatus.Succeeded, action.Status, action.FailureMessage);
+            Assert.IsTrue(ship.TryGetDataBlob<OrbitDB>(out var orbit));
+            Assert.Less(orbit!.Eccentricity, 1);
+            Assert.GreaterOrEqual(orbit.Periapsis, low * 0.999);
+            Assert.Less(FuelMass(ship), fuelBefore, "the raise is paid for");
+            if (!ship.TryGetDataBlob<NewtonThrustAbilityDB>(out var thrust)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            Assert.That((raise + toCircular) / 2 - thrust.DeltaV, Is.EqualTo(raise).Within(raise * 0.02 + 1));
+
+            if (ship.TryGetDataBlob<ActionQueueDB>(out var queue))
+                queue.ActionList.Clear();
+            // The rest of the tank may trim the ellipse; it stays clear of the body.
+            var done = new MoveToPlan().Plan(ship, goal, _epoch);
+            for (int i = 0; i < 3 && done.Status == GoalStatus.Active; i++)
+            {
+                RunCircularise(ship, done.Actions.OfType<CirculariseAction>().Single());
+                queue?.ActionList.Clear();
+                done = new MoveToPlan().Plan(ship, goal, _epoch);
+            }
+            Assert.AreEqual(GoalStatus.Completed, done.Status, done.Message);
+            Assert.IsTrue(ship.TryGetDataBlob<OrbitDB>(out var held));
+            if (!mars.TryGetDataBlob<MassVolumeDB>(out var body)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            Assert.Greater(held!.Periapsis, body.RadiusInM);
+        }
+
+        [Test]
+        public void DivingLeftover_ShortOfTheLowOrbit_StillClearsTheBody()
+        {
+            var (mars, ship, low, mu) = MarsAndShip(1);
+            if (!mars.TryGetDataBlob<MassVolumeDB>(out var body)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var vel = Diving(mu, low);
+            double raise = RaiseCost(ship, mars, low, vel);
+            PlaceVelocity(mars, ship, low, vel);
+            SetBudget(ship, 1);
+            var option = MovePlanner.Evaluate(ship, mars, _epoch);
+            double least = MovePlanner.DeltaVFrom(option.Single(o => o.Mode == MoveMode.NewtonianTransfer).Reason);
+            Assert.That(least, Is.GreaterThan(1).And.LessThan(raise));
+            SetBudget(ship, (least + raise) / 2);
+
+            var action = RunCircularise(ship);
+
+            Assert.AreEqual(ActionStatus.Succeeded, action.Status, action.FailureMessage);
+            Assert.IsTrue(ship.TryGetDataBlob<OrbitDB>(out var orbit));
+            Assert.Greater(orbit!.Periapsis, body.RadiusInM);
+            Assert.Less(orbit.Periapsis, low);
+        }
+
+        [Test]
+        public void DivingLeftover_TooLittleDeltaV_FailsWithoutSpending()
+        {
+            var (mars, ship, low, mu) = MarsAndShip(10);
+            PlaceVelocity(mars, ship, low, Diving(mu, low));
+            double fuelBefore = FuelMass(ship);
+            var goal = new Goal(GoalType.MoveTo) { TargetEntityID = mars.Id };
+
+            var plan = new MoveToPlan().Plan(ship, goal, _epoch);
+
+            Assert.AreEqual(GoalStatus.Failed, plan.Status, plan.Message);
+            Assert.That(plan.Message, Does.Contain("Δv to clear Mars"));
+            var action = RunCircularise(ship);
+            Assert.AreEqual(ActionStatus.Failed, action.Status);
+            Assert.AreEqual("not enough ΔV", action.FailureMessage);
+            Assert.AreEqual(fuelBefore, FuelMass(ship));
+        }
+
+        [Test]
+        public void CaptainedShip_TooSlowToOrbit_RefusesTheWarp()
+        {
+            var (ship, mars) = EarthShipAimedAtMars(budget: 100, captained: true);
+            if (!ship.TryGetDataBlob<OrbitDB>(out var orbit)) throw new KeyNotFoundException(nameof(OrbitDB));
+            var earth = orbit.Parent!;
+            double r = MoveMath.GetRelativeFutureState(ship, _epoch).pos.Length();
+            PlaceVelocity(earth, ship, r, new Vector3(0, 500, 0));
+
+            bool ok = MovePlanner.TryBuildMoveActions(ship, mars, out var actions, out string reason, _epoch);
+
+            Assert.IsFalse(ok);
+            Assert.That(reason, Does.StartWith("Not enough Δv to orbit"));
+            Assert.IsFalse(actions.OfType<WarpMoveAction>().Any());
+        }
+
+        /// <summary>Falling steeply at <paramref name="r"/>, slower than a circular orbit, on a path through the body.</summary>
+        static Vector3 Diving(double mu, double r)
+        {
+            double speed = 0.8 * Math.Sqrt(mu / r);
+            return new Vector3(-0.95 * speed, Math.Sqrt(1 - 0.95 * 0.95) * speed, 0);
+        }
+
+        double RaiseCost(Entity ship, Entity body, double r, Vector3 vel)
+        {
+            var pos = new Vector3(r, 0, 0);
+            double mu = OrbitMath.SGP(body, ship);
+            Assert.IsTrue(MovePlanner.ThroughBody(body, mu, pos, vel), "precondition: the path goes through the body");
+            var circ = OrbitMath.GetStateVectors3D(OrbitMath.KeplerCircularFromPosition(mu, pos, _epoch), _epoch).velocity;
+            double budget = (circ - vel).Length() * 0.999;
+            Assert.IsTrue(MovePlanner.TryArrivalBurn(ship, body, pos, vel, budget, _epoch, out bool circular, out bool hold, out var raised, out _));
+            Assert.IsFalse(circular || hold);
+            return (raised - vel).Length();
+        }
+
+        void PlaceVelocity(Entity body, Entity ship, double r, Vector3 vel)
+        {
+            var bodyAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(body, _epoch);
+            if (!ship.TryGetDataBlob<PositionDB>(out var pos)) throw new KeyNotFoundException(nameof(PositionDB));
+            pos.SetParent(body);
+            pos.RelativePosition = new Vector3(r, 0, 0);
+            pos.AbsolutePosition = bodyAbs + pos.RelativePosition;
+            ship.SetDataBlob(OrbitDB.FromVelocity(body, ship, vel, _epoch));
+        }
+
         (double R, double Mu, double CaptureDv, double CirculariseDv, double Hyperbolic) MarsSpeeds()
         {
             var (mars, ship, r, mu) = MarsAndShip(1);
-            double soi = OrbitMath.GetSOIRadius(mars.GetDataBlob<OrbitDB>());
-            double ra = 0.9 * soi;
+            if (!mars.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            double soi = OrbitMath.GetSOIRadius(orbitDB);
+            double ra = OrbitMath.SoiCaptureFraction * soi;
             double a = (r + ra) / 2.0;
             double vCirc = Math.Sqrt(mu / r);
             double vEsc = Math.Sqrt(2.0 * mu / r);
@@ -232,7 +372,8 @@ namespace Pulsar4X.Tests
         {
             var sol = TestingUtilities.BasicSol(_sys);
             const double marsMass = 0.64174e24;
-            var orbit = OrbitDB.FromAsteroidFormat(sol, sol.GetDataBlob<MassVolumeDB>().MassDry,
+            if (!sol.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var orbit = OrbitDB.FromAsteroidFormat(sol, massVolumeDB.MassDry,
                 marsMass, 1.524, 0, 0, 0, 0, 0, _epoch);
             var mars = Entity.Create();
             _sys.AddEntity(mars, new BaseDataBlob[]
@@ -264,23 +405,24 @@ namespace Pulsar4X.Tests
             return (mars, ship, r, mu);
         }
 
-        void Place(Entity mars, Entity ship, double r, double speed)
+        internal void Place(Entity mars, Entity ship, double r, double speed)
         {
             var marsAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(mars, _epoch);
-            var pos = ship.GetDataBlob<PositionDB>();
+            if (!ship.TryGetDataBlob<PositionDB>(out var pos)) throw new KeyNotFoundException(nameof(PositionDB));
             pos.SetParent(mars);
             pos.RelativePosition = new Vector3(r, 0, 0);
             pos.AbsolutePosition = marsAbs + pos.RelativePosition;
             ship.SetDataBlob(OrbitDB.FromVelocity(mars, ship, new Vector3(0, speed, 0), _epoch));
         }
 
-        (Entity Ship, Entity Mars) EarthShipAimedAtMars(double budget, bool captained)
+        internal (Entity Ship, Entity Mars) EarthShipAimedAtMars(double budget, bool captained)
         {
             var sol = TestingUtilities.BasicSol(_sys);
             var earth = AddBody(sol, "Earth", 5.972e24, 6_371_000, 1.0);
             var mars = AddBody(sol, "Mars", 0.64174e24, 3_396_200, 1.524);
             var faction = FactionFactory.CreateFaction(Game, "gate-" + Guid.NewGuid().ToString("N"));
-            double leo = earth.GetDataBlob<MassVolumeDB>().RadiusInM + 200_000;
+            if (!earth.TryGetDataBlob<MassVolumeDB>(out var earthMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            double leo = earthMassVolumeDB.RadiusInM + 200_000;
             var earthAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(earth, _epoch);
             var pos = new PositionDB { AbsolutePosition = earthAbs + new Vector3(leo, 0, 0) };
             var ship = Entity.Create();
@@ -301,14 +443,16 @@ namespace Pulsar4X.Tests
             if (captained)
             {
                 var commander = CommanderFactory.Create(_sys, faction.Id, CommanderFactory.CreateShipCaptain(Game));
-                ship.GetDataBlob<ShipInfoDB>().CommanderID = commander.Id;
+                if (!ship.TryGetDataBlob<ShipInfoDB>(out var shipInfoDB)) throw new KeyNotFoundException(nameof(ShipInfoDB));
+                shipInfoDB.CommanderID = commander.Id;
             }
             return (ship, mars);
         }
 
         Entity AddBody(Entity sol, string name, double mass, double radius, double smaAu)
         {
-            var orbit = OrbitDB.FromAsteroidFormat(sol, sol.GetDataBlob<MassVolumeDB>().MassDry,
+            if (!sol.TryGetDataBlob<MassVolumeDB>(out var solMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var orbit = OrbitDB.FromAsteroidFormat(sol, solMassVolumeDB.MassDry,
                 mass, smaAu, 0, 0, 0, 0, 0, _epoch);
             var body = Entity.Create();
             _sys.AddEntity(body, new BaseDataBlob[]
@@ -324,11 +468,12 @@ namespace Pulsar4X.Tests
 
         void AttachFuel(Entity ship, Entity faction, double deltaV)
         {
-            var data = faction.GetDataBlob<FactionInfoDB>().Data;
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            var data = factionInfoDB.Data;
             data.Unlock("methalox");
             var fuel = data.CargoGoods.GetAny("methalox");
             Assert.IsNotNull(fuel);
-            var thrust = new NewtonThrustAbilityDB(fuel.UniqueID)
+            var thrust = new NewtonThrustAbilityDB(fuel!.UniqueID)
             {
                 ThrustInNewtons = 1e9,
                 ExhaustVelocity = 10_000,
@@ -342,15 +487,16 @@ namespace Pulsar4X.Tests
 
         void SetBudget(Entity ship, double deltaV)
         {
-            var thrust = ship.GetDataBlob<NewtonThrustAbilityDB>();
-            var mass = ship.GetDataBlob<MassVolumeDB>();
+            if (!ship.TryGetDataBlob<NewtonThrustAbilityDB>(out var thrust)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            if (!ship.TryGetDataBlob<MassVolumeDB>(out var mass)) throw new KeyNotFoundException(nameof(MassVolumeDB));
             var faction = ship.FactionOwnerID;
             Assert.IsTrue(Game.GlobalManager.TryGetGlobalEntityById(faction, out var factionEntity));
-            var fuel = factionEntity.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetAny("methalox");
+            if (!factionEntity.TryGetDataBlob<FactionInfoDB>(out var factionEntityFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            var fuel = factionEntityFactionInfoDB.Data.CargoGoods.GetAny("methalox");
             double dry = mass.MassDry;
             double fuelMass = Math.Max(1, dry * (Math.Exp(deltaV / thrust.ExhaustVelocity) - 1));
-            long units = Math.Max(1, (long)Math.Round(fuelMass / fuel.MassPerUnit));
-            var storage = ship.GetDataBlob<CargoStorageDB>();
+            long units = Math.Max(1, (long)Math.Round(fuelMass / fuel!.MassPerUnit));
+            if (!ship.TryGetDataBlob<CargoStorageDB>(out var storage)) throw new KeyNotFoundException(nameof(CargoStorageDB));
             double have = storage.GetMassStored(fuel, false);
             if (have > 0)
                 storage.AddRemoveCargoByMass(fuel, -have);
@@ -361,16 +507,18 @@ namespace Pulsar4X.Tests
 
         double FuelMass(Entity ship)
         {
-            var fuel = ship.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetAny("methalox");
-            return ship.GetDataBlob<CargoStorageDB>().GetMassStored(fuel, false);
+            if (!ship.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var getFactionOwnerFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            var fuel = getFactionOwnerFactionInfoDB.Data.CargoGoods.GetAny("methalox");
+            if (!ship.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            return cargoStorageDB.GetMassStored(fuel!, false);
         }
 
-        CirculariseAction RunCircularise(Entity ship, CirculariseAction action = null)
+        CirculariseAction RunCircularise(Entity ship, CirculariseAction? action = null)
         {
             action ??= CirculariseAction.CreateCommand(ship, _epoch);
             if (!ship.HasDataBlob<ActionQueueDB>())
                 ship.SetDataBlob(new ActionQueueDB());
-            var queue = ship.GetDataBlob<ActionQueueDB>();
+            if (!ship.TryGetDataBlob<ActionQueueDB>(out var queue)) throw new KeyNotFoundException(nameof(ActionQueueDB));
             if (!queue.ActionList.Contains(action))
                 queue.Enqueue(action);
 

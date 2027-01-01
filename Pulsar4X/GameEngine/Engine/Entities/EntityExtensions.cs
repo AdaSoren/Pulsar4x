@@ -23,22 +23,22 @@ namespace Pulsar4X.Extensions
     {
         public static string GetDefaultName(this Entity entity)
         {
-            if (entity.IsValid && entity.HasDataBlob<NameDB>())
-                return entity.GetDataBlob<NameDB>().DefaultName;
+            if (entity.IsValid && entity.TryGetDataBlob<NameDB>(out var nameDB))
+                return nameDB.DefaultName;
             return "Unknown";
         }
 
         public static string GetOwnersName(this Entity entity)
         {
-            if (entity.IsValid && entity.HasDataBlob<NameDB>())
-                return entity.GetDataBlob<NameDB>().OwnersName;
+            if (entity.IsValid && entity.TryGetDataBlob<NameDB>(out var entityNameDB))
+                return entityNameDB.OwnersName;
             return "Unknown";
         }
 
         public static string GetName(this Entity entity, int factionID)
         {
-            if (entity.IsValid && entity.HasDataBlob<NameDB>())
-                return entity.GetDataBlob<NameDB>().GetName(factionID);
+            if (entity.IsValid && entity.TryGetDataBlob<NameDB>(out var nameDB))
+                return nameDB.GetName(factionID);
             return "Unknown";
         }
 
@@ -46,14 +46,19 @@ namespace Pulsar4X.Extensions
         /// <summary>
         /// Gets the Sphere of influence parent (the entity this object is orbiting) for a given entity.
         /// *Does not check if the entity is infact within the sphere of influence, just the current position heirarchy.*
+        /// A hull in tow is round whatever its tug is round.
         /// </summary>
         /// <param name="entity"></param>
         /// <param name="positionDB">provide this to save looking it up</param>
-        /// <returns></returns>
-        public static Entity? GetSOIParentEntity(this Entity entity, PositionDB? positionDB = null)
+        /// <returns>The parent, or null when there is none or the entity is null or removed.</returns>
+        public static Entity? GetSOIParentEntity(this Entity? entity, PositionDB? positionDB = null)
         {
             if(positionDB == null)
-                return entity.TryGetDataBlob<PositionDB>(out positionDB) ? positionDB.Parent : null;
+            {
+                if(entity == null || entity.Manager == null || !entity.IsValid)
+                    return null;
+                return (Pulsar4X.Towing.Tow.TugOf(entity) ?? entity).TryGetDataBlob<PositionDB>(out positionDB) ? positionDB.Parent : null;
+            }
 
             return positionDB.Parent;
         }
@@ -65,13 +70,36 @@ namespace Pulsar4X.Extensions
             {
                 var semiMajAxis = orbitDB.SemiMajorAxis;
 
-                var myMass = entity.GetDataBlob<MassVolumeDB>().MassDry;
+                if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+                var myMass = massVolumeDB.MassDry;
 
-                var parentMass = orbitDB.Parent.GetDataBlob<MassVolumeDB>().MassDry;
+                if (!orbitDB.Parent.TryGetDataBlob<MassVolumeDB>(out var parentMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+                var parentMass = parentMassVolumeDB.MassDry;
 
                 return OrbitMath.GetSOI(semiMajAxis, myMass, parentMass);
             }
             else return double.PositiveInfinity; //if we're the parent star, then soi is infinate.
+        }
+
+        /// <summary>
+        /// True when this body's Laplace sphere is a usable patched-conic frame: it reaches
+        /// well outside the body, at least <see cref="OrbitMath.MinSoiLowOrbits"/> low-orbit radii.
+        /// A sphere at or inside the surface is never a parent (every point in it intersects the
+        /// body; Sol Phobos). A sphere just outside the surface is not one either: no parking or
+        /// capture orbit fits in it, so a MoveTo that tried to enter it found no launch window
+        /// (Sol Deimos: sphere ~8.3 km, radius 6.2 km, low orbit 6.8 km). The SOI entry scans, the
+        /// planners and warp drop-in all use this one test, so such a body is a rendezvous target
+        /// around its parent in every path.
+        /// </summary>
+        public static bool HasExteriorSoi(this Entity entity)
+        {
+            double soi = entity.GetSOI_m();
+            if (!double.IsFinite(soi) || !(soi > 0))
+                return false;
+            if (entity.TryGetDataBlob<MassVolumeDB>(out var mass)
+                && soi <= OrbitMath.MinSoiLowOrbits * OrbitMath.LowOrbitRadius(mass.RadiusInM))
+                return false;
+            return true;
         }
 
         /// <summary>
@@ -140,7 +168,7 @@ namespace Pulsar4X.Extensions
         }
 
         // Extension method to check if all dependencies are present for a given entity.
-        internal static bool AreAllDependenciesPresent(this IHasDataBlobs entity)
+        internal static bool AreAllDependenciesPresent(this IDataBlobContainer entity)
         {
             List<BaseDataBlob> dataBlobs = entity.GetAllDataBlobs();
             HashSet<Type> entityDataBlobTypes = new();
@@ -190,6 +218,46 @@ namespace Pulsar4X.Extensions
             }
 
             return (false, -1);
+        }
+
+        /// <summary>
+        /// Every colony on a body: the body itself if it is a colony, plus its direct children
+        /// that are colonies. Several factions can each have one colony on the same body.
+        /// </summary>
+        public static List<Entity> ColoniesOnBody(this Entity body)
+        {
+            var colonies = new List<Entity>();
+            if (body.HasDataBlob<ColonyInfoDB>())
+                colonies.Add(body);
+
+            if (body.TryGetDataBlob<PositionDB>(out var positionDB))
+            {
+                foreach (var child in positionDB.Children)
+                {
+                    if (child.HasDataBlob<ColonyInfoDB>())
+                        colonies.Add(child);
+                }
+            }
+
+            return colonies;
+        }
+
+        /// <summary>
+        /// The colony that the given faction owns on this body, if any.
+        /// </summary>
+        public static bool TryGetFactionColonyOnBody(this Entity body, int factionId, out Entity colony)
+        {
+            foreach (var candidate in body.ColoniesOnBody())
+            {
+                if (candidate.FactionOwnerID == factionId)
+                {
+                    colony = candidate;
+                    return true;
+                }
+            }
+
+            colony = null!;
+            return false;
         }
 
         /// <summary>

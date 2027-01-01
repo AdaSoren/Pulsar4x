@@ -1,259 +1,141 @@
 using System;
 using System.Collections.Generic;
-using System.Numerics;
 using ImGuiNET;
 using Pulsar4X.Api;
 
 namespace Pulsar4X.Client
 {
     /// <summary>
-    /// Read-only bars for one logistics office: stock, buy quantity, and sell quantity on one scale.
+    /// Buy and ship from a friendly market. The goods list and the chart live in <see cref="MarketTabDisplay"/>.
     /// </summary>
     public static class MarketBarsDisplay
     {
-        static readonly Vector4 StockColor = new(0.35f, 0.55f, 0.85f, 0.9f);
-        static readonly Vector4 BuyColor = new(0.85f, 0.65f, 0.25f, 0.9f);
-        static readonly Vector4 SellColor = new(0.35f, 0.75f, 0.40f, 0.9f);
-
-        public static void Display(EntitySnapshot entity, MarketView? market, GlobalUIState uiState)
+        sealed class ShipDraft
         {
-            if (market == null)
-            {
-                ImGui.Text("This colony has no logistics office.");
-                return;
-            }
-
-            ImGui.Text($"Listings {market.Goods.Count} / {market.Capacity}");
-            if (!market.CanEdit && !market.ExchangeOpen)
-                ImGui.Text("Trade is not mutual.");
-            if (market.Goods.Count == 0)
-            {
-                ImGui.Text("No listings.");
-            }
-            else
-            {
-            const ImGuiTableFlags flags = ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp;
-            if (ImGui.BeginTable("##market-bars", 4, flags))
-            {
-
-            ImGui.TableSetupColumn("Good", ImGuiTableColumnFlags.WidthFixed, 140f);
-            ImGui.TableSetupColumn("Stock");
-            ImGui.TableSetupColumn("Buy");
-            ImGui.TableSetupColumn("Sell");
-            ImGui.TableHeadersRow();
-
-            foreach (var good in market.Goods)
-            {
-                long scale = Math.Max(good.Stock, Math.Max(good.Reserve, Math.Max(good.BuyQuantity, Math.Max(good.SellQuantity, 1L))));
-
-                ImGui.TableNextRow();
-                ImGui.TableNextColumn();
-                ImGui.Text(good.Name);
-                ImGui.Text($"bid {good.Bid}   ask {good.Ask}");
-
-                ImGui.TableNextColumn();
-                string reserve = $"reserve {good.Reserve}";
-                float reserveWidth = ImGui.CalcTextSize(reserve).X + ImGui.GetStyle().ItemSpacing.X;
-                float stockWidth = Math.Max(24f, ImGui.GetContentRegionAvail().X - reserveWidth);
-                DrawBar(good.Stock, scale, StockColor, good.Stock.ToString(), stockWidth);
-                ImGui.SameLine();
-                ImGui.Text(reserve);
-
-                ImGui.TableNextColumn();
-                DrawBar(good.BuyQuantity, scale, BuyColor, good.BuyQuantity.ToString(), -1f);
-
-                ImGui.TableNextColumn();
-                DrawBar(good.SellQuantity, scale, SellColor, good.SellQuantity.ToString(), -1f);
-            }
-
-            ImGui.EndTable();
-            }
-            }
-
-            if (market.CanEdit)
-            {
-                DisplayEditor(entity.Id, market, uiState);
-                if (entity.Kind == BodyKind.Colony)
-                    DisplaySupply(entity, uiState);
-            }
+            public int Good;
+            public int Units = 1;
+            public int Buyer;
+            public double Fee;
         }
 
-        static void DisplaySupply(EntitySnapshot entity, GlobalUIState uiState)
+        static readonly Dictionary<int, ShipDraft> _ship = new();
+
+        /// <summary>
+        /// True when a buy into this colony from this office settles at once with fee 0 and no haul.
+        /// </summary>
+        public static bool DeliversHere(MarketView? market, int buyerColonyId)
         {
-            ImGui.Separator();
-            string span = entity.GetView<ColonyView>()?.CommandSpan ?? "";
-            if (!string.IsNullOrEmpty(span))
-                ImGui.Text(span);
-
-            if (ImGui.Button("Run markets"))
-                uiState.GameClient?.SubmitCommandAsync(new SupplyLocalCommand(entity.Id, SupplyMode.Run));
-            if (ImGui.Button("Balance"))
-                uiState.GameClient?.SubmitCommandAsync(new SupplyLocalCommand(entity.Id, SupplyMode.Balance));
-            if (ImGui.Button("Stockpile"))
-                uiState.GameClient?.SubmitCommandAsync(new SupplyLocalCommand(entity.Id, SupplyMode.Stockpile));
-
-            ImGui.TextWrapped("Stockpile raises this colony's reserve, and that reserve stays after the order is replaced.");
-
-            if (entity.GetView<OrdersView>() is { } orders
-                && orders.goal.Name is "Run markets" or "Balance" or "Stockpile")
+            if (market?.SameBodyColonyIds == null)
+                return false;
+            foreach (var id in market.SameBodyColonyIds)
             {
-                ImGui.Text($"{orders.goal.Name}: {orders.goal.Status}");
-                if (!string.IsNullOrEmpty(orders.goal.Message))
-                    ImGui.TextWrapped(orders.goal.Message);
+                if (id == buyerColonyId)
+                    return true;
             }
+            return false;
         }
 
-        static void DisplayEditor(int entityId, MarketView market, GlobalUIState uiState)
-        {
-            bool idle = !ImGui.IsAnyItemActive();
-            foreach (var good in market.Goods)
-            {
-                var edit = Row(entityId, good, idle);
-                ImGui.PushID(good.CargoId);
-                ImGui.Separator();
-                ImGui.Text(good.Name);
-                ImGui.SetNextItemWidth(140f);
-                ImGui.InputInt("Sell", ref edit.Sell);
-                ImGui.SetNextItemWidth(140f);
-                ImGui.InputDouble("Ask", ref edit.Ask, 0, 0, "%.2f");
-                ImGui.SetNextItemWidth(140f);
-                ImGui.InputInt("Buy", ref edit.Buy);
-                ImGui.SetNextItemWidth(140f);
-                ImGui.InputDouble("Bid", ref edit.Bid, 0, 0, "%.2f");
-                ImGui.SetNextItemWidth(140f);
-                ImGui.InputInt("Reserve", ref edit.Reserve);
-                if (ImGui.Button("Set"))
-                    SubmitSet(entityId, good.CargoId, edit, uiState);
-                ImGui.SameLine();
-                if (ImGui.Button("Remove"))
-                    uiState.GameClient?.SubmitCommandAsync(new ClearMarketListingCommand(entityId, good.CargoId));
-                ImGui.PopID();
-            }
+        /// <summary>Pane heading and button label for a buy, depending on whether it is a same-body delivery.</summary>
+        public static string BuyActionLabel(bool deliversHere) =>
+            deliversHere ? "Buy, delivered here" : "Buy and ship";
 
-            if (market.Addable.Count == 0)
+        /// <summary>
+        /// Height to leave under the Market tab so Buy and ship sits on-screen when it will draw. Zero if it will not.
+        /// Slightly generous so a 1px shortfall does not still show a scrollbar.
+        /// </summary>
+        public static float BottomReserve(MarketView? market, IClientSystem? system)
+        {
+            if (!TryBuyAndShipOptions(market, system, out _, out _))
+                return 0f;
+
+            return ImGui.GetStyle().ItemSpacing.Y * 2f
+                + ImGui.GetTextLineHeightWithSpacing()
+                + ImGui.GetFrameHeightWithSpacing() * 5f
+                + 8f;
+        }
+
+        /// <summary>
+        /// Buy from a friendly market. A same-body destination is delivered here at fee 0 with no freight options;
+        /// otherwise the goods are sealed at the seller and a haul is posted for a ship to claim.
+        /// </summary>
+        public static void DisplayBuyAndShip(EntitySnapshot seller, MarketView? market, IClientSystem? system, GlobalUIState uiState)
+        {
+            if (!TryBuyAndShipOptions(market, system, out var goods, out var buyers))
                 return;
 
-            var draft = AddDraft(entityId);
-            int index = AddIndex(entityId, market.Addable.Count);
-            var selected = market.Addable[index];
-            ImGui.Separator();
-            ImGui.Text("Add a good");
-            if (ImGui.BeginCombo("Good", selected.Name))
+            if (!_ship.TryGetValue(seller.Id, out var draft))
             {
-                for (int i = 0; i < market.Addable.Count; i++)
+                draft = new ShipDraft();
+                _ship[seller.Id] = draft;
+            }
+            draft.Good = Math.Clamp(draft.Good, 0, goods.Count - 1);
+            draft.Buyer = Math.Clamp(draft.Buyer, 0, buyers.Count - 1);
+            bool deliversHere = DeliversHere(market, buyers[draft.Buyer].Id);
+
+            ImGui.Separator();
+            ImGui.TextUnformatted(BuyActionLabel(deliversHere));
+            ImGui.PushID("buy-and-ship-" + seller.Id);
+            if (ImGui.BeginCombo("Good", goods[draft.Good].Name))
+            {
+                for (int i = 0; i < goods.Count; i++)
                 {
-                    var choice = market.Addable[i];
-                    if (ImGui.Selectable(choice.Name + "###" + choice.CargoId, i == index))
-                        index = i;
+                    if (ImGui.Selectable(goods[i].Name + "###" + goods[i].CargoId, i == draft.Good))
+                        draft.Good = i;
                 }
                 ImGui.EndCombo();
             }
-            _addIndex[entityId] = index;
-            selected = market.Addable[index];
-
-            ImGui.PushID("add-listing");
-            ImGui.SetNextItemWidth(140f);
-            ImGui.InputInt("Sell", ref draft.Sell);
-            ImGui.SetNextItemWidth(140f);
-            ImGui.InputDouble("Ask", ref draft.Ask, 0, 0, "%.2f");
-            ImGui.SetNextItemWidth(140f);
-            ImGui.InputInt("Buy", ref draft.Buy);
-            ImGui.SetNextItemWidth(140f);
-            ImGui.InputDouble("Bid", ref draft.Bid, 0, 0, "%.2f");
-            ImGui.SetNextItemWidth(140f);
-            ImGui.InputInt("Reserve", ref draft.Reserve);
-            if (ImGui.Button("Add"))
+            string buyerName = buyers[draft.Buyer].GetView<NameView>()?.Name ?? "Colony";
+            if (ImGui.BeginCombo("Deliver to", buyerName))
             {
-                SubmitSet(entityId, selected.CargoId, draft, uiState);
-                draft.Sell = 0;
-                draft.Buy = 0;
-                draft.Reserve = 0;
-                draft.Ask = 0;
-                draft.Bid = 0;
+                for (int i = 0; i < buyers.Count; i++)
+                {
+                    string name = buyers[i].GetView<NameView>()?.Name ?? "Colony";
+                    if (ImGui.Selectable(name + "###" + buyers[i].Id, i == draft.Buyer))
+                        draft.Buyer = i;
+                }
+                ImGui.EndCombo();
+            }
+            ImGui.SetNextItemWidth(140f);
+            ImGui.InputInt("Units", ref draft.Units);
+            if (draft.Units < 1)
+                draft.Units = 1;
+            if (!deliversHere)
+            {
+                ImGui.SetNextItemWidth(140f);
+                ImGui.InputDouble("Freight fee", ref draft.Fee, 0, 0, "%.2f");
+                if (draft.Fee < 0)
+                    draft.Fee = 0;
+            }
+            if (ImGui.Button(BuyActionLabel(deliversHere)))
+            {
+                uiState.GameClient?.SubmitCommandAsync(new SealShipmentCommand(
+                    buyers[draft.Buyer].Id,
+                    seller.Id,
+                    new[] { new SealLine(goods[draft.Good].CargoId, draft.Units) },
+                    deliversHere ? 0m : (decimal)draft.Fee));
             }
             ImGui.PopID();
         }
 
-        static void SubmitSet(int entityId, string cargoId, RowEdit edit, GlobalUIState uiState)
+        static bool TryBuyAndShipOptions(MarketView? market, IClientSystem? system, out List<MarketGoodView> goods, out List<EntitySnapshot> buyers)
         {
-            uiState.GameClient?.SubmitCommandAsync(new SetMarketListingCommand(
-                entityId,
-                cargoId,
-                edit.Sell,
-                (decimal)edit.Ask,
-                edit.Buy,
-                (decimal)edit.Bid,
-                edit.Reserve));
-        }
+            goods = new List<MarketGoodView>();
+            buyers = new List<EntitySnapshot>();
+            if (market == null || market.CanEdit || !market.ExchangeOpen || system == null)
+                return false;
 
-        static RowEdit Row(int entityId, MarketGoodView good, bool idle)
-        {
-            var key = (entityId, good.CargoId);
-            if (idle || !_rows.TryGetValue(key, out var edit))
+            foreach (var good in market.Goods)
             {
-                edit = Seed(good);
-                _rows[key] = edit;
+                if (good.SellQuantity > 0)
+                    goods.Add(good);
             }
-            return edit;
-        }
-
-        static RowEdit AddDraft(int entityId)
-        {
-            if (!_adds.TryGetValue(entityId, out var edit))
+            foreach (var colony in system.Entities)
             {
-                edit = new RowEdit();
-                _adds[entityId] = edit;
+                if (colony.Relation == OwnerRelation.Owned && colony.Kind == BodyKind.Colony
+                    && colony.GetView<MarketView>() != null)
+                    buyers.Add(colony);
             }
-            return edit;
-        }
-
-        static int AddIndex(int entityId, int count)
-        {
-            if (!_addIndex.TryGetValue(entityId, out int index) || index < 0 || index >= count)
-                index = 0;
-            return index;
-        }
-
-        static RowEdit Seed(MarketGoodView good)
-        {
-            return new RowEdit
-            {
-                Sell = ClampToInt(good.SellQuantity),
-                Buy = ClampToInt(good.BuyQuantity),
-                Reserve = ClampToInt(good.Reserve),
-                Ask = (double)good.Ask,
-                Bid = (double)good.Bid,
-            };
-        }
-
-        static int ClampToInt(long value)
-        {
-            if (value < 0)
-                return 0;
-            if (value > int.MaxValue)
-                return int.MaxValue;
-            return (int)value;
-        }
-
-        sealed class RowEdit
-        {
-            public int Sell;
-            public int Buy;
-            public int Reserve;
-            public double Ask;
-            public double Bid;
-        }
-
-        static readonly Dictionary<(int EntityId, string CargoId), RowEdit> _rows = new();
-        static readonly Dictionary<int, RowEdit> _adds = new();
-        static readonly Dictionary<int, int> _addIndex = new();
-
-        static void DrawBar(long value, long scale, Vector4 color, string overlay, float width)
-        {
-            float fraction = value <= 0 || scale <= 0 ? 0f : (float)Math.Min(1d, (double)value / scale);
-            ImGui.PushStyleColor(ImGuiCol.PlotHistogram, color);
-            ImGui.ProgressBar(fraction, new Vector2(width, 0f), overlay);
-            ImGui.PopStyleColor();
+            return goods.Count > 0 && buyers.Count > 0;
         }
     }
 }

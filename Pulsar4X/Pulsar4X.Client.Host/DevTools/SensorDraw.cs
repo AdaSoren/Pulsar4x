@@ -25,7 +25,7 @@ namespace Pulsar4X.Client
         private Entity? _selectedEntity => _selectedEntitySate?.GetEntity();
         private SystemState? _selectedStarSysState;
 
-        private SensorAbilityDB _sensorAbilityDB;
+        private SensorAbilityDB _sensorAbilityDB = null!;
 
         
         #region targetVariables
@@ -34,7 +34,6 @@ namespace Pulsar4X.Client
         private int _targetIndex = -1;
 
         private SensorProfileDB? _emitSensorProfile;
-        private SensorReturnValues[]? _targetDetectionQuality;
 
         List<EMData> _emitted = new ();
         private (int type, int index) _highlightIndex = (-1, -1);
@@ -47,11 +46,9 @@ namespace Pulsar4X.Client
         #region drawData
         private double _lowestWave = 0;
         private double _highestWave = 0;
-        private float _xscale = 1.0f;
         
         private double _highestMagnitude = 0;
         private double _lowestMagnitude = 0;
-        private float _yscale = 1.0f;
         
         uint _canvasBorderColour = ImGui.ColorConvertFloat4ToU32(new Vector4(0.5f, 0.5f, 0.5f, 1.0f));
         uint _reflectedColour = ImGui.ColorConvertFloat4ToU32(new Vector4(0.0f, 1.0f, 0.0f, 1.0f));
@@ -75,9 +72,9 @@ namespace Pulsar4X.Client
         
         internal static SensorDraw GetInstance()
         {
-            if(!_uiState.TryGetUniqueWindow<SensorDraw>(out var window))
+            if(!_uiState.WindowManager.TryGetUniqueWindow<SensorDraw>(out var window))
             {
-                window = _uiState.AddUniqueWindow(new SensorDraw());
+                window = _uiState.WindowManager.AddUniqueWindow(new SensorDraw());
             }
 
             if(_uiState.LastClickedEntity?.GetEntity() != null)
@@ -107,111 +104,116 @@ namespace Pulsar4X.Client
                 return;
             ImGui.SetNextWindowSize(new System.Numerics.Vector2(1500, 800));
 
-            if (Window.Begin("Sensor Display: " + _selectedEntitySate.Name, ref IsActive))
+            using (var w = Window.Scope("Sensor Display: " + _selectedEntitySate.Name, ref IsActive))
             {
-                
-                ImGui.Columns(2);
-                ImGui.SetColumnWidth(0, 300);
-                if (_potentialTargetNames != null
-                    && _potentialTargetEntities != null
-                    && ImGui.Combo("Sensors", ref _targetIndex, _potentialTargetNames, _potentialTargetNames.Length))
+                if (w.Visible)
                 {
-                    _sensorAbilityDB = _potentialTargetEntities[_targetIndex].GetDataBlob<SensorAbilityDB>();
-                    SetBoundsData();
-                }
-                if (ImGui.Button("Refresh ReflectionProfile"))
-                {
-                    SetBoundsData();
-                }
                 
-                
-                if (_sensorAbilityDB != null)
-                {
-                    if (ImGui.Button("Scan"))
+                    ImGui.Columns(2, "##sensor-draw", true);
+                    ImGui.SetColumnWidth(0, 300);
+                    if (_potentialTargetNames != null
+                        && _potentialTargetEntities != null
+                        && ImGui.Combo("Sensors", ref _targetIndex, _potentialTargetNames, _potentialTargetNames.Length))
                     {
-                        var ss = new SensorScan();
-                        ss.TriggerProcess(_selectedEntity, _selectedStarSysState.StarSystem.StarSysDateTime);
+                        if (!_potentialTargetEntities[_targetIndex].TryGetDataBlob<SensorAbilityDB>(out var sensorAbilityDB)) throw new KeyNotFoundException(nameof(SensorAbilityDB));
+                        _sensorAbilityDB = sensorAbilityDB;
+                        SetBoundsData();
                     }
-                }
-
-                if (ImGui.Checkbox("LogScale", ref _logScale))
-                {
-                    SetBoundsData();
-                }
-
-                if (_sensorAbilityDB != null)
-                {
-                    BorderGroup.Begin("Sensors");
-                    for (int i = 0; i < _sensorAbilityDB.InstanceAtributes.Count; i++)
-                    {
-                        SensorReceiverAtb? recever = _sensorAbilityDB.InstanceAtributes[i];
-                        float low = (float)recever.RecevingWaveformCapabilty.WavelengthMin_nm;
-                        float mid = (float)recever.RecevingWaveformCapabilty.WavelengthAverage_nm;
-                        float high = (float)recever.RecevingWaveformCapabilty.WavelengthMax_nm;
-
-                        float mag1 = (float)recever.WorstSensitivity_kW;
-                        float mag2 = (float)recever.BestSensitivity_kW;
-                        ImGui.Text(_sensorAbilityDB.InstanceStates[i].Name);
-                        if (ImGui.IsItemHovered())
-                        {
-                            _highlightIndex = (0, i);
-                        }
-                        ImGui.Indent();
-                        ImGui.Text(Stringify.Power(recever.BestSensitivity_kW));
-                        ImGui.Unindent();
-                    }
-                    BorderGroup.End();
-                }
-                
-                if (_emitSensorProfile != null)
-                {
-                    var emitted = _emitSensorProfile.EmittedEMSpectra;
-                    var reflected = _emitSensorProfile.ReflectedEMSpectra;
-                    if (ImGui.Checkbox("At Range", ref _atRange))
+                    if (ImGui.Button("Refresh ReflectionProfile"))
                     {
                         SetBoundsData();
                     }
-                    ImGui.Text("Range: " + Stringify.Distance(_distance));
-
-                    BorderGroup.Begin("Reflected");
-                    for (int i = 0; i < reflected.Count; i++)
+                
+                
+                    if (_sensorAbilityDB != null)
                     {
-                        EMData emdat = reflected[i];
-                        ImGui.Text(emdat.GetName);
-                        if (ImGui.IsItemHovered())
+                        if (ImGui.Button("Scan"))
                         {
-                            _highlightIndex = (1, i);
+                            var ss = new SensorScan();
+                            ss.TriggerProcess(_selectedEntity, _selectedStarSysState!.StarSystem.StarSysDateTime);
                         }
-                        ImGui.Indent();
-                        ImGui.Text(Stringify.Power(emdat.Magnitude * _attenuationFactor));
-                        ImGui.Unindent();
                     }
 
-                    BorderGroup.End();
+                    if (ImGui.Checkbox("LogScale", ref _logScale))
+                    {
+                        SetBoundsData();
+                    }
+
+                    if (_sensorAbilityDB != null)
+                    {
+                        BorderGroup.Begin("Sensors");
+                        for (int i = 0; i < _sensorAbilityDB.InstanceAtributes.Count; i++)
+                        {
+                            SensorReceiverAtb? recever = _sensorAbilityDB.InstanceAtributes[i];
+                            float low = (float)recever.RecevingWaveformCapabilty.WavelengthMin_nm;
+                            float mid = (float)recever.RecevingWaveformCapabilty.WavelengthAverage_nm;
+                            float high = (float)recever.RecevingWaveformCapabilty.WavelengthMax_nm;
+
+                            float mag1 = (float)recever.WorstSensitivity_W;
+                            float mag2 = (float)recever.BestSensitivity_W;
+                            ImGui.Text(_sensorAbilityDB.InstanceStates[i].Name);
+                            if (ImGui.IsItemHovered())
+                            {
+                                _highlightIndex = (0, i);
+                            }
+                            ImGui.Indent();
+                            ImGui.Text(Stringify.Power(recever.BestSensitivity_W));
+                            ImGui.Unindent();
+                        }
+                        BorderGroup.End();
+                    }
+                
+                    if (_emitSensorProfile != null)
+                    {
+                        var emitted = _emitSensorProfile.EmittedEMSpectra;
+                        var reflected = _emitSensorProfile.ReflectedEMSpectra;
+                        if (ImGui.Checkbox("At Range", ref _atRange))
+                        {
+                            SetBoundsData();
+                        }
+                        ImGui.Text("Range: " + Stringify.Distance(_distance));
+
+                        BorderGroup.Begin("Reflected");
+                        for (int i = 0; i < reflected.Count; i++)
+                        {
+                            EMData emdat = reflected[i];
+                            ImGui.Text(emdat.GetName);
+                            if (ImGui.IsItemHovered())
+                            {
+                                _highlightIndex = (1, i);
+                            }
+                            ImGui.Indent();
+                            ImGui.Text(Stringify.Power(emdat.Magnitude * _attenuationFactor));
+                            ImGui.Unindent();
+                        }
+
+                        BorderGroup.End();
                     
-                    BorderGroup.Begin("Emitted");
-                    for (int i = 0; i < emitted.Count; i++)
-                    {
-                        EMData em = emitted[i];
-                        ImGui.Text(em.GetName);
-                        if (ImGui.IsItemHovered())
+                        BorderGroup.Begin("Emitted");
+                        for (int i = 0; i < emitted.Count; i++)
                         {
-                            _highlightIndex = (2, i);
-                        }
-                        ImGui.Indent();
-                        ImGui.Text(Stringify.Power(em.Magnitude * _attenuationFactor));
-                        ImGui.Unindent();
+                            EMData em = emitted[i];
+                            ImGui.Text(em.GetName);
+                            if (ImGui.IsItemHovered())
+                            {
+                                _highlightIndex = (2, i);
+                            }
+                            ImGui.Indent();
+                            ImGui.Text(Stringify.Power(em.Magnitude * _attenuationFactor));
+                            ImGui.Unindent();
                         
+                        }
+                        BorderGroup.End();
                     }
-                    BorderGroup.End();
+                
+                    ImGui.NextColumn();
+                    if(_emitSensorProfile != null)
+                        Draw();
+                    _highlightIndex = (-1, -1);
+                
+
+            
                 }
-                
-                ImGui.NextColumn();
-                if(_emitSensorProfile != null)
-                    Draw();
-                _highlightIndex = (-1, -1);
-                
-                Window.End();
             }
         }
 
@@ -226,13 +228,14 @@ namespace Pulsar4X.Client
             }
             
             //gather potential targets data
-            var tgts = _selectedStarSysState.StarSystem.GetAllEntitiesWithDataBlob<SensorAbilityDB>();
+            var tgts = _selectedStarSysState!.StarSystem.GetAllEntitiesWithDataBlob<SensorAbilityDB>();
             _potentialTargetNames = new string[tgts.Count];
             _potentialTargetEntities = tgts.ToArray();
             var i = 0;
             foreach (var target in tgts)
             {
-                string name = target.GetDataBlob<NameDB>().GetName(GameLifecycle.Instance!.Faction!);
+                if (!target.TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                string name = nameDB.GetName(GameLifecycle.Instance!.Faction!);
                 _potentialTargetNames[i] = name;
                 i++;
             }
@@ -242,7 +245,7 @@ namespace Pulsar4X.Client
         {
             if (_atRange &&_sensorAbilityDB != null)
             {
-                _distance = MoveMath.GetDistanceBetween(_sensorAbilityDB.OwningEntity, _emitSensorProfile.OwningEntity);
+                _distance = MoveMath.GetDistanceBetween(_sensorAbilityDB.OwningEntity!, _emitSensorProfile!.OwningEntity!);
                 _attenuationFactor = SensorTools.AttenuationFactor(_distance);
             }
             else
@@ -259,7 +262,7 @@ namespace Pulsar4X.Client
             
             if(_emitSensorProfile != null)
             {
-                SensorProfileTools.UpdateReflectionProfile(_emitSensorProfile, _uiState.PrimarySystemDateTime);
+                SensorProfileTools.UpdateReflectionProfile(_emitSensorProfile, SensorProfileTools.Illuminators(_emitSensorProfile.OwningEntity!.Manager!), _uiState.PrimarySystemDateTime);
                 _emitted = _emitSensorProfile.EmittedEMSpectra;
                 _reflected = _emitSensorProfile.ReflectedEMSpectra;
                 foreach (var emitter in _emitted.Concat(_reflected))
@@ -277,8 +280,8 @@ namespace Pulsar4X.Client
                 {
                     _lowestWave = Math.Min(_lowestWave, atb.RecevingWaveformCapabilty.WavelengthMin_nm);
                     _highestWave = Math.Max(_highestWave, atb.RecevingWaveformCapabilty.WavelengthMax_nm);
-                    _lowestMagnitude = Math.Min(_lowestMagnitude, atb.BestSensitivity_kW);
-                    //_highestMagnitude = Math.Max(_highestMagnitude, atb.WorstSensitivity_kW);
+                    _lowestMagnitude = Math.Min(_lowestMagnitude, atb.BestSensitivity_W);
+                    //_highestMagnitude = Math.Max(_highestMagnitude, atb.WorstSensitivity_W);
                 }
                 
             }
@@ -366,9 +369,9 @@ namespace Pulsar4X.Client
                 {
                     SensorReceiverAtb? em = _sensorAbilityDB.InstanceAtributes[i];
                     if (_logScale)
-                        midVal = (Math.Log10(em.BestSensitivity_kW) - _lowestMagnitude) * _scalingFactor.Y;
+                        midVal = (Math.Log10(em.BestSensitivity_W) - _lowestMagnitude) * _scalingFactor.Y;
                     else
-                        midVal = em.BestSensitivity_kW * _scalingFactor.Y;
+                        midVal = em.BestSensitivity_W * _scalingFactor.Y;
 
                     wavP0.X = (float)(_translation.X + em.RecevingWaveformCapabilty.WavelengthMin_nm * _scalingFactor.X);
                     wavP0.Y = _canvasPos.Y;
