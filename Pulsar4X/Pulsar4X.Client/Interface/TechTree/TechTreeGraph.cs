@@ -14,7 +14,12 @@ public sealed record TechTreeSpec(
     string CategoryName,
     string CostFormula,
     int MaxLevel,
-    IReadOnlyList<TechTreeUnlock> Unlocks);
+    IReadOnlyList<TechTreeUnlock> Unlocks,
+    IReadOnlyList<string>? Themes = null,
+    IReadOnlyList<TechTreeEffect>? Effects = null);
+
+/// <summary>One template or engine rule affected by a tech, and how it changes per level.</summary>
+public sealed record TechTreeEffect(string Target, string Summary, string Source);
 
 /// <summary>An id listed in a tech's <c>Unlocks</c> at a given level.</summary>
 public sealed record TechTreeUnlock(int Level, string Id);
@@ -62,6 +67,8 @@ public sealed class TechTreeNode
     public float Y { get; set; }
     public IReadOnlyList<string> Prerequisites { get; set; } = Array.Empty<string>();
     public IReadOnlyList<TechTreeUnlockTarget> Unlocks { get; set; } = Array.Empty<TechTreeUnlockTarget>();
+    public IReadOnlyList<string> Themes { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<TechTreeEffect> Effects { get; init; } = Array.Empty<TechTreeEffect>();
 
     /// <summary>Cheapest cumulative RP at which this tech can start: 0 for a root, otherwise the
     /// minimum over parents of the parent's cumulative RP at the Unlocks level that opens this tech.</summary>
@@ -96,6 +103,7 @@ public sealed class TechTreeWarnings
     public IReadOnlyList<string> Orphans { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> NoComponentTechs { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> FailedCostFormulas { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> NoKnownEffectTechs { get; init; } = Array.Empty<string>();
 }
 
 /// <summary>
@@ -160,6 +168,33 @@ public sealed class TechTreeGraph
     public IReadOnlyList<string> Downstream(string id) => Walk(_forward, id);
 
     /// <summary>Name or category substring, ordinal ignore-case, in layout order.</summary>
+    /// <summary>Canonical theme counts across all nodes in this graph (sorted by theme name).</summary>
+    public IReadOnlyList<(string Theme, int Count)> ThemeCounts()
+    {
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var node in Nodes)
+        {
+            foreach (var theme in node.Themes)
+            {
+                if (string.IsNullOrWhiteSpace(theme)) continue;
+                counts[theme] = counts.TryGetValue(theme, out int c) ? c + 1 : 1;
+            }
+        }
+        return counts.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => (kv.Key, kv.Value)).ToList();
+    }
+
+    /// <summary>Ids of every tech tagged with <paramref name="theme"/>.</summary>
+    public HashSet<string> IdsInTheme(string theme)
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in Nodes)
+        {
+            if (node.Themes.Any(t => string.Equals(t, theme, StringComparison.Ordinal)))
+                set.Add(node.Id);
+        }
+        return set;
+    }
+
     public IReadOnlyList<TechTreeNode> Search(string? query)
     {
         if (string.IsNullOrWhiteSpace(query))
@@ -195,6 +230,8 @@ public sealed class TechTreeGraph
                 CategoryName = string.IsNullOrEmpty(spec.CategoryName) ? (spec.CategoryId ?? "") : spec.CategoryName,
                 CostFormula = spec.CostFormula ?? "",
                 MaxLevel = spec.MaxLevel,
+                Themes = spec.Themes ?? Array.Empty<string>(),
+                Effects = spec.Effects ?? Array.Empty<TechTreeEffect>(),
             };
         }
 
@@ -264,6 +301,7 @@ public sealed class TechTreeGraph
             Orphans = orphans,
             NoComponentTechs = noComponents,
             FailedCostFormulas = failedCosts,
+            NoKnownEffectTechs = nodes.Values.Where(n => n.Effects.Count == 0 && n.Unlocks.Count == 0).Select(n => n.Id).OrderBy(x => x, StringComparer.Ordinal).ToList(),
         };
 
         var ordered = nodes.Values

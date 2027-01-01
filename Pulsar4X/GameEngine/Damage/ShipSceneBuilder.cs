@@ -28,7 +28,7 @@ namespace Pulsar4X.Damage;
 /// mass, and a tank or hold's contents zone is a separate block of what the ship stores there (its share by capacity); a
 /// bipropellant's fuel and oxidiser are two blocks there (<see cref="StoredGoods"/>).
 /// The armour is a ring of plates lining the inside of the contoured armour outline (<see cref="ShipLayout.ArmorOutlineM"/>,
-/// see <see cref="HullContour"/>), as thick as the design's armour: one plate per straight edge, and a 45-degree edge cut into
+/// see <see cref="HullContour"/>), as thick as the design's side armour: one plate per straight edge, and a 45-degree edge cut into
 /// short pieces so their boxes stay close to it. A plate's mass is its own length of armour, so the ring weighs what the outline does.</para>
 /// <para>Beside the slice: one <see cref="SceneModule"/> per live slot (<see cref="ShipScene.Modules"/>: name, role, mass, volume,
 /// crew, mount) and the hull body (<see cref="ShipScene.Hull"/>); the 3D plates carry their armour id and zone, and each block's
@@ -41,7 +41,7 @@ namespace Pulsar4X.Damage;
 /// what the tanks and holds hold right now (their contents blocks, mass and blended material) are left out, so burning fuel
 /// or moving cargo does not invalidate a saved engine blob; the scene itself still carries the live contents.</para>
 /// </summary>
-public static class ShipSceneBuilder
+public static partial class ShipSceneBuilder
 {
     public const string PlanSliceId = "plan";
 
@@ -160,16 +160,18 @@ public static class ShipSceneBuilder
         double gap = ShipDesignLayout.StyleFor(design).ArmorClearanceM;
         // On a ship built from hull sections every part stands exactly as it was put (SlotPlacement.Pose): nothing below may reshape or move one.
         bool posed = layout.Slots.Any(s => s.Pose != null);
-        // Bay doors through the armour (job bay-doors-1218): the doors that lie against it, by the rule the layout and the designer use.
+        // Bay doors in the armour (job bay-doors-1218): the doors that lie against it, by the rule the layout and the designer use. A
+        // ship in a fight has them closed, and a closed door is armour (item 75).
         var doors = posed ? new List<BayDoorSpan>() : BayDoorSpans.Of(layout, live.Select(l => ShipDesignLayout.SlotInput(l.SlotId, l.Design, data)).ToList(), gap);
-        var (armorType, thicknessMm) = design.Armor;
-        double t = armorType != null ? Math.Max(0, thicknessMm) / 1000.0 : 0;
+        // Belt armour (item 75): the plan's plates stand upright, so they are the sides'.
+        double t = Math.Max(0, design.Armor.thickness) / 1000.0;
         MaterialProfile? armor = null;
-        if (t > 0)
+        if (!design.IsUnarmoured)
         {
-            armor = DamageMaterials.ForArmor(armorType!, table);
+            armor = DamageMaterials.ForArmor(design.Armor.type!, table);
             materials[armor.Key] = armor;
-            AddArmor(blocks, outline, t, depth, armor, doors);
+            if (t > 0)
+                AddArmor(blocks, outline, t, depth, armor, doors);
         }
 
         // The structural supports (ShipSupports): in the plan, a strip along each side of the gap a support spans (two of its four
@@ -222,7 +224,7 @@ public static class ShipSceneBuilder
             modules.Add(new SceneModule(s.Id, SupportDesignId, "Support " + s.Id.Substring(ShipSupports.SlotPrefix.Length), ModuleRole.Structure,
                 s.MassKg, s.StrutAreaM2 * s.LengthM * ShipSupports.StrutsPerSupport, 0, ModuleMount.Internal, Array.Empty<ModuleRole>()));
         var liveSlots = live.Select(l => l.SlotId).ToHashSet(StringComparer.Ordinal);
-        double margin = t + gap;
+        double margin = design.ArmorRoomM + gap;
         var tops = Tops(layout, liveSlots, margin);
         // A station at each end of each open door, so the views' skin can leave its span out.
         tops.AddRange(doors.Select(d => (d.MinX, d.MaxX, 0.0)));
@@ -240,20 +242,22 @@ public static class ShipSceneBuilder
             RoundBalls(volumes, storedVolumes, liveParts, data);
         ShapeBays(volumes, storedVolumes, lozenges, doors);
         var insideSlots = layout.Slots.Where(s => liveSlots.Contains(s.SlotId) && s.Side == SlotSide.Inside).Select(s => s.SlotId).ToHashSet(StringComparer.Ordinal);
-        // A bay's lozenge solids are fitted inside the hull already (Lozenges): the rest of the parts inside wrap it.
-        hull = Wrap(hull, volumes.Where(v => insideSlots.Contains(v.SlotId) && v.Solid is { Section: null } && v.ZoneId != "strut").Select(v => v.Solid!), margin);
         var doorParts = doors.Select(d => layout.Find(d.SlotId)).Where(slot => slot != null).Select(slot => (slot!.RectM.MinX, slot.RectM.MaxX)).ToList();
-        hull = Slopes(hull, plan, layout.Ends.SideSlope, doorParts);
-        // Lateral moulding (armour-standoff-1219): the section comes in round the parts across the ship, as the plan's sides do along it.
-        hull = Mould(hull, layout, liveSlots, volumes, insideSlots, margin, layout.Ends, doorParts);
+        var cache = ShipSceneCache.For(layout);
+        hull = cache.ShapedHull(hull, plan, layout, liveSlots, volumes, insideSlots, margin, doorParts);
         hull = hull with { Openings = Openings(doors, lozenges, margin) };
-        HangSpinePanels(volumes, layout, hull, style.ApplyTo(LayoutSettings.Default).ExternalStandoffM);
+        var sunk = live.Where(l => ShipDesignLayout.SlotInput(l.SlotId, l.Design, data) is { DorsalMount: true, Scanner: false }).Select(l => l.SlotId).ToHashSet(StringComparer.Ordinal);
+        HangSpinePanels(volumes, layout, hull, style.ApplyTo(LayoutSettings.Default).ExternalStandoffM, sunk);
+        // Item 47 R5: after a dorsal Command Room is lifted onto the hull, wrap its internal block.
+        if (!posed)
+            hull = WrapBridgeInternals(hull, layout, volumes, margin);
         if (!posed)
             AddWarpRings(volumes, storedVolumes, hull, liveParts, layout.Slots.Where(s => s.Side == SlotSide.Outside).Select(s => s.SlotId).ToHashSet(StringComparer.Ordinal));
         if (support != null)
             volumes.AddRange(SupportVolumes(supports, volumes, depth, support.Key));
-        var geometry = Geometry3D(slice, volumes, armor, t, doors);
-        string hash = Hash(design, layout, slice, materialList, stored, modules, hull, geometry, storedVolumes);
+        var geometry = Geometry3D(slice, volumes, armor, t, Math.Max(0, design.ArmorTopBottomMm) / 1000.0, doors);
+        string hash = cache.Hash(design.UniqueID, design.DesignVersion, slice, materialList, stored, modules, hull, geometry, storedVolumes,
+            () => Hash(design, layout, slice, materialList, stored, modules, hull, geometry, storedVolumes));
         return new ShipScene(design.UniqueID, layout.LayoutVersion, hash, materialList, new[] { slice },
             Math.Max(MinSideM, depth / 8), geometry)
         {
@@ -523,19 +527,47 @@ public static class ShipSceneBuilder
             return new MouldEdge(at, reach);
         }
 
-        /// <summary>The edge's reach at <paramref name="c"/>; minus infinity off its ends.</summary>
-        public double ReachAt(double c)
+        /// <summary>Minus infinity off the edge's ends. The reach at <paramref name="c"/> of the edge <paramref name="reach"/> sampled at <paramref name="at"/>, and where it
+        /// was read (<paramref name="lo"/>, <paramref name="t"/>), for <see cref="ReachFrom"/> of another edge on the same samples.</summary>
+        public static double ReachAt(double[] at, double[] reach, double c, out int lo, out double t)
         {
-            if (c < At[0] - 1e-9 || c > At[^1] + 1e-9)
+            t = 0;
+            if (c < at[0] - 1e-9 || c > at[^1] + 1e-9)
+            {
+                lo = int.MinValue;
                 return double.NegativeInfinity;
-            int hi = Array.BinarySearch(At, c);
+            }
+            int hi;
+            if (double.IsNaN(c) || double.IsNaN(at[0]))
+                hi = Array.BinarySearch(at, c);
+            else
+            {
+                // The samples are distinct and in order, so this finds what Array.BinarySearch does.
+                int from = 0, to = at.Length;
+                while (from < to)
+                {
+                    int mid = (from + to) >> 1;
+                    if (at[mid] < c)
+                        from = mid + 1;
+                    else
+                        to = mid;
+                }
+                hi = from < at.Length && at[from] == c ? from : ~from;
+            }
             if (hi >= 0)
-                return Reach[hi];
-            hi = Math.Clamp(~hi, 1, At.Length - 1);
-            int lo = hi - 1;
-            double t = At[hi] > At[lo] ? (c - At[lo]) / (At[hi] - At[lo]) : 0;
-            return Reach[lo] + (Reach[hi] - Reach[lo]) * t;
+            {
+                lo = ~hi;
+                return reach[hi];
+            }
+            hi = Math.Clamp(~hi, 1, at.Length - 1);
+            lo = hi - 1;
+            t = at[hi] > at[lo] ? (c - at[lo]) / (at[hi] - at[lo]) : 0;
+            return reach[lo] + (reach[hi] - reach[lo]) * t;
         }
+
+        /// <summary>Another edge's reach where <see cref="ReachAt"/> read the first.</summary>
+        public static double ReachFrom(double[] reach, int lo, double t)
+            => lo >= 0 ? reach[lo] + (reach[lo + 1] - reach[lo]) * t : lo == int.MinValue ? double.NegativeInfinity : reach[~lo];
     }
 
     /// <summary>
@@ -576,9 +608,12 @@ public static class ShipSceneBuilder
             return solids.Count > 0 && solids.All(z => z.Form == SolidForm.Sphere
                                                       || (z.Form is SolidForm.Cylinder or SolidForm.Bell && Math.Abs(z.AxisM.X) > 0.99));
         }, StringComparer.Ordinal);
+        var isRound = parts.Select(s => round[s.SlotId]).ToArray();
 
         var factors = new List<double[]>(st.Count);
         var moulded = new bool[st.Count];
+        var shapes = new List<MouldShape>(parts.Count + 1);
+        var bridges = new List<MouldShape>();
         for (int i = 0; i < st.Count; i++)
         {
             var station = st[i];
@@ -587,23 +622,27 @@ public static class ShipSceneBuilder
             factors.Add(ones);
             if (station.HalfWidthM < 1e-6 || station.HalfHeightM < 1e-6 || doorParts.Any(p => x >= p.MinX - 1e-6 && x <= p.MaxX + 1e-6))
                 continue;
-            var shapes = new List<MouldShape>();
-            foreach (var s in parts)
+            shapes.Clear();
+            for (int p = 0; p < parts.Count; p++)
             {
+                var s = parts[p];
                 double off = Math.Max(0, Math.Max(s.RectM.MinX - x, x - s.RectM.MaxX));
                 double fall = off > 1e-6 ? slope * off : 0;
                 double a = s.RectM.Width / 2 + marginM - fall, b = s.HeightM / 2 + marginM - fall;
                 if (a > 1e-6 && b > 1e-6)
-                    shapes.Add(new MouldShape(s.RectM.Centre.Y, s.ZM, a, b, round[s.SlotId]));
+                    shapes.Add(new MouldShape(s.RectM.Centre.Y, s.ZM, a, b, isRound[p]));
             }
             if (shapes.Count == 0)
                 continue;
             // The gaps the moulding bridges, across the ship and up and down, at the lower (narrower) part's extent.
             double bridge = ends.BridgeM(shapes.Max(sh => sh.MaxY) - shapes.Min(sh => sh.MinY));
-            var bridges = new List<MouldShape>();
-            foreach (var a in shapes)
-                foreach (var b in shapes)
+            bridges.Clear();
+            int bridged = bridge > 1e-9 ? shapes.Count : 0;
+            for (int ia = 0; ia < bridged; ia++)
+                for (int ib = 0; ib < bridged; ib++)
                 {
+                    var a = shapes[ia];
+                    var b = shapes[ib];
                     double across = b.MinY - a.MaxY, overZ = Math.Min(a.MaxZ, b.MaxZ) - Math.Max(a.MinZ, b.MinZ);
                     if (across > 1e-9 && across <= bridge && overZ > 0)
                         bridges.Add(new MouldShape((a.CentreY + b.CentreY) / 2, (Math.Min(a.MaxZ, b.MaxZ) + Math.Max(a.MinZ, b.MinZ)) / 2,
@@ -613,49 +652,60 @@ public static class ShipSceneBuilder
                         bridges.Add(new MouldShape((Math.Min(a.MaxY, b.MaxY) + Math.Max(a.MinY, b.MinY)) / 2, (a.CentreZ + b.CentreZ) / 2,
                             overY / 2, (b.CentreZ - a.CentreZ) / 2, false));
                 }
-            shapes.AddRange(bridges.Distinct());
+            if (bridges.Count > 0)
+                shapes.AddRange(bridges.Distinct());
             // A keel along the axis, as the plan's, so the skin is one piece round it.
             shapes.Add(new MouldShape(0, 0, Math.Max(HullContour.MinKeelHalfWidthM, marginM), Math.Max(HullContour.MinKeelHalfWidthM, marginM), false));
 
-            double[] Samples(Func<MouldShape, double> min, Func<MouldShape, double> max)
-            {
-                double lo = shapes.Min(min), hi = shapes.Max(max);
-                return Enumerable.Range(0, MouldSamples + 1).Select(j => lo + (hi - lo) * j / MouldSamples)
-                    .Concat(shapes.SelectMany(sh => new[] { min(sh), max(sh) })).Distinct().OrderBy(c => c).ToArray();
-            }
-            var ys = Samples(sh => sh.MinY, sh => sh.MaxY);
-            var zs = Samples(sh => sh.MinZ, sh => sh.MaxZ);
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(shapes);
+            var ys = MouldSamplesOf(span, true);
+            var zs = MouldSamplesOf(span, false);
             // How far the parts reach up and down at each Y sample, and out to port and starboard at each Z sample.
             var upward = new double[ys.Length];
             var downward = new double[ys.Length];
-            for (int j = 0; j < ys.Length; j++)
+            var toPort = new double[zs.Length];
+            var toStarboard = new double[zs.Length];
+            Array.Fill(upward, double.NegativeInfinity);
+            Array.Fill(downward, double.NegativeInfinity);
+            Array.Fill(toPort, double.NegativeInfinity);
+            Array.Fill(toStarboard, double.NegativeInfinity);
+            foreach (var sh in span)
             {
-                upward[j] = downward[j] = double.NegativeInfinity;
-                foreach (var sh in shapes)
+                // Off a shape's side it reaches minus infinity, which changes nothing while its centre is finite.
+                bool finite = double.IsFinite(sh.CentreY) && double.IsFinite(sh.CentreZ) && double.IsFinite(sh.HalfY) && double.IsFinite(sh.HalfZ)
+                    && !double.IsNaN(ys[0]) && !double.IsNaN(zs[0]);
+                double slack = finite ? 1e-6 * (1 + Math.Abs(sh.CentreY) + Math.Abs(sh.CentreZ) + Math.Abs(sh.HalfY) + Math.Abs(sh.HalfZ)) : 0;
+                int j0 = finite ? FirstFrom(ys, sh.MinY - slack) : 0;
+                for (int j = j0; j < ys.Length; j++)
                 {
-                    double half = sh.HalfHeightAt(ys[j]);
+                    double y = ys[j];
+                    if (finite && y > sh.MaxY + slack)
+                        break;
+                    double half = sh.HalfHeightAt(y);
                     upward[j] = Math.Max(upward[j], sh.CentreZ + half);
                     downward[j] = Math.Max(downward[j], -sh.CentreZ + half);
                 }
-            }
-            var toPort = new double[zs.Length];
-            var toStarboard = new double[zs.Length];
-            for (int j = 0; j < zs.Length; j++)
-            {
-                toPort[j] = toStarboard[j] = double.NegativeInfinity;
-                foreach (var sh in shapes)
+                j0 = finite ? FirstFrom(zs, sh.MinZ - slack) : 0;
+                for (int j = j0; j < zs.Length; j++)
                 {
-                    double half = sh.HalfWidthAt(zs[j]);
+                    double z = zs[j];
+                    if (finite && z > sh.MaxZ + slack)
+                        break;
+                    double half = sh.HalfWidthAt(z);
                     toPort[j] = Math.Max(toPort[j], sh.CentreY + half);
                     toStarboard[j] = Math.Max(toStarboard[j], -sh.CentreY + half);
                 }
             }
-            var top = MouldEdge.Of(ys, upward, slope);
-            var bottom = MouldEdge.Of(ys, downward, slope);
-            var port = MouldEdge.Of(zs, toPort, slope);
-            var starboard = MouldEdge.Of(zs, toStarboard, slope);
-            bool Held(double y, double z) => z <= top.ReachAt(y) + 1e-9 && -z <= bottom.ReachAt(y) + 1e-9
-                                             && y <= port.ReachAt(z) + 1e-9 && -y <= starboard.ReachAt(z) + 1e-9;
+            MouldEdge.Of(ys, upward, slope);
+            MouldEdge.Of(ys, downward, slope);
+            MouldEdge.Of(zs, toPort, slope);
+            MouldEdge.Of(zs, toStarboard, slope);
+            bool Held(double y, double z)
+            {
+                if (!(z <= MouldEdge.ReachAt(ys, upward, y, out int lo, out double t) + 1e-9 && -z <= MouldEdge.ReachFrom(downward, lo, t) + 1e-9))
+                    return false;
+                return y <= MouldEdge.ReachAt(zs, toPort, z, out lo, out t) + 1e-9 && -y <= MouldEdge.ReachFrom(toStarboard, lo, t) + 1e-9;
+            }
 
             const int steps = 64;
             for (int k = 0; k < n; k++)
@@ -697,6 +747,11 @@ public static class ShipSceneBuilder
         (double Y, double Z) StationPoint(int i, int k) => (st[i].HalfWidthM * units[k].U * factors[i][k], st[i].HalfHeightM * units[k].V * factors[i][k]);
         var rings = Enumerable.Range(0, st.Count).Select(i => Enumerable.Range(0, n).Select(k => StationPoint(i, k)).ToArray()).ToArray();
         var ring = new (double Y, double Z)[n];
+        var stationX = st.Select(s => s.XM).ToArray();
+        bool ordered = true;
+        for (int i = 1; i < stationX.Length; i++)
+            if (!(stationX[i - 1] <= stationX[i]))
+                ordered = false;
         foreach (var p in volumes.Where(v => insideSlots.Contains(v.SlotId) && v.Solid != null && v.ZoneId is not ("warp-ring" or "warp-spoke" or "strut"))
                      .SelectMany(v => HullPokeThrough.Points(v.Solid!)))
         {
@@ -705,8 +760,21 @@ public static class ShipSceneBuilder
                 continue;
             double qy = p.Y * (r + marginM) / r, qz = p.Z * (r + marginM) / r;
             int b = 1;
-            while (b < st.Count - 1 && st[b].XM < p.X)
-                b++;
+            if (ordered)
+            {
+                int to = st.Count - 1;
+                while (b < to)
+                {
+                    int mid = (b + to) >> 1;
+                    if (stationX[mid] < p.X)
+                        b = mid + 1;
+                    else
+                        to = mid;
+                }
+            }
+            else
+                while (b < st.Count - 1 && st[b].XM < p.X)
+                    b++;
             double f = st[b].XM > st[b - 1].XM ? (p.X - st[b - 1].XM) / (st[b].XM - st[b - 1].XM) : 1;
             for (int pass = 0; pass < 10; pass++)
             {
@@ -729,39 +797,264 @@ public static class ShipSceneBuilder
             }
         }
 
-        // Along the ship the moulded skin falls away no faster than the side slope, from any station (as Slopes does the plain one's).
-        // Last, as it only brings a station out: what is held stays held.
+        // Item 47 R4: outward-only circumferential fairing so isolated poke-through bumps and sharp part steps
+        // blend cleanly around the ring at the style's own side slope (never inward, so held parts stay held).
         double BaseReach(int i, int k)
         {
             var (u, v) = units[k];
             return Math.Sqrt(st[i].HalfWidthM * u * st[i].HalfWidthM * u + st[i].HalfHeightM * v * st[i].HalfHeightM * v);
         }
+        void FairCircumferential()
+        {
+            var plain = new double[n];
+            var cur = new double[n];
+            var arc = new double[n];
+            for (int i = 0; i < st.Count; i++)
+            {
+                if (!moulded[i])
+                    continue;
+                var own = factors[i];
+                double hw = st[i].HalfWidthM, hh = st[i].HalfHeightM;
+                for (int k = 0; k < n; k++)
+                {
+                    plain[k] = BaseReach(i, k);
+                    cur[k] = own[k] * plain[k];
+                }
+                for (int k = 0; k < n; k++)
+                {
+                    int k1 = (k + 1) % n;
+                    double dy = hw * (units[k1].U - units[k].U);
+                    double dz = hh * (units[k1].V - units[k].V);
+                    arc[k] = Math.Sqrt(dy * dy + dz * dz);
+                }
+                // Gentle circumferential slope (at most 0.35) + outward-only concavity fairing:
+                // eliminates sharp 1-2 ray spikes/fins while keeping distinct side-pod moulding intact.
+                double circSlope = slope;
+                for (int step = 0; step < 2 * n; step++)
+                {
+                    int k = step % n, k1 = (k + 1) % n;
+                    double want = cur[k] - circSlope * arc[k];
+                    if (want > cur[k1])
+                        cur[k1] = Math.Min(plain[k1], want);
+                }
+                for (int step = 2 * n - 1; step >= 0; step--)
+                {
+                    int k = step % n, k1 = (k + 1) % n;
+                    double want = cur[k1] - circSlope * arc[k];
+                    if (want > cur[k])
+                        cur[k] = Math.Min(plain[k], want);
+                }
+
+                for (int k = 0; k < n; k++)
+                    if (plain[k] > 1e-9)
+                        own[k] = Math.Min(1, cur[k] / plain[k]);
+            }
+        }
+        FairCircumferential();
+
+        // Along the ship the moulded skin falls away no faster than the side slope, from any station (as Slopes does the plain one's).
+        // Last, as it only brings a station out: what is held stays held.
         var reach = Enumerable.Range(0, st.Count).Select(i => Enumerable.Range(0, n).Select(k => factors[i][k] * BaseReach(i, k)).ToArray()).ToArray();
+        var xs = st.Select(s => s.XM).ToArray();
         for (int i = 0; i < st.Count; i++)
         {
             if (!moulded[i])
                 continue;
+            var own = factors[i];
             for (int k = 0; k < n; k++)
             {
                 double plain = BaseReach(i, k);
                 if (plain < 1e-9)
                     continue;
-                for (int j = 0; j < st.Count; j++)
+                double factor = own[k], held = factor * plain;
+                for (int j = 0; j < xs.Length; j++)
                 {
-                    double need = reach[j][k] - slope * Math.Abs(st[i].XM - st[j].XM);
-                    if (need > factors[i][k] * plain)
-                        factors[i][k] = Math.Min(1, need / plain);
+                    double need = reach[j][k] - slope * Math.Abs(xs[i] - xs[j]);
+                    if (need > held)
+                    {
+                        factor = Math.Min(1, need / plain);
+                        held = factor * plain;
+                    }
                 }
+                own[k] = factor;
             }
         }
+        FairCircumferential();
 
         return result;
     }
 
     /// <summary>
+    /// Item 47 R4 (moved from DesignModel3D so the damage hull and drawn hull stay one and the same):
+    /// where the fore 30% of the hull pinches inward between a wider part and a nose part (such as a hardened Command Room
+    /// and a nose sensor), raise each station and moulded ray to the smaller of the fullest sections before and after it so the
+    /// nose runs cleanly without a waist. The pointed tip stays.
+    /// </summary>
+    internal static HullBody3D SmoothNose(HullBody3D hull)
+    {
+        if (hull.Stations.Count < 3 || hull.Faces != null)
+            return hull;
+        var stations = hull.Stations.ToArray();
+        int n = stations.Length;
+        double foreFrom = stations[0].XM + 0.7 * (stations[^1].XM - stations[0].XM);
+        bool changed = false;
+        // Smooth HalfWidthM and HalfHeightM independently so a tall narrow neck (e.g. hw=0.5m, hh=2.7m)
+        // cannot pinch to a vertical fin between wider fore and aft sections.
+        for (int i = 1; i < n - 1; i++)
+        {
+            if (stations[i].XM < foreFrom || (stations[i].HalfWidthM <= 1e-6 && stations[i].HalfHeightM <= 1e-6))
+                continue;
+            double bw = 0, aw = 0, bh = 0, ah = 0;
+            for (int j = 0; j < i; j++)
+            {
+                bw = Math.Max(bw, stations[j].HalfWidthM);
+                bh = Math.Max(bh, stations[j].HalfHeightM);
+            }
+            for (int j = i + 1; j < n; j++)
+            {
+                aw = Math.Max(aw, stations[j].HalfWidthM);
+                ah = Math.Max(ah, stations[j].HalfHeightM);
+            }
+            double wantW = Math.Min(bw, aw), wantH = Math.Min(bh, ah);
+            double newW = stations[i].HalfWidthM + 1e-6 < wantW ? wantW : stations[i].HalfWidthM;
+            double newH = stations[i].HalfHeightM + 1e-6 < wantH ? wantH : stations[i].HalfHeightM;
+            if (newW != stations[i].HalfWidthM || newH != stations[i].HalfHeightM)
+            {
+                stations[i] = stations[i] with { HalfWidthM = newW, HalfHeightM = newH };
+                changed = true;
+            }
+        }
+        IReadOnlyList<IReadOnlyList<double>>? mould = hull.Mould;
+        if (hull.Mould is { Count: > 0 } m && m.Count == n)
+        {
+            var copy = m.Select(row => row.ToArray()).ToArray();
+            int angles = copy[0].Length;
+            double Radius(int i, int k) => Math.Max(stations[i].HalfWidthM, stations[i].HalfHeightM) * (k < copy[i].Length ? copy[i][k] : 1);
+            for (int k = 0; k < angles; k++)
+            {
+                for (int i = 1; i < n - 1; i++)
+                {
+                    if (stations[i].XM < foreFrom)
+                        continue;
+                    double before = 0, after = 0;
+                    for (int j = 0; j < i; j++) before = Math.Max(before, Radius(j, k));
+                    for (int j = i + 1; j < n; j++) after = Math.Max(after, Radius(j, k));
+                    double want = Math.Min(before, after);
+                    double plain = Math.Max(stations[i].HalfWidthM, stations[i].HalfHeightM);
+                    if (plain > 1e-6 && Radius(i, k) + 1e-6 < want)
+                    {
+                        copy[i][k] = Math.Min(1, want / plain);
+                        changed = true;
+                    }
+                }
+            }
+            if (changed)
+            {
+                // Keep fore moulded rings circumferentially smooth after raising individual rays.
+                var units = Enumerable.Range(0, angles).Select(k => HullSection.Unit(hull, 2 * Math.PI * k / angles)).ToArray();
+                var cur = new double[angles];
+                var plainR = new double[angles];
+                var arc = new double[angles];
+                for (int i = 1; i < n - 1; i++)
+                {
+                    if (stations[i].XM < foreFrom || copy[i].Length != angles)
+                        continue;
+                    double hw = stations[i].HalfWidthM, hh = stations[i].HalfHeightM;
+                    for (int k = 0; k < angles; k++)
+                    {
+                        plainR[k] = Math.Sqrt(hw * units[k].U * hw * units[k].U + hh * units[k].V * hh * units[k].V);
+                        cur[k] = copy[i][k] * plainR[k];
+                    }
+                    for (int k = 0; k < angles; k++)
+                    {
+                        int k1 = (k + 1) % angles;
+                        double dy = hw * (units[k1].U - units[k].U), dz = hh * (units[k1].V - units[k].V);
+                        arc[k] = Math.Sqrt(dy * dy + dz * dz);
+                    }
+                    for (int step = 0; step < 2 * angles; step++)
+                    {
+                        int k = step % angles, k1 = (k + 1) % angles;
+                        double want = cur[k] - 0.35 * arc[k];
+                        if (want > cur[k1]) cur[k1] = Math.Min(plainR[k1], want);
+                    }
+                    for (int step = 2 * angles - 1; step >= 0; step--)
+                    {
+                        int k = step % angles, k1 = (k + 1) % angles;
+                        double want = cur[k1] - 0.35 * arc[k];
+                        if (want > cur[k]) cur[k] = Math.Min(plainR[k], want);
+                    }
+                    for (int k = 0; k < angles; k++)
+                        if (plainR[k] > 1e-9)
+                            copy[i][k] = Math.Min(1, cur[k] / plainR[k]);
+                }
+                mould = copy.Cast<IReadOnlyList<double>>().ToList();
+            }
+        }
+        return changed ? hull with { Stations = stations, Mould = mould } : hull;
+    }
+
+    /// <summary>The places across (or up) a moulded station at which its skin's reach is worked out: evenly spaced and at each shape's
+    /// edges, each once and in order.</summary>
+    static double[] MouldSamplesOf(ReadOnlySpan<MouldShape> shapes, bool across)
+    {
+        double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+        bool nanLo = false, nanHi = false;
+        foreach (var sh in shapes)
+        {
+            double min = across ? sh.MinY : sh.MinZ, max = across ? sh.MaxY : sh.MaxZ;
+            nanLo |= double.IsNaN(min);
+            nanHi |= double.IsNaN(max);
+            if (min < lo) lo = min;
+            if (max > hi) hi = max;
+        }
+        if (nanLo || nanHi)
+        {
+            // As LINQ's Min and Max take NaN.
+            var list = shapes.ToArray();
+            lo = list.Min(sh => across ? sh.MinY : sh.MinZ);
+            hi = list.Max(sh => across ? sh.MaxY : sh.MaxZ);
+        }
+        var all = new double[MouldSamples + 1 + 2 * shapes.Length];
+        for (int j = 0; j <= MouldSamples; j++)
+            all[j] = lo + (hi - lo) * j / MouldSamples;
+        for (int j = 0; j < shapes.Length; j++)
+        {
+            all[MouldSamples + 1 + 2 * j] = across ? shapes[j].MinY : shapes[j].MinZ;
+            all[MouldSamples + 2 + 2 * j] = across ? shapes[j].MaxY : shapes[j].MaxZ;
+        }
+        bool negativeZero = false;
+        foreach (double c in all)
+            if (c == 0 && double.IsNegative(c))
+                negativeZero = true;
+        if (negativeZero)
+            return all.Distinct().OrderBy(c => c).ToArray(); // keeps the first of -0 and 0
+        Array.Sort(all);
+        int count = 1;
+        for (int j = 1; j < all.Length; j++)
+            if (all[j] != all[count - 1] && !(double.IsNaN(all[j]) && double.IsNaN(all[count - 1])))
+                all[count++] = all[j];
+        return count == all.Length ? all : all[..count];
+    }
+
+    /// <summary>The index of the first of the ordered <paramref name="at"/> at or past <paramref name="c"/>.</summary>
+    static int FirstFrom(double[] at, double c)
+    {
+        int from = 0, to = at.Length;
+        while (from < to)
+        {
+            int mid = (from + to) >> 1;
+            if (at[mid] < c)
+                from = mid + 1;
+            else
+                to = mid;
+        }
+        return from;
+    }
+
+    /// <summary>
     /// The facing of an armour plate on the outline edge <paramref name="p"/>→<paramref name="q"/> (counter-clockwise), by the rule
     /// DamageSim3D's hull builder uses: the aft 8% of the length, or an edge facing aft, is the stern; the fore 20% the bow; the
-    /// rest broadside. The plan's plates stand upright, so none is dorsal or ventral.
+    /// rest broadside. The plan's plates stand upright, so none is dorsal or ventral (<see cref="Geometry3D"/> adds those).
     /// </summary>
     internal static HullZone ZoneOf(Vec2d p, Vec2d q, double minX, double lengthM)
     {
@@ -989,7 +1282,7 @@ public static class ShipSceneBuilder
         {
             var v = volumes[i];
             if (v.Solid is not { } solid || !byId.TryGetValue(v.SlotId, out var lozenge)
-                || solid.Form is not (SolidForm.Column or SolidForm.Cylinder) || Math.Abs(solid.AxisM.X) < 0.999)
+                || solid.Form is not (SolidForm.Cuboid or SolidForm.Cylinder) || Math.Abs(solid.AxisM.X) < 0.999)
                 continue;
             if (!shaped.TryGetValue(solid, out var done))
             {
@@ -1001,7 +1294,7 @@ public static class ShipSceneBuilder
                     int side = solid.CenterM.Y >= lozenge.CentreY ? 1 : -1;
                     section = lozenge.Door(side, solid.WidthM);
                 }
-                else if (solid.Form == SolidForm.Column && !solid.Elliptic)
+                else if (solid.Form == SolidForm.Cuboid && !solid.Elliptic)
                 {
                     double y = solid.CenterM.Y, z = solid.CenterM.Z, w = solid.WidthM / 2, h = solid.HeightM / 2;
                     var box = new List<Vec2d> { new(y + w, z - h), new(y + w, z + h), new(y - w, z + h), new(y - w, z - h) };
@@ -1127,44 +1420,24 @@ public static class ShipSceneBuilder
     internal const double StraightToleranceM = 1e-9;
 
     /// <summary>
-    /// The armour plates: each edge of the (counter-clockwise) outline lined with a plate <paramref name="t"/> thick on its inside.
-    /// A slanted edge is cut into pieces; each piece is the box round its stretch of plate. Over an open bay door
-    /// (<paramref name="doors"/>, <see cref="BayDoorSpans.Stretches"/>) an edge on the door's side is left out, straight, slanted or
-    /// curved alike; the stretches either side stand (a slanted one cut into its pieces).
+    /// The armour plates: each plate along the (counter-clockwise) outline (<see cref="ShipArmorBreaches.Plates"/>) <paramref name="t"/>
+    /// thick on its inside, a block the box round it. A closed bay door (<paramref name="doors"/>) is a plate like the hull beside it.
     /// </summary>
     static void AddArmor(List<SceneBlock> blocks, Polygon2 outline, double t, double depth, MaterialProfile armor, List<BayDoorSpan> doors)
     {
-        var v = outline.Vertices;
-        for (int i = 0; i < v.Count; i++)
+        foreach (var plate in ShipArmorBreaches.Plates(outline, doors))
         {
-            var p = v[i];
-            var q = v[(i + 1) % v.Count];
-            var edge = q - p;
+            var a = new Vec2(plate.X0, plate.Y0);
+            var b = new Vec2(plate.X1, plate.Y1);
+            var edge = b - a;
             double length = edge.Length;
-            if (!(length > 0))
-                continue;
             // Inward is to the left of a counter-clockwise edge.
             var inward = new Vec2(-edge.Y / length, edge.X / length);
-            bool slanted = edge.X != 0 && !Straight(p.Y, q.Y);
-            var pieces = new List<(Vec2 A, Vec2 B)>();
-            foreach (var (from, to) in BayDoorSpans.Stretches(p, q, doors))
-            {
-                var a0 = p + edge * from;
-                var b0 = p + edge * to;
-                int n = slanted ? Math.Clamp((int)Math.Ceiling((to - from) * length / SlantPieceM), 1, MaxSlantPieces) : 1;
-                for (int k = 0; k < n; k++)
-                    pieces.Add((a0 + (b0 - a0) * ((double)k / n), a0 + (b0 - a0) * ((double)(k + 1) / n)));
-            }
-            for (int k = 0; k < pieces.Count; k++)
-            {
-                var (a, b) = pieces[k];
-                var corners = new[] { a, b, a + inward * t, b + inward * t };
-                double minX = corners.Min(c => c.X), minY = corners.Min(c => c.Y);
-                var bounds = new Rect2d(minX, minY, corners.Max(c => c.X) - minX, corners.Max(c => c.Y) - minY);
-                string id = pieces.Count > 1 ? $"{ArmorPrefix}{i}.{k}" : $"{ArmorPrefix}{i}";
-                blocks.Add(new SceneBlock(id, BlockShape.Rectangle, bounds, armor.Key, BondKind.Welded, BlockContents.Armor,
-                    (b - a).Length * t * depth * armor.DensityKgM3, t));
-            }
+            var corners = new[] { a, b, a + inward * t, b + inward * t };
+            double minX = corners.Min(c => c.X), minY = corners.Min(c => c.Y);
+            var bounds = new Rect2d(minX, minY, corners.Max(c => c.X) - minX, corners.Max(c => c.Y) - minY);
+            blocks.Add(new SceneBlock(plate.Id, BlockShape.Rectangle, bounds, armor.Key, BondKind.Welded, BlockContents.Armor,
+                length * t * depth * armor.DensityKgM3, t));
         }
     }
 
@@ -1191,7 +1464,8 @@ public static class ShipSceneBuilder
         // ship, its sensing face fore), then pitched (Pitch) so that face points straight up (dorsal) or down (ventral), its aft end,
         // its root, on the hull.
         bool fin = placement.OnSpine && SpineMounts.IsFin(ShipDesignLayout.CategoryOf(component));
-        bool pitched = placement.OnSpine && !fin;
+        // Item 47 R3: a Command Room mounted dorsal lies on the hull's top as it is (SpineMounts.SizeOf), not pitched.
+        bool pitched = placement.OnSpine && !fin && !shape.Placement.Faces.HasFlag(ShapeFaces.Dorsal);
         // Job mount-roll-thirds-1220: a panel of a ring at an angle is built as the same wing, its span its own (Span), then rolled.
         var wing = fin
             ? placement with { RectM = new RectM(placement.RectM.Centre.X, 0, placement.RectM.Length, placement.Span), RotationDeg = 0, TiltDeg = 0, ZM = 0 }
@@ -1263,7 +1537,8 @@ public static class ShipSceneBuilder
             {
                 // One block per material, so each burns (or not) as itself: laid one after the other along the zone by volume
                 // share, as a bipropellant's contents are, in the plan by length and in 3D cut where the solid's volume matches.
-                var parts = StructureParts(table, data, zoneMass, component);
+                IReadOnlyList<(MaterialProfile Material, double MassShare, double VolumeShare)> parts = ShipSceneCache.Structure(table, data, zoneMass, component)
+                    ?? (IReadOnlyList<(MaterialProfile, double, double)>)StructureParts(table, data, zoneMass, component);
                 double from = 0, cut = 0;
                 foreach (var (material, massShare, volumeShare) in parts)
                 {
@@ -1343,7 +1618,7 @@ public static class ShipSceneBuilder
         double c = Math.Cos(deg * Math.PI / 180), s = Math.Sin(deg * Math.PI / 180);
         var p = solid.CenterM;
         var centre = new Vec3d(p.X, p.Y * c - p.Z * s + offset.Y, p.Y * s + p.Z * c + offset.Z);
-        if (solid.Form is not (SolidForm.Column or SolidForm.Cylinder))
+        if (solid.Form is not (SolidForm.Cuboid or SolidForm.Cylinder))
             return solid with { CenterM = centre };
         // The section across the axis (across to port, up), turned: across is +Y and up +Z for a wing along +X, -Y and +Z along -X.
         double flip = solid.AxisM.X < 0 ? -1 : 1;
@@ -1392,7 +1667,7 @@ public static class ShipSceneBuilder
     /// external standoff plus <see cref="SpineMounts.ClearanceM"/> off the 3D <paramref name="hull"/> as built (its stations' highest
     /// point over the panel's length, bay boxes and wrapped parts included), not the layout's reckoning of it.
     /// </summary>
-    internal static void HangSpinePanels(List<ModuleVolume3D> volumes, ShipLayout layout, HullBody3D hull, double standoffM)
+    internal static void HangSpinePanels(List<ModuleVolume3D> volumes, ShipLayout layout, HullBody3D hull, double standoffM, IReadOnlySet<string>? halfSunk = null)
     {
         foreach (var slot in layout.Slots.Where(s => s.OnSpine))
         {
@@ -1413,7 +1688,9 @@ public static class ShipSceneBuilder
             {
                 int sign = slot.Spine == SpineMount.Ventral ? -1 : 1;
                 double top = HullTopAt(hull, slot.RectM.MinX, slot.RectM.MaxX, sign);
-                double shift = sign * (top + Math.Max(0, standoffM) + SpineMounts.ClearanceM + slot.HeightM / 2) - slot.ZM;
+                // Item 47 R3: a dorsal Command Room sits half sunk, its centre on the hull's top.
+                bool sunk = halfSunk != null && halfSunk.Contains(slot.SlotId) && slot.Spine == SpineMount.Dorsal;
+                double shift = (sunk ? top : sign * (top + Math.Max(0, standoffM) + SpineMounts.ClearanceM + slot.HeightM / 2)) - slot.ZM;
                 if (Math.Abs(shift) < 1e-9)
                     continue;
                 lift = new Vec3d(0, 0, shift);
@@ -1892,7 +2169,7 @@ public static class ShipSceneBuilder
                 // Across the ship a cylinder along Y; up or down a column standing on its round plan section.
                 var solid = across
                     ? new ZoneSolid3D(SolidForm.Cylinder, centre, new Vec3d(0, 1, 0), length, spokeDiameter, spokeDiameter, volume)
-                    : new ZoneSolid3D(SolidForm.Column, centre, new Vec3d(1, 0, 0), spokeDiameter, spokeDiameter, length, volume) { Elliptic = true };
+                    : new ZoneSolid3D(SolidForm.Cuboid, centre, new Vec3d(1, 0, 0), spokeDiameter, spokeDiameter, length, volume) { Elliptic = true };
                 var half = across ? new Vec3d(spokeDiameter / 2, length / 2, spokeDiameter / 2) : new Vec3d(spokeDiameter / 2, spokeDiameter / 2, length / 2);
                 volumes.Add(new ModuleVolume3D(slotId, centre, half, heaviest.MaterialKey, spokeMass, heaviest.Contents)
                 {
@@ -1993,13 +2270,16 @@ public static class ShipSceneBuilder
     /// <summary>
     /// The ship in 3D: each component block as its zone's solid (<paramref name="modules"/>, from <see cref="AddComponent"/>), and the
     /// armour as one plate per outline edge, DepthM tall about Z = 0, with its edge's armour id ("armor.&lt;edge&gt;"; a slanted edge's
-    /// blocks are its pieces "armor.&lt;edge&gt;.&lt;k&gt;"), its zone (<see cref="ZoneOf"/>) and layer 0 (Pulsar has one armour layer).
+    /// blocks are its pieces "armor.&lt;edge&gt;.&lt;k&gt;"), its zone (<see cref="ZoneOf"/>) and layer 0 (Pulsar has one armour layer);
+    /// then a dorsal and a ventral plate, the outline laid flat at the plates' top and bottom, as thick as the top and bottom armour. They
+    /// have no block in the plan and so no id: an engine charges a hole in them to the nearest upright plate. A plate 0 thick says that
+    /// its side is bare (an engine gives a side it has no plate for the thickest plate's armour).
     /// </summary>
-    static Scene3D Geometry3D(SceneSlice slice, List<ModuleVolume3D> modules, MaterialProfile? armor, double thicknessM, List<BayDoorSpan> doors)
+    static Scene3D Geometry3D(SceneSlice slice, List<ModuleVolume3D> modules, MaterialProfile? armor, double sideM, double topBottomM, List<BayDoorSpan> doors)
     {
         double hz = slice.DepthM / 2;
         var plates = new List<ArmorPlate3D>();
-        if (armor != null && thicknessM > 0)
+        if (armor != null)
         {
             var o = slice.ArmorOutlineM;
             double minX = o.Min(v => v.X), lengthM = o.Max(v => v.X) - minX;
@@ -2007,8 +2287,8 @@ public static class ShipSceneBuilder
             {
                 var p = o[i];
                 var q = o[(i + 1) % o.Count];
-                // An edge beside an open bay door stands in pieces either side of it, as in the plan.
-                var stretches = BayDoorSpans.Stretches(new Vec2(p.X, p.Y), new Vec2(q.X, q.Y), doors);
+                // A bay door in the edge is a plate of its own between the hull either side of it, as in the plan.
+                var stretches = BayDoorSpans.Pieces(new Vec2(p.X, p.Y), new Vec2(q.X, q.Y), doors);
                 Vec2d At(double f) => f <= 0 ? p : f >= 1 ? q : new Vec2d(p.X + (q.X - p.X) * f, p.Y + (q.Y - p.Y) * f);
                 for (int k = 0; k < stretches.Count; k++)
                 {
@@ -2016,13 +2296,15 @@ public static class ShipSceneBuilder
                     var b = At(stretches[k].To);
                     string id = ArmorPrefix + i.ToString(CultureInfo.InvariantCulture) + (stretches.Count > 1 ? "." + k.ToString(CultureInfo.InvariantCulture) : "");
                     plates.Add(new ArmorPlate3D(new[] { new Vec3d(a.X, a.Y, -hz), new Vec3d(b.X, b.Y, -hz), new Vec3d(b.X, b.Y, hz), new Vec3d(a.X, a.Y, hz) },
-                        thicknessM, armor.Key)
+                        sideM, armor.Key)
                     {
                         SlotId = id,
                         Zone = ZoneOf(a, b, minX, lengthM),
                     });
                 }
             }
+            plates.Add(new ArmorPlate3D(o.Select(v => new Vec3d(v.X, v.Y, hz)).ToArray(), topBottomM, armor.Key) { Zone = HullZone.Dorsal });
+            plates.Add(new ArmorPlate3D(o.Reverse().Select(v => new Vec3d(v.X, v.Y, -hz)).ToArray(), topBottomM, armor.Key) { Zone = HullZone.Ventral });
         }
         return new Scene3D(plates, modules);
     }
@@ -2031,6 +2313,7 @@ public static class ShipSceneBuilder
     /// FNV-1a 64 over the ship's structure, as hex: everything an engine sees except health and the <paramref name="stored"/>
     /// contents blocks. A material only contents use is left out too; one that structure also uses stays in.
     /// A material's reflectivity edge is appended only when it has one.
+    /// <see cref="ShipSceneCache.Hash"/> compares every value read here: a value added here is added there too.
     /// </summary>
     static string Hash(ShipDesign design, ShipLayout layout, SceneSlice slice, List<MaterialProfile> materials, ISet<SceneBlock> stored,
         List<SceneModule> modules, HullBody3D hull, Scene3D geometry, ISet<ModuleVolume3D> storedVolumes)

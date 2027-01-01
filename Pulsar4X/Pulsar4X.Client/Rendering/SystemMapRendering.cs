@@ -332,9 +332,12 @@ namespace Pulsar4X.Client.Rendering
                 }
                 var frame = body.SurfaceInWorld(site.LatDeg, site.LonDeg);
                 var ground = FerryGround.Of(body.WorldPosition_m, frame, pad) with { GravityMps2 = body.GravityMps2, Style = style, Atmosphere = body.PressureAtm > PlanetaryTraffic.AtmosphereMinAtm };
-                // Its colony's runway, where the patch lays it.
+                // Its colony's runway, where the patch lays it, along the saved complex's stored runway heading (east without a saved layout).
                 if (layout != null && ColonyGroundPatchCache.Shared.Get(colonyId, layout, style, siteGround).Strip is { } strip)
-                    ground = ground with { StripM = ground.CentreM + frame.OffsetM(strip), StripAlong = frame.East };
+                {
+                    double runwayRad = layout.Saved?.Plots.FirstOrDefault(p => p.Role == "runway")?.HeadingRad ?? 0;
+                    ground = ground with { StripM = ground.CentreM + frame.OffsetM(strip), StripAlong = frame.Direction(Math.Cos(runwayRad), Math.Sin(runwayRad), 0) };
+                }
                 if (velocity != Orbital.Vector3.Zero && _entityIcons.TryGetValue(shipId, out var ship))
                 {
                     // Over the ground, which turns under it.
@@ -353,8 +356,9 @@ namespace Pulsar4X.Client.Rendering
         /// it is). A ship not yet drawn starts along its velocity.</summary>
         Func<double?> ShipHeadingSource(EntitySnapshot entity, ShipAttitude attitude)
             => () => _state.GameClient?.Galaxy.Time is not { } time ? null
-                : attitude.Heading == null ? MapHeading.Of(entity, MapDisplayClock.Shared.Now(time))
-                : MapHeading.CommandedOf(entity, MapDisplayClock.Shared.Now(time));
+                : MapHeading.CommandedOf(entity, MapDisplayClock.Shared.Now(time))
+                    ?? (entity.GetView<ShipView>()?.HeadingRad is { } stored && double.IsFinite(stored) ? (double?)stored : null)
+                    ?? (attitude.Heading == null ? MapHeading.Of(entity, MapDisplayClock.Shared.Now(time)) : null);
 
         void AddIconable(EntitySnapshot entity)
         {
@@ -453,7 +457,24 @@ namespace Pulsar4X.Client.Rendering
                 var shuttles = entity.GetView<CargoShuttleView>();
                 var dropPods = entity.GetView<DropPodExitView>();
                 var attitude = _attitudes.GetOrAdd(shipId, _ => new ShipAttitude());
-                AddEntityIcon(entity, new ShipIcon(position, outline, TrueScaleOutline.Tint(entity.Relation), ShipHeadingSource(entity, attitude),
+                IPosition shipPos = position;
+                Func<double?> shipHeading = ShipHeadingSource(entity, attitude);
+                if (entity.GetView<TowView>()?.TowedByEntityId is { } tugId)
+                {
+                    var tugAttitude = _attitudes.GetOrAdd(tugId, _ => new ShipAttitude());
+                    Func<double?> tugHeading = () =>
+                    {
+                        if (tugAttitude.Heading is { } h) return h;
+                        var sys = _state.GameClient?.Galaxy.GetSystem(_systemId);
+                        var tug = sys?.GetEntity(tugId);
+                        return tug != null && _state.GameClient?.Galaxy.Time is { } tm
+                            ? MapHeading.Of(tug, MapDisplayClock.Shared.Now(tm))
+                            : null;
+                    };
+                    shipHeading = tugHeading;
+                    shipPos = new TowDockedPosition(_state, _systemId, shipId, tugId, tugHeading, position);
+                }
+                AddEntityIcon(entity, new ShipIcon(shipPos, outline, TrueScaleOutline.Tint(entity.Relation), shipHeading,
                     shipView.ExternalParts, shipView.ArmorBreaches,
                     outline == null ? null : () => ShipModelCache.Shared.TryGet(_state.GameClient, shipId, outline), _light,
                     entity.GetView<NewtonMoveView>() is { Burning: true } burn ? burn.ThrottleFraction
@@ -768,6 +789,8 @@ namespace Pulsar4X.Client.Rendering
             {
                 _traffic.Followed = _state.TrafficFollow.Target;
                 _traffic.Update(trafficSystem, _camera, MapDisplayClock.Shared.Now(trafficGalaxy.Time), _entityIcons, _bodyIcons, _culled, _light);
+                if (_state.GameClient is { } buildClient)
+                    _traffic.UpdateBuilds(buildClient, trafficSystem, _camera, _entityIcons, _bodyIcons, _light);
             }
 
             if (_updateLabels)
@@ -1123,7 +1146,6 @@ namespace Pulsar4X.Client.Rendering
                     _predictedTrajectoryOverlay = new PredictedTrajectoryOverlay(_state, _systemId);
                 _predictedTrajectoryOverlay.Draw(_window.Renderer, _camera);
 
-                TowLineOverlay.Draw(_window.Renderer, _camera, _state, _systemId);
             }
 
             s_PerfMarkDrawExtra.Begin();

@@ -238,6 +238,7 @@ the scene, the hull, duel tables, clashes, marches, costs and stats.
 | `fitting-bench` | troop bench | 2 to 10 seats |
 | `fitting-vehicle-deck` | vehicle deck | 10 to 120 t of vehicles and guns; only a vessel or a hovercraft can have it, and it must float, go and lie as deep as with a full deck |
 | `fitting-supplies` | supply pack, rack and crate | capacity |
+| `fitting-ration-pack`, `-ration-box` | ration pack; ration box | kg of food and water: 2 to 24 in steps of 2; 10 to 600 in steps of 10. A box grows with it |
 | `fitting-ammunition` | every magazine, belt, box and rack, those of one's own weapons too | rounds in each |
 | `fitting-optics` | periscope, scout optics, observer kit, fire-direction suite, reconnaissance cameras, air search radar | aperture, thermal channel |
 | `fitting-gun-sight` | gunner's sight, one on a vehicle or vessel with a gun | aperture: larger aims better and weighs more |
@@ -340,8 +341,8 @@ A stock gun or engine is locked by its own `TemplateValues`, so it carries no ma
 - **Who is stopped.** A faction cannot raise a group that has such a kit or unit, even when armies are free, and can design with it only once the tech is in sight ([below](#obsolete-deleted-hidden-and-waiting-for-research)). The Space Master can do all of it, and a faction that starts with every tech has each at the level that ground kit asks for (`GroundTech.LearnAll`).
 - **Who knows what at the start.** The Early Tech player has riflemen and the steel supply truck. The Earth blocs of both starts and the Warp Tech player have Armour Steel, Heavy Ordnance 2, Atmospheric Flight 1 and Guidance Tech 1: tanks, carriers, howitzers and both jets, but not the anti-air vehicle, whose radar needs Coherent Processing.
 - **A wrong tech** is an error when the mods load (`ModDataReferences`): an unknown id, a level that the tech does not have, or a material that hulls cannot be made of.
-- **An old save** keeps the templates, stock parts and hull rules it was saved with, so nothing more is locked in it.
-- What a hull is made of does not change what an army costs.
+- **An old save** keeps the templates, stock parts and hull rules it was saved with, so nothing more is locked in it. It does get the prices of now.
+- The plates of a hull are paid for in what they are made of ([what an army costs](ground-combat-battle.md#what-an-army-costs)).
 
 ## Technology for the rest
 

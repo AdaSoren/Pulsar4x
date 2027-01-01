@@ -28,7 +28,7 @@ namespace Pulsar4X.Factions
         {
             if (Depth > 0 || game?.StartingGameData?.ComponentDesigns == null || info == null || !info.AutoHires)
                 return;
-            if (info.OwningEntity != null && info.OwningEntity.IsValid && info.OwningEntity.Id == game.LocalHumanFactionId)
+            if (info.OwningEntity != null && info.OwningEntity.IsValid && game.IsHumanFaction(info.OwningEntity.Id))
                 return;
             if (unlockedIds == null)
                 return;
@@ -54,7 +54,7 @@ namespace Pulsar4X.Factions
         }
 
         /// <summary>
-        /// Catch-up used after a charter copies the sponsor's libraries: grant baked survey-station, Crust Surveyor and
+        /// Catch-up used after a charter copies the sponsor's libraries: grant baked survey-station, Surface and Crust Surveyor and
         /// mantle/seabed mine designs whose templates the company already holds, skipping kit designs
         /// <c>CreateFromBlueprint</c> has already added. Other catalog designs are left alone.
         /// </summary>
@@ -64,6 +64,7 @@ namespace Pulsar4X.Factions
                 return;
             AfterTechLevelUp(game, info, new[]
             {
+                CoreIds.GeoSurveyor,
                 CoreIds.CrustSurveyor,
                 CoreIds.CrustSurveyStation,
                 CoreIds.MantleSurveyStation,

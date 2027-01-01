@@ -20,6 +20,7 @@ public sealed class TechTreeVisualizerWindow : UniquePulsarGuiWindow<TechTreeVis
     bool _rpGraph = true;
     string _source = "";
     string? _selectedId;
+    string? _selectedTheme;
     string? _pendingCentreId;
     Vector2 _pan;
     float _zoom = 1f;
@@ -139,6 +140,28 @@ public sealed class TechTreeVisualizerWindow : UniquePulsarGuiWindow<TechTreeVis
         ImGui.SameLine();
         if (ImGui.Button("Next") || (changed && FirstSearchMatch() != null))
             JumpToSearch(changed);
+        if (_graph != null)
+        {
+            ImGui.SameLine();
+            ImGui.TextUnformatted("Theme");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(220);
+            var themeCounts = _graph.ThemeCounts();
+            string preview = _selectedTheme == null
+                ? "All themes"
+                : $"{_selectedTheme} ({themeCounts.FirstOrDefault(t => t.Theme == _selectedTheme).Count})";
+            if (ImGui.BeginCombo("##tech-tree-theme", preview))
+            {
+                if (ImGui.Selectable("All themes", _selectedTheme == null))
+                    _selectedTheme = null;
+                foreach (var (theme, count) in themeCounts)
+                {
+                    if (ImGui.Selectable($"{theme} ({count})", _selectedTheme == theme))
+                        _selectedTheme = theme;
+                }
+                ImGui.EndCombo();
+            }
+        }
     }
 
     void Reload()
@@ -206,6 +229,7 @@ public sealed class TechTreeVisualizerWindow : UniquePulsarGuiWindow<TechTreeVis
         }
         WarningList("Orphans (" + warnings.Orphans.Count + ")", warnings.Orphans, FocusId);
         WarningList("Unlock no components (" + warnings.NoComponentTechs.Count + ")", warnings.NoComponentTechs, FocusId);
+        WarningList("No known effect (" + warnings.NoKnownEffectTechs.Count + ")", warnings.NoKnownEffectTechs, FocusId);
         WarningList("Cost formula failed (" + warnings.FailedCostFormulas.Count + ")", warnings.FailedCostFormulas, FocusId);
     }
 
@@ -360,6 +384,11 @@ public sealed class TechTreeVisualizerWindow : UniquePulsarGuiWindow<TechTreeVis
             ImGui.TextUnformatted(node.Description);
         }
 
+        if (node.Themes.Count > 0)
+        {
+            ImGui.TextUnformatted("Themes: " + string.Join(", ", node.Themes));
+        }
+
         ImGui.Separator();
         ImGui.TextUnformatted("Prerequisites");
         if (node.Prerequisites.Count == 0)
@@ -369,6 +398,15 @@ public sealed class TechTreeVisualizerWindow : UniquePulsarGuiWindow<TechTreeVis
             string label = _graph.Find(id)?.Name ?? id;
             if (ImGui.Selectable(label + "###prereq-" + id))
                 FocusId(id);
+        }
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("Affected templates & effects (" + node.Effects.Count + ")");
+        if (node.Effects.Count == 0)
+            ImGui.TextDisabled("None detected.");
+        foreach (var eff in node.Effects)
+        {
+            ImGui.TextWrapped($"[{eff.Source}] {eff.Target}: {eff.Summary}");
         }
 
         ImGui.Separator();

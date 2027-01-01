@@ -74,6 +74,12 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         double ve = thrustdb.ExhaustVelocity;
         double sgp = GeneralMath.StandardGravitationalParameter(mass + db.ParentMass);
 
+        if (thrustdb.ThrustInNewtons <= 0 || thrustdb.FuelBurnRate <= 0 || ve <= 0)
+        {
+            Fail(db, entity, mass, toDateTime);
+            return;
+        }
+
         if (db.FuelTotal < 0)
         {
             var startState = OrbitalMath.GetStateVectors3D(db.StartTrajectory, db.ActionOnDateTime);
@@ -102,7 +108,10 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         double dt = (toDateTime - db.LastProcessDateTime).TotalSeconds;
         if (dt < 0)
             dt = 0;
-        double fuelThisTick = Math.Min(thrustdb.FuelBurnRate * dt, Math.Min(fuelAvailable, fuelRemaining));
+        double burnRate = thrustdb.FuelBurnRate;
+        if (thrustdb.PowerDraw_kW > 0)
+            burnRate *= NewtonionMovementProcessor.PowerThrottle(entity);
+        double fuelThisTick = Math.Min(burnRate * dt, Math.Min(fuelAvailable, fuelRemaining));
         if (fuelThisTick <= 0)
         {
             db.LastProcessDateTime = toDateTime;
@@ -112,6 +121,7 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         db.FuelBurned += fuelThisTick;
         CargoTransferProcessor.AddRemoveCargoMass(entity, fuelType!, -fuelThisTick);
         db.LastProcessDateTime = toDateTime;
+        Pulsar4X.Damage.ShipFacing.SetHeading(entity, BurnDirection(db, toDateTime));
 
         double f = db.FuelBurned / db.FuelTotal;
         if (f >= 1 - 1e-6)
@@ -122,6 +132,33 @@ public class NewtonSimpleProcessor : IHotloopProcessor
 
         db.CurrentTrajectory = InterpolateOrbit(
             db.StartTrajectory, db.TargetTrajectory, db.ActionOnDateTime, f, sgp);
+    }
+
+    /// <summary>
+    /// Which way a simple (orbit-to-orbit) burn thrusts now: the velocity change from the start trajectory to the target
+    /// one at the burn's node, kept in the ship's radial/along-track frame and turned to where the ship is now on its
+    /// current trajectory (the node can lie a while back). Zero once the burn is over, or when it has no usable direction.
+    /// SOI-parent frame, world axes, m/s.
+    /// </summary>
+    public static Vector3 BurnDirection(NewtonSimpleMoveDB n, DateTime now)
+    {
+        if (n.IsComplete || n.IsFailed)
+            return Vector3.Zero;
+        var start = OrbitalMath.GetStateVectors3D(n.StartTrajectory, n.ActionOnDateTime);
+        var target = OrbitalMath.GetStateVectors3D(n.TargetTrajectory, n.ActionOnDateTime);
+        var dv = target.velocity - start.velocity;
+        double r0 = Math.Sqrt(start.position.X * start.position.X + start.position.Y * start.position.Y);
+        var at = now > n.ActionOnDateTime ? now : n.ActionOnDateTime;
+        var position = OrbitalMath.GetStateVectors(n.CurrentTrajectory, at).position;
+        double r1 = Math.Sqrt(position.X * position.X + position.Y * position.Y);
+        if (!double.IsFinite(dv.X) || !double.IsFinite(dv.Y) || !(r0 > 0))
+            return Vector3.Zero;
+        if (!double.IsFinite(r1) || !(r1 > 0))
+            return dv;
+        double ux = start.position.X / r0, uy = start.position.Y / r0;
+        double radial = dv.X * ux + dv.Y * uy, along = -dv.X * uy + dv.Y * ux;
+        double nx = position.X / r1, ny = position.Y / r1;
+        return new Vector3(radial * nx - along * ny, radial * ny + along * nx, dv.Z);
     }
 
     static void Complete(NewtonSimpleMoveDB db, Entity entity, double mass, DateTime at)

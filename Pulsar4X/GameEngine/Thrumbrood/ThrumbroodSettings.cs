@@ -41,7 +41,7 @@ public class ThrumbroodSettings
     public List<string> EvolutionOrgans = new()
     {
         "solar-skin", "ion-drive", "energy-store", "mandibles", "carapace", "sensor-pits",
-        "gut", "spine-launcher", "solar-fins", "heat-vents", "brood-sac", "resonance-crown",
+        "gut", "spine-launcher", "plasma-drive", "heat-vents", "brood-sac", "resonance-crown",
     };
 
     /// <summary>Mass (kg) of an organ when its trigger adds it.</summary>
@@ -63,6 +63,12 @@ public class ThrumbroodSettings
     /// near slice 1's flat 20, and about a ninth of that at 3 AU.
     /// </summary>
     public double ReserveKgPerKWh = 0.05;
+
+    /// <summary>
+    /// The brood sac holds the queen's spawn reserve: at most this many kg of reserve per kg of living brood sac (item 18 stretch,
+    /// 1 Jan 2027). Food and solar intake beyond it are lost, and a queen whose brood sac is shot off cannot spawn until it grows back.
+    /// </summary>
+    public double BroodSacReserve_kgPerKg = 1;
 
     /// <summary>Most Thrumbrood of one faction in one system, the queen included.</summary>
     public int MaxPerSystem = 30;
@@ -93,6 +99,7 @@ public class ThrumbroodSettings
         { "solar-skin", "solarArray" },
         { "solar-fins", "solarArray" },
         { "ion-drive", "ion-engine" },
+        { "plasma-drive", "plasma-engine" },
         { "energy-store", "battery-bank" },
         { "mandibles", MandiblesTemplate },
         { "sensor-pits", "passive-sensor" },
@@ -110,9 +117,9 @@ public class ThrumbroodSettings
     public double SolarArea_m2PerKg = 1;
     public double SolarPeakWavelength_nm = 550;
     public double SolarBandwidth_nm = 300;
-    /// <summary>Absorption efficiency at the peak and at the band edges, percent (the solarArray template at tech level 0: 12 and 6).</summary>
-    public double SolarBestEfficiency_pct = 12;
-    public double SolarWorstEfficiency_pct = 6;
+    /// <summary>Absorption efficiency at the peak and at the band edges, percent. With the flat top of a starting panel (0.5) that makes power of 12 % of the Sun's light.</summary>
+    public double SolarBestEfficiency_pct = 24.4;
+    public double SolarWorstEfficiency_pct = 12.2;
 
     /// <summary>Energy store organ: capacity per kg (kJ/kg; the battery-bank template is 500), C-rate (per hour) and round-trip efficiency.</summary>
     public double StoreKJPerKg = 500;
@@ -130,6 +137,27 @@ public class ThrumbroodSettings
     public double IonEfficiency = 0.7;
 
     /// <summary>
+    /// Item 72: initial mass (kg) of a freshly sprouted drive organ (ion-drive at stage 2, or a fresh plasma-drive if the ion
+    /// drive was lost). Small enough that a stage-2 larva's solar skin and wings power it near 1 AU (~91 kW vs ~114 kW).
+    /// </summary>
+    public double DriveInitialMass_kg = 20;
+
+    /// <summary>
+    /// Item 72: 1 AU reference solar output per kg of solar organ (kW/kg), used during growth to proportion solar wings to the
+    /// drive (about 28.6 kg of solar per kg of ion drive, 15.2 kg per kg of plasma drive).
+    /// </summary>
+    public double SolarTargetOutput_kWPerKg = 0.16;
+
+    /// <summary>
+    /// Item 72: plasma-drive organ (grown stages, replaces ion-drive at stage 9). Lower exhaust velocity (~18 km/s) gives roughly
+    /// twice the thrust per kW of the ion drive (cutting wing mass nearly in half) at 2.25× the biomass burn per kg.
+    /// </summary>
+    public double PlasmaExhaustVelocity_ms = 18_000;
+    public double PlasmaFuelBurn_kgPerSPerKg = 0.000009;
+    public string PlasmaFuelType = "thrumbrood-biomass";
+    public double PlasmaEfficiency = 0.6;
+
+    /// <summary>
     /// Sensor organ: antenna area per kg (m²/kg) and the sensitivity constant (W; best = this / area W/m², worst = 10 × best).
     /// Level 0 of tech-antenna-sensitivity, the same constant as the Passive Sensor (docs/plans/sensor-rework.md).
     /// </summary>
@@ -142,6 +170,12 @@ public class ThrumbroodSettings
 
     /// <summary>Rock (kg) a day that <see cref="NewOrganMass_kg"/> of mandibles bites off an asteroid; scales with mandible mass.</summary>
     public double AsteroidBite_kgPerDay = 50;
+
+    /// <summary>
+    /// Rock (kg) a day a creature with no living mandibles grazes off the rock it is at (item 18, 1 Jan 2027). Mandibles come at
+    /// stage 4, and without this a larva of stage 1 to 3 could never eat or grow. A flat rate, slower than one new pair of mandibles.
+    /// </summary>
+    public double LarvaGraze_kgPerDay = 20;
 
     /// <summary>Growth (kg) from each kg of rock eaten. Below 1: most of the rock is waste.</summary>
     public double AsteroidGrowthYield = 0.2;
@@ -310,9 +344,9 @@ public class ThrumbroodSettings
     public double JumpOrgan_MaxMassPerKg = 200;
     public double JumpOrgan_EnergyPerTonne_kJ = 1_000;
 
-    /// <summary>Reactor organ: a biomass-fed cell, kW per kg of organ, and biomass (kg) it burns per kWh.</summary>
-    public double ReactorOrgan_kWPerKg = 1;
-    public double ReactorOrgan_BiomassKgPerKWh = 0.05;
+    /// <summary>Reactor organ (item 72): a harvested fission-style organ fed from stored biomass, kW per kg and biomass (kg) per kWh.</summary>
+    public double ReactorOrgan_kWPerKg = 10;
+    public double ReactorOrgan_BiomassKgPerKWh = 0.005;
 
     // ----- slice E: combat AI (proposal section 5) -----
 
@@ -352,6 +386,12 @@ public class ThrumbroodSettings
 
     /// <summary>A creature this close (km) to a jump point jumps through it.</summary>
     public double JumpGateRange_km = 1_000;
+
+    /// <summary>
+    /// Days before a move that could not be ordered (<see cref="ThrumbroodDB.MoveNote"/>) is tried again for the same target
+    /// (item 18, 1 Jan 2027). Before this it waited for a new target, so a grazer with no biomass to burn never set off.
+    /// </summary>
+    public double MoveRetry_days = 5;
 
     // ----- slice G: queen rivalry, migration and the start setting (thrumbrood.md section 3, Q15-Q21) -----
 

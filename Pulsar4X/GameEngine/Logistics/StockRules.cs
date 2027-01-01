@@ -89,6 +89,27 @@ public static class StockRules
            || Pulsar4X.Colonies.AirSeparation.Products.Values.Contains(cargoId);
 
     /// <summary>
+    /// True on a colony under <see cref="UsesPlayerStockRules"/> for a good whose IndustryMax was only a storage cap that its
+    /// Make now sets (<see cref="PassiveCap"/>): water, waste water, the air separation gases, biosolids (fertiliser), scrap and
+    /// residue. Its Recycle slider is hidden and any IndustryMax it still holds is ignored (<see cref="IndustryMax"/>).
+    /// A good that is really recycled or sifted (components, installations, regolith) keeps it. NPC colonies: always false.
+    /// </summary>
+    public static bool LeftoverIndustryMax(Entity colony, string cargoId)
+        => UsesPlayerStockRules(colony)
+           && (cargoId == Pulsar4X.Colonies.ColonyNeeds.Good(colony, Pulsar4X.Colonies.ColonyNeeds.WaterId)
+               || cargoId == Pulsar4X.Colonies.WaterSector.WasteWaterId || cargoId == Pulsar4X.Colonies.Fertiliser.Id
+               || Array.IndexOf(Dumps.DumpedIds, cargoId) >= 0 || Pulsar4X.Colonies.AirSeparation.Products.Values.Contains(cargoId))
+           && !IsRecyclable(colony, cargoId) && !Sifting.Sifts(colony, cargoId);
+
+    /// <summary>True when the warehouse shows the item's Recycle slider: it may have an IndustryMax (<see cref="HasIndustryMax"/>) that is not a leftover (<see cref="LeftoverIndustryMax"/>).</summary>
+    public static bool ShowsIndustryMax(Entity colony, string cargoId)
+        => HasIndustryMax(colony, cargoId) && !LeftoverIndustryMax(colony, cargoId);
+
+    /// <summary>The item's IndustryMax as it acts: its rule's, or null when there is none or it is a leftover (<see cref="LeftoverIndustryMax"/>).</summary>
+    public static long? IndustryMax(Entity colony, string cargoId)
+        => Get(colony, cargoId)?.IndustryMax is long max && !LeftoverIndustryMax(colony, cargoId) ? max : null;
+
+    /// <summary>
     /// Sets the item's IndustryMin (<paramref name="min"/>) and MarketMax (<paramref name="max"/>), keeping its
     /// IndustryMax and MarketMin; both null clears the whole rule. Returns the refusal, or null when done.
     /// </summary>
@@ -391,6 +412,10 @@ public static class StockRules
         return hold;
     }
 
+    /// <summary>True for an administrator rule with no Sell under <see cref="UsesPlayerStockRules"/>: its automatic market row only buys.</summary>
+    internal static bool AdminSellsNothing(Entity colony, MarketPolicyRow row, string cargoId)
+        => row.AutoPriced && Get(colony, cargoId) is { AdminSet: true, Max: null } && UsesPlayerStockRules(colony);
+
     /// <summary>
     /// With the market managed, an item with a Max or a MarketMin and no market row gets an auto-priced row (the good's
     /// seed ask), so its surplus is listed. A MarketMin gives the market's own row the seed bid if it has none; the market
@@ -422,21 +447,17 @@ public static class StockRules
                 row.Ask = Pulsar4X.Energy.EnergyPricing.SeedAsk(game, info, rule.CargoId);
             if (row.AutoPriced && rule.MarketMin != null)
             {
-                // The player's warehouse bid is a ceiling and a same-body buy pays the seller's ask, so it starts at the
-                // best ask the colony can reach (else the full seed ask) and follows it. An NPC colony keeps the seed bid
-                // (SeedBidShare of the ask): its holds are raised by NpcGeoPlan.EscalateHoldBid, and its tests pin that.
-                if (IsPlayerColony(colony))
-                    row.Bid = ShortageBid(game, colony, info, rule);
-                else
+                // Every colony (player and NPC alike) follows ShortageBid: the best reachable ask (else full seed ask),
+                // rising linearly toward ShortageBidCap as stock falls. An NPC colony's sustained unfilled-buy
+                // escalation (and NpcGeoPlan.EscalateHoldBid on non-auto rows) still applies on top.
+                decimal bid = ShortageBid(game, colony, info, rule);
+                if (!IsPlayerColony(colony))
                 {
-                    if (row.Bid <= 0)
-                        row.Bid = Pulsar4X.Energy.EnergyPricing.SeedBid(game, info, rule.CargoId);
-                    // An NPC colony still short of its MarketMin after a sustained buy raises its bid above the seed
-                    // ask, up to the full shortage premium, so the shortage can charter a supplier by itself.
                     decimal sustained = SustainedNpcBid(game, colony, info, rule, colony.StarSysDateTime);
-                    if (sustained > row.Bid)
-                        row.Bid = sustained;
+                    if (sustained > bid)
+                        bid = sustained;
                 }
+                row.Bid = bid;
             }
         }
     }
@@ -457,7 +478,7 @@ public static class StockRules
                 {
                     if (seller.Id == colony.Id || !FactionStanceRules.CanTrade(game, colony.FactionOwnerID, seller.FactionOwnerID))
                         continue;
-                    if (MarketBook.TryGet(seller, cargoId, out var sell) && !sell.Relocation && sell.SellQuantity > 0 && sell.Ask > 0
+                    if (MarketBook.TryGet(seller, cargoId, out var sell) && sell.SellQuantity > 0 && sell.Ask > 0
                         && (ask <= 0 || sell.Ask < ask))
                         ask = sell.Ask;
                 }
@@ -608,22 +629,41 @@ public static class StockRules
     public static bool AdminManagesWarehouse(Entity colony)
         => colony.TryGetDataBlob<ColonyStockRulesDB>(out var db) && db.AdminManages is bool set ? set : !IsPlayerColony(colony);
 
-    /// <summary>Turns the warehouse admin on or off for the colony. Turning it on runs it on the next pass. Null on success.</summary>
+    /// <summary>Turns the warehouse admin on or off for the colony. Turning it on runs it at once under <see cref="UsesPlayerStockRules"/>, else on the next pass. Null on success.</summary>
     public static string? SetAdminManagesWarehouse(Entity colony, bool enabled)
     {
         if (!colony.HasDataBlob<ColonyInfoDB>())
             return "The warehouse administrator belongs to a colony.";
         if (!colony.TryGetDataBlob<ColonyStockRulesDB>(out var db))
             colony.SetDataBlob(db = new ColonyStockRulesDB());
-        if (enabled && db.AdminManages != true)
+        bool starting = enabled && db.AdminManages != true;
+        if (starting)
             db.LastAdminPass = null;
         db.AdminManages = enabled;
+        // The player's administrator picks its targets at once, so they show while the game is paused.
+        if (starting && UsesPlayerStockRules(colony))
+            ManageWarehousePlan.Run(colony, colony.StarSysDateTime, force: true);
         return null;
     }
 
-    /// <summary>True for a colony of the local human player (false for every colony when no player is set).</summary>
+    /// <summary>
+    /// The one gate for the stock rule improvements (docs/plans/stock-rules-qol.md): the wider warehouse administrator and
+    /// passive producers that stop at Make. Player colonies only for now; widen it here.
+    /// </summary>
+    public static bool UsesPlayerStockRules(Entity colony)
+        => colony.HasDataBlob<ColonyInfoDB>() && IsPlayerColony(colony);
+
+    /// <summary>Where a passive producer of the item stops: its Make, on a colony under <see cref="UsesPlayerStockRules"/>. Null = no Make, today's behaviour.</summary>
+    public static long? PassiveCap(Entity colony, string cargoId)
+    {
+        if (!colony.TryGetDataBlob<ColonyStockRulesDB>(out var db) || !db.Rules.TryGetValue(cargoId, out var rule) || rule.Min is not long make)
+            return null;
+        return UsesPlayerStockRules(colony) ? make : null;
+    }
+
+    /// <summary>True for a colony owned by a human-controlled faction (<see cref="Game.IsHumanFaction"/>).</summary>
     public static bool IsPlayerColony(Entity colony)
-        => colony.Manager?.Game is { } game && game.LocalHumanFactionId >= 0 && colony.FactionOwnerID == game.LocalHumanFactionId;
+        => colony.Manager?.Game is { } game && game.IsHumanFaction(colony.FactionOwnerID);
 
     /// <summary>The faction's cargo good or industry design for this id, or null.</summary>
     internal static ICargoable? Item(Entity colony, string cargoId)

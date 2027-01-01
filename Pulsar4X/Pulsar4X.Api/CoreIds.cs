@@ -26,8 +26,8 @@ public enum CoreIdKind
 /// <c>"Roles": ["food"]</c> plays food whatever its id (<c>Pulsar4X.Modding.CoreRoles</c>), and the engine code that
 /// has a game at hand looks them up that way.
 /// Not here, on purpose: save-migration tables (they name old ids), the Thrumbrood organ map (plan step 10), NPC
-/// kit categories (constants on <c>NpcCompanyKitBlueprint</c>, step 4), the mineral groups in
-/// <c>MiningHelper</c>, and the tank mixtures in <c>ContentsMaterials</c>.
+/// kit categories (constants on <c>NpcCompanyKitBlueprint</c>, step 4), and the mineral groups in
+/// <c>MiningHelper</c>.
 /// </summary>
 public static class CoreIds
 {
@@ -98,7 +98,6 @@ public static class CoreIds
     public const string AcademyCandidateSearchTech = "tech-academy-candidate-search";
 
     // Component and installation templates
-    public const string SpiceHarvester = "spice-harvester";
     public const string JumpDrive = "jump-drive";
     public const string CrustSurveyor = "crust-surveyor";
     public const string GeoSurveyor = "geo-surveyor";
@@ -185,7 +184,6 @@ public static class CoreIds
         (CoreIdKind.Tech, nameof(AcademyInstructionTech), AcademyInstructionTech),
         (CoreIdKind.Tech, nameof(AcademyCandidateSearchTech), AcademyCandidateSearchTech),
 
-        (CoreIdKind.ComponentTemplate, nameof(SpiceHarvester), SpiceHarvester),
         (CoreIdKind.ComponentTemplate, nameof(JumpDrive), JumpDrive),
         (CoreIdKind.ComponentTemplate, nameof(CrustSurveyor), CrustSurveyor),
         (CoreIdKind.ComponentTemplate, nameof(CrustSurveyStation), CrustSurveyStation),

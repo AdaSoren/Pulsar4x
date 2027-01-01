@@ -44,7 +44,7 @@ public class PlaybackTests
                 EndsAsItDid(GroundBattleJson.Copy(report), field);
                 seen.UnionWith(report.Events.Select(e => e.GetType()));
             }
-        Assert.That(seen, Is.SupersetOf(new[] { typeof(GroupMoved), typeof(GroupFired), typeof(MemberHit), typeof(GroupPressed), typeof(GroupResupplied), typeof(GroupWithdrew), typeof(GroupLeft) }));
+        Assert.That(seen, Is.SupersetOf(new[] { typeof(GroupMoved), typeof(GroupFired), typeof(MemberHit), typeof(GroupPressed), typeof(GroupResupplied), typeof(GroupWithdrew), typeof(GroupLeft), typeof(GroupLaidDownArms) }));
     }
 
     [Test]
@@ -53,8 +53,8 @@ public class PlaybackTests
         var field = new ClashTestField();
         var battle = field.Battle(2);
         for (int i = 0; i < 10; i++)
-            battle.Join(field.Runner, i % 2, $"Army {i + 3}", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 180 * (1 - i % 2), battle.WindowOpens, 300);
-        battle.Join(field.Runner, 0, "Red relief", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 90, battle.WindowOpens.AddMinutes(61), 300);
+            battle.Join(field.Runner, i % 2, $"Army {i + 3}", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 180 * (1 - i % 2), battle.WindowOpens);
+        battle.Join(field.Runner, 0, "Red relief", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 90, battle.WindowOpens.AddMinutes(61));
         field.Fight(battle, b =>
         {
             for (int i = 0; i < 6; i++)

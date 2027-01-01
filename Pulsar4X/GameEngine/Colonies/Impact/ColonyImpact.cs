@@ -115,6 +115,8 @@ public sealed record ColonyImpactOutcome(
 public sealed record ImpactEntryOutcome(AtmosphericEntry? Entry, ColonyImpactSpec Effective, double BurstAltitudeM)
 {
     public bool AirBurst => BurstAltitudeM > 0;
+    /// <summary>True when the round never burst and never reached the ground (e.g. a grazing shot that skipped back out of the air).</summary>
+    public bool Skipped => !AirBurst && Entry is { EndAltitudeM: > 0 };
 }
 
 /// <summary>Settings of <see cref="ColonyImpact.Run"/>.</summary>
@@ -349,8 +351,10 @@ public static class ColonyImpact
         var game = colony.Manager.Game;
         var data = game.StartingGameData;
         colony.TryGetDataBlob<CargoStorageDB>(out var cargo);
-        var layout = ColonyLayoutBuilder.Build(instances, data);
-        var site = ColonySite3DBuilder.Build(layout, data, cargo, ColonySceneBuilder.RegolithAt(colony));
+        // The cells stand on their saved footprints, the layout made now if the colony has none yet; the side cut stays the schematic line of the facilities.
+        Pulsar4X.Colonies.Layout.ColonyLayouts.Ensure(colony);
+        var site = ColonySite3DBuilder.Build(colony);
+        var layout = site.Layout;
         var patch = ColonySurfacePatch.Of(colony);
         var impact = new Vec3d(spec.EastM, spec.NorthM, 0);
         bool air = ColonySceneBuilder.Environment(colony, ColonySideCut.Of(layout)).AirPressurePa > 0;
@@ -612,8 +616,8 @@ public static class ColonyImpact
         var data = colony.Manager.Game.StartingGameData;
         colony.TryGetDataBlob<CargoStorageDB>(out var cargo);
         colony.TryGetDataBlob<ColonyInfoDB>(out var info);
-        var layout = ColonyLayoutBuilder.Build(instances, data);
-        var site = ColonySite3DBuilder.Build(layout, data, cargo, ColonySceneBuilder.RegolithAt(colony));
+        var site = ColonySite3DBuilder.Build(colony);
+        var layout = site.Layout;
         var patch = ColonySurfacePatch.Of(colony);
         var struck = main.SlotId == null ? null : site.Cells.FirstOrDefault(c => c.SlotIds.Contains(main.SlotId));
         var impact = struck == null ? new Vec3d(0, 0, 0) : new Vec3d(struck.Centre.X + main.LateralM, struck.Centre.Y, 0);

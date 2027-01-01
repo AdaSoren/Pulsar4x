@@ -1,0 +1,122 @@
+# MultiplayerExperiments commits included in mp-experiments-snap (newest first)
+
+- 0721083c8 2026-12-29 Bring the browser UI up to DevBranch's ground forces, designers and ship figures
+- 3fe06d430 2026-12-29 Bring the network clients up to the merged API: march forecast over TCP, and the ground of a colony sent once
+- 0f2a8e5e9 2026-12-30 Merge origin/DevBranch into browser-multiplayer-ui
+- 598944ae1 2026-12-29 Docs: host-only games and new empires on joining
+- 3002288a4 2026-12-29 Host Console: watch the game, and place waiting new empires
+- b07cd8c6b 2026-12-29 Desktop host settings: host only and the new-empire rules
+- c39475004 2026-12-29 Desktop Join: start a new empire when the server offers it
+- 83960bd86 2026-12-29 Server, web and TCP lobby: host-only flags and starting a new empire on join
+- 413116882 2026-12-29 Engine: host-only games and player-founded new empires
+- 0b79fd25f 2026-12-29 Main menu: detect running local servers and offer to monitor them
+- 77287ba6d 2026-12-29 Web UI: use millimetres for ship designer armour
+- 5204133f7 2026-12-28 Web UI: 3D previews in the ship and ground unit designers
+- d1ba18687 2026-12-29 Merge web-p4-codex-tour into web-p4-merged
+- 628e4de58 2026-12-29 Merge web-p4-admin-saves into web-p4-merged
+- ccc8fafaa 2026-12-29 Merge web-p4-3d-planet into web-p4-merged
+- a3fc2c25d 2026-12-29 Merge web-p4-3d-galaxy into web-p4-merged
+- 852ccdcc0 2026-12-29 Web UI: 3D planet & colony globe inspector
+- 584d3e422 2026-12-29 Web Host/Admin drawer: time controls and live time rules, 15-min join code, seats, named save snapshots
+- fe0d6c26c 2026-12-29 Web Codex & Quick Tour: searchable codex of minerals, techs, components and rules (GET /api/codex), F1/Codex button, 8-step guided tour
+- a778396c0 2026-12-29 Web galaxy map in 3D: WebGL2 star field with spectral glows, arced jump lanes, territory halos, fleet markers, projected labels, orbit/pan/zoom camera, HUD (reset, auto-rotate, flatten Z, labels), 2D | 3D toggle sharing the selection, context release and 2D fallback
+- 43c7583ff 2026-12-29 Merge branch 'web-p3-multiplayer-ux' into web-p3-merged
+- c89f67f70 2026-12-29 Merge branch 'web-p3-logistics' into web-p3-merged
+- 5fced1f43 2026-12-29 Merge branch 'web-p3-combat-orders' into web-p3-merged
+- 8180e20f5 2026-12-29 Web logistics & refit window: mineral depletion forecast, faction balance sheet, planned freight routes, shipyard refit/retool estimate
+- 4ebc23499 2026-12-29 Web UI: fire-control summary, combat timeline, fleet quick orders and ground unit breakdown
+- 9007d0880 2026-12-29 Web system map: a WebGL2 3D view behind a 2D | 3D toggle
+- ebf85208f 2026-12-29 Browser UI: multiplayer session HUD and chat, side-bar drawer at tablet width, window layout presets, shortcut sheet and optional notices
+- 1eff9d7c5 2026-12-29 Merge branch 'web-parity-combat-galaxy-ux' into web-ui-parity-p2-merged
+- b21b1ae0c 2026-12-29 Merge branch 'web-parity-colony-economy-tech' into web-ui-parity-p2-merged
+- 5bc4e6650 2026-12-29 Merge branch 'web-parity-ships-orders' into web-ui-parity-p2-merged
+- d95b2ed39 2026-12-29 Web component designer: an empty template list says nothing is unlocked, not that research unlocks it
+- fee1a2be8 2026-12-29 Agent notes: what the browser economy visuals leave to the desktop for now
+- 7971504c4 2026-12-29 Browser: tech tree graph, colony layout and migration card, cashflow Sankey and market extras
+- d8f1e2ae8 2026-12-29 Browser astrogation: delta-v and porkchop transfer planner; ships parity tests
+- 3b2970ef1 2026-12-29 Browser ships: heat and powered parts, wrecks with tow and salvage, cargo trip orders
+- a3b730820 2026-12-29 Agent notes: star systems have no galactic position for the browser galaxy map
+- 79966e4dd 2026-12-29 Browser: distance rulers, point defence, threats, sensor triangle, command palette, themes and comms feed
+- f1c86f3d0 2026-12-29 Web ship designer: server-computed fuel, delta-v, burn time and acceleration (previewShipDesign); designer tests for ordnance templates and the ship preview
+- 5674a0989 2026-12-29 Web UI: ordnance filter by mount, no literal null in designers, unclipped side tabs, one-line ledger dates, honest ship power summary
+- cdc6ef085 2026-12-29 Merge branch 'web-host-launch' into web-ui-parity-merged
+- c75919880 2026-12-29 Merge branch 'web-ui-combat-ground-galaxy' into web-ui-parity-merged
+- dd3a9b3a3 2026-12-29 Merge branch 'web-ui-designers' into web-ui-parity-merged
+- 0b91952b6 2026-12-29 Merge branch 'web-ui-colonies-economy' into web-ui-parity-merged
+- 57af59a61 2026-12-29 Agent notes: what the browser designers leave to the desktop for now
+- fec294554 2026-12-29 Browser UI: the Design window, with component, ship, ordnance and ground designers
+- 384dfa34b 2026-12-29 Browser bridge: a server-side component design preview, and the faction's designs sent to the page
+- 63fb346fa 2026-12-29 Host launch and Host Console: browser UI, time rules, join codes and the server log
+- 792e25756 2026-12-29 Server host: the browser UI under the admin channel's control
+- 7cbbe65bc 2026-12-29 Browser UI: the map inspector shows one of our ships' power and opens its full inspector
+- bfef8814c 2026-12-29 Browser UI: the new panels' choices show their current value; docs for the Ships, People and fleet panels
+- ac3025898 2026-12-29 Browser UI: colony detail, Production, Research, Markets and Finance tabs
+- 914fc3ad0 2026-12-29 Browser UI: Ships tab with power and the ship inspector, People tab with seating, and fleet organising
+- ddce9c21f 2026-12-29 Docs: the browser's defence, ground, diplomacy and galaxy map windows
+- c26a94a42 2026-12-29 Browser UI: defence, contacts, combat log, ground forces, diplomacy, galaxy map, navigator and log settings windows
+- 187f75322 2026-12-29 Docs: the persistent galaxy, its clock and its newcomers
+- 93a55db85 2026-12-29 Server host and browser UI: --realtime-rate, --newcomer, and founding a faction from the join page
+- b5a461aa7 2026-12-29 Multiplayer: newcomers start on a homeworld of their own, further from the more advanced players
+- 0c30fb592 2026-12-29 Multiplayer: a persistent clock no player can stop, and a summary of what a returning player missed
+- e589dd447 2026-12-29 Docs: browser UI and its bridge
+- 670d95aba 2026-12-29 Tests: the browser bridge and the demo server
+- a6742ccd7 2026-12-29 Browser UI: join, system map, clock, fleets and orders, colonies and the event log
+- b42fe16ed 2026-12-29 Server host: --web-port serves browsers over HTTP and WebSocket, --web-demo is a local try-out
+- 2f9f189c3 2026-12-29 Multiplayer: the network host serves any wire channel, and a join says who controls the clock
+- 599b5384d 2026-12-28 Multiplayer: finish integrating DevBranch API and UI rules
+- 3802fd2a1 2026-12-28 Merge branch 'DevBranch' into MultiplayerExperiments
+- 8b058e9d0 2026-12-25 Multiplayer: playtest fixes for the client reader, contact log spam, starter ship names, move preview mode and cross-body cargo transfers
+- 0b777d130 2026-12-22 Multiplayer: integrate DevBranch queries, faction AI and designer naming rules
+- 4ecafad6c 2026-12-22 Merge branch 'DevBranch' into MultiplayerExperiments
+- d1dfb902a 2026-12-19 Merge branch 'Master' into tmp-mp-merge-check-1219
+- 57797738b 2026-12-19 Multiplayer designer replica: read the design data with a private id counter
+- afba45746 2026-12-19 Merge branch 'Master' into tmp-mp-merge-check-1219
+- 0a43a6c35 2026-12-05 Hosting: check for an existing server, the port and Server.Host before writing the save; show every start failure
+- a35618abc 2026-12-05 Merge SMWindow remote-session fix into MultiplayerExperiments.
+- 7d77deef6 2026-12-05 Merge Early Start (Multiplayer, 3 players) scenario into MultiplayerExperiments.
+- f1fbd1277 2026-12-05 Fix SMWindow crash in a hosted or joined game.
+- 24f9f3b8f 2026-12-05 Add "Early Start (Multiplayer, 3 players)": the Early Tech Start with three joinable human companies on Earth.
+- efcb8438a 2026-12-05 Merge DebugWindow hosted-game crash fix into MultiplayerExperiments.
+- 82d0e1971 2026-12-05 Fix DebugWindow crash when joining a hosted game.
+- 946801700 2026-12-05 Merge daily autosave, vote-refusal timing, and autosave UI into MultiplayerExperiments
+- 834c7c191 2026-12-05 Show autosaves in Load and add autosave settings to New Game and hosting.
+- 9b1f41db3 2026-12-05 Merge Progex daily rotating autosave (dbc0b29da) into the in-client hosting followups.
+- dbc0b29da 2026-12-05 Autosave: daily rotating autosave in the engine (local and hosted)
+- 079021f2f 2026-12-05 Fix flaky no-handoff channel wiring test after P3-2 identity check.
+- d2ebdfbb4 2026-12-05 Merge hosting SM snapshots and review fixes into MultiplayerExperiments
+- c13d07200 2026-12-05 TES-38 client: hidden vote tallies, request cooldown, plain Voted log, Enter retry
+- ab594d041 2026-12-05 SM consent: a doomed vote is refused only once everyone has answered, or at the timeout
+- 45c7a9076 2026-12-05 Client review fixes: SIGTERM before kill on a no-admin Stop, safer process identity and lobby names
+- 6a8141550 2026-12-05 Hosting: TES-38 review fixes (SM hold under chunks, anonymous votes, cooldown, hardening)
+- 2faa488f3 2026-12-05 Hosting console: SM view on snapshots (Reveal, Edit, Observe), faction overviews, edit panel, clock rules
+- b560fb81c 2026-12-05 In-client hosting: empty-server SM wait, pending votes, and save-progress stop
+- f023c4f3f 2026-12-05 In-client hosting: wire the console and players to the server's admin channel and SM consent
+- 6e8358462 2026-12-05 SM snapshots carry every faction's funds, research and designs (FactionOverview), exposed per faction on IClientGalaxy
+- ebc49b7a4 2026-12-05 Hosting review fixes: atomic MessagePublisher.Subscribe, faulted connections close, tokens masked in server output
+- 1fc24dcfd 2026-12-05 Merge in-client multiplayer hosting (Uxie client + Progex server) into MultiplayerExperiments
+- 594a57dda 2026-12-05 SM sessions over the admin channel: held clock, pulled full-visibility snapshots, smEdit, Observe
+- bff14dca0 2026-12-05 In-client hosting: empty-server SM wait, pending votes, and save-progress stop
+- 95f6e68be 2026-12-05 In-client hosting: wire the console and players to the server's admin channel and SM consent
+- 8bfbefab8 2026-12-05 In-client hosting (server side): 75% new-game consent, empty-server SM wait, distinct admin timeouts
+- fb7ff3b9c 2026-12-05 In-client hosting (server side): save on stop, loopback admin channel, SM consent vote and log
+- 415444452 2026-12-05 In-client hosting (client side): host a new game or a save in a Server.Host child, host console, reattach, auto-join
+- a55f43b72 2026-12-05 Plan: in-client multiplayer hosting (UXI-28)
+- c28eb3fe2 2026-12-05 Allowlist multiplayer handshake clock and faction-token RNG in the determinism scan
+- 0847a3851 2026-12-05 Merge branch 'DevBranch' into MultiplayerExperiments
+- 97da2b2ca 2026-12-05 Allowlist multiplayer handshake clock and faction-token RNG in the determinism scan
+- 188f2aa76 2026-12-05 Merge remote-tracking branch 'upstream/DevBranch' into ada/multiplayer
+- ddc42589c 2026-12-05 Merge remote-tracking branch 'upstream/DevBranch' into ada/multiplayer
+- 8349bd320 2026-12-04 Time policy review fixes: catch-up jump, null policy on load, fall-back ambiguity, max-pause and slowdown re-arm, Majority with no humans
+- 6f3d47c87 2026-12-04 Time policy step 5: scheduled chunks as simultaneous turns (schedule, lock-in, catch-up, event behaviours)
+- e056b7aaa 2026-12-04 Time policy step 4: slowdown response (fixed factor, real-time window or all ready) instead of pausing
+- 3186cd580 2026-12-04 Time policy step 3: halt triggers (Any, Majority, Host) using per-faction halt settings as votes
+- 3d535af1c 2026-12-04 Time policy step 2: max pause (real-time auto-resume, host pause exempt, countdown from timestamps)
+- 9496baecb 2026-12-04 Time policy step 1: saved TimePolicy, host-only SetTimePolicyCommand, TimePolicyChanged event, Server.Host flag, minimal host UI
+- ef383e5aa 2026-12-04 Multiplayer design: tidy max-pause wording
+- 47b46c15c 2026-12-04 Multiplayer design: record time-mode decisions (chunks as simultaneous turns)
+- 7dea6f664 2026-12-04 Multiplayer design: time modes (policy, voting, max pause, slowdown, scheduled chunks)
+- 13874e151 2026-12-04 Multiplayer review fixes: require faction on authorised connect, no leaked entity removals, PreviewMove target visibility, uniform command errors, single pre-auth deadline
+- 66d79a23c 2026-12-04 Multiplayer phase 4: projected design data, join-server screen, shared pause/ready HUD
+- a8138a709 2026-12-04 Multiplayer phase 3: several human factions, per-human rules, pause status and ready-to-resume, host faction, AddHumanFaction
+- a51a865cb 2026-12-04 Multiplayer phase 2: TCP transport, Server.Host, MultiplayerAdapter, token lobby, per-session focus, mod hash, visibility tests
+- 116af3107 2026-12-03 Multiplayer phase 1: server-side session validation, host-only time control, mod/faction binding hooks; add multiplayer design doc with core rules

@@ -710,7 +710,7 @@ namespace Pulsar4X.Client
                 : health < 0.99 ? ("Worn", Kit.Warning, Kit.Glyph.Wrench)
                 : ("Intact", Kit.Success, Kit.Glyph.Check);
             string tip = $"{working} of {total} parts working, average health {health * 100:0}%."
-                + (ship.ArmorThicknessMm > 0 ? $" Armour {ship.ArmorThicknessMm:0.#} mm." : " No armour.");
+                + $" Armour: {ArmorLabel.Of(ship.ArmorThicknessMm, ship.ArmorTopBottomMm)}.";
             return new Fact("Condition", word, colour, tip, Glyph: glyph);
         }
 
@@ -987,7 +987,7 @@ namespace Pulsar4X.Client
                     max > 0 && used / max > 0.95 ? Kit.Warning : Kit.Muted, () => StockPanel.GetInstance().Open(colony.Id)));
             }
             if (colony.GetView<MarketView>() is { } market)
-                tiles.Add(("fn-market", Kit.Glyph.Coins, "Market", $"{MarketTabDisplay.OfficeSlots(market)} of {market.Capacity} listed", Kit.Muted,
+                tiles.Add(("fn-market", Kit.Glyph.Coins, "Market", $"{market.Goods.Count} of {market.Capacity} listed", Kit.Muted,
                     () => MarketPanel.GetInstance().Open(colony.Id)));
             if (colony.GetView<ColonyView>() != null)
             {
@@ -1105,14 +1105,14 @@ namespace Pulsar4X.Client
         }
 
         /// <summary>Shows the system on the other side of the jump point, on the paired jump point when we know it. Disabled,
-        /// and naming nothing, while we do not know where the point leads.</summary>
+        /// and naming nothing, while we do not know where the point leads (no ship of ours has been through).</summary>
         private void JumpDestinationButton(JumpPointView jump)
         {
             var destination = jump.DestinationSystemId is { } id ? _uiState.GameClient?.Galaxy.GetSystem(id) : null;
             if (destination == null)
             {
-                Kit.Button("Destination unknown##card-jump", Kit.Tone.Secondary, Kit.Glyph.Galaxy, enabled: false);
-                Kit.Tip("We do not know yet where this jump point leads.");
+                Kit.Button(JumpPointUi.Unexplored + "##card-jump", Kit.Tone.Secondary, Kit.Glyph.Galaxy, enabled: false);
+                Kit.Tip("No ship of ours has been through yet. Send one with a jump drive to see where it leads.");
                 return;
             }
             if (Kit.Button($"View {destination.Name}##card-jump", Kit.Tone.Primary, Kit.Glyph.Galaxy))

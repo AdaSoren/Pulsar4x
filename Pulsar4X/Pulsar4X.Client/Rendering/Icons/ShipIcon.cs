@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Pulsar4X.Api;
@@ -99,6 +99,8 @@ namespace Pulsar4X.Client
         (byte r, byte g, byte b) _tint;
         Func<double?>? _headingSource;
         double _lastHeading = Math.PI / 2;
+        /// <summary>The nose heading this icon drew with on its last update (radians; matches <see cref="ShipAttitude"/>).</summary>
+        internal double DrawnHeading => _lastHeading;
         double _blend;
         Shape[]? _outlineShapes;
 
@@ -336,7 +338,7 @@ namespace Pulsar4X.Client
                 var (lx, ly) = camera.TurnByAzimuth(_light?.DirectionFrom(WorldPosition_m) ?? (0, 0));
                 _model3D ??= new ShipModelRenderer();
                 bool fine = lengthPx >= MapLod.ShipFineMinPx;
-                var bare = RefuelHose.WithNodes(fine ? model.Fine : model.Coarse, model.DockingPoints);
+                var bare = RefuelHose.WithNodes(!fine ? model.Coarse : model.Mid != null && lengthPx < MapLod.ShipDetailMinPx && ppm < MapLod.ShipDetailPpm ? model.Mid : model.Fine, model.DockingPoints);
                 var mesh = fine ? Plumed(bare, model.Nozzles, ref _plumedFine) : Plumed(bare, model.Nozzles, ref _plumedCoarse);
                 var size = camera.ViewPortSize;
                 var shuttles = Shuttles(model, ShuttlesFollowed ? null : new CargoShuttle.ScreenFrame(centre.X, centre.Y,

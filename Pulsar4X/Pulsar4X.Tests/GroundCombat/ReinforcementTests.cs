@@ -64,6 +64,8 @@ public class ReinforcementTests
             Members = g.GroupDesignId != "rifle-section" ? g.Members : g.Members.SelectMany(m => new[] { m with { Count = m.Count - 2 }, m with { Condition = GroundCondition.MobilityOut, Count = 1 }, m with { Condition = GroundCondition.Out, Count = 1 } }).Where(m => m.Count > 0).ToList(),
             Ammo = g.Ammo.ToDictionary(a => a.Key, a => a.Value / 2), Morale = 61, HungryDays = 1.5,
         }).ToList();
+        Db(first).Groups = Db(first).Groups.Select((g, i) => g with { Formation = i == 0 ? null : "2.1" }).ToList();
+        Db(second).Groups = Db(second).Groups.Select((g, i) => g with { Formation = i == 0 ? null : i == 1 ? "1" : "1.3" }).ToList();
         var had = Db(first).Groups.Concat(Db(second).Groups).Select(What).ToList();
         int id = second.Id;
 
@@ -71,6 +73,7 @@ public class ReinforcementTests
         Assert.That((second.IsValid, first.Need<NameDB>().DefaultName, Db(first).Posture, Db(first).ReinforcesId), Is.EqualTo((false, "First", ArmyPosture.Attack, -1)));
         Assert.That(Db(first).Groups.Select(What), Is.EqualTo(had));
         Assert.That(Db(first).Groups.Select(g => g.Id), Is.EqualTo(Enumerable.Range(1, 6)), "no number twice");
+        Assert.That(Db(first).Groups.Select(g => g.Formation), Is.EqualTo(new[] { null, "2.1", "2.1", null, "3", "3.3" }), "and their formations stay apart");
         world.Run(TimeSpan.FromDays(1));
         Assert.That(first.Manager.GetAllEntitiesWithDataBlob<ArmyDB>().Any(a => a.Id == id), Is.False);
     }
@@ -174,7 +177,6 @@ public class ReinforcementTests
     {
         var world = new ArmyTests.World(_start);
         var home = world.Colony("Red home");
-        CargoTransferProcessor.AddRemoveCargoMass(home, world.Faction("Red home").Need<FactionInfoDB>().Data.CargoGoods.GetAny("iron")!, 100_000);
         var army = Put(world, ArmyTests.RedSite, "Guard", ArmyPosture.Defend, ("rifle-section", 1));
         var away = Put(world, Far, "Away", ArmyPosture.Defend, ("rifle-section", 1));
         var (made, session) = Client(world);
@@ -183,16 +185,16 @@ public class ReinforcementTests
         Assert.That((before.Armies.Single(a => a.Id == army.Id).TakesGroupsAtId, before.Armies.Single(a => a.Id == away.Id).TakesGroupsAtId), Is.EqualTo((home.Id, -1)));
         var groups = new Dictionary<string, int> { ["rifle-section"] = 2, ["tank-squad"] = 1 };
         CommandResult Raise(int forArmy, Dictionary<string, int> what) => server.SubmitCommand(session, new RaiseArmyCommand(home.Id, "", what, GroundPosture.Attack) { ForArmyId = forArmy });
-        double iron = ArmyRaising.StockKg(home, "iron");
+        double steel = ArmyRaising.StockKg(home, "armour-steel");
         int trained = GroundTraining.TrainedSoldiers(home);
         Assert.That(Raise(away.Id, groups).RejectionReason, Does.Contain("does not stand at"));
         Assert.That(Raise(army.Id, new() { ["rifle-section"] = 60 }).RejectionReason, Does.Contain("at most 60"));
-        Assert.That((ArmyRaising.StockKg(home, "iron"), GroundTraining.TrainedSoldiers(home)), Is.EqualTo((iron, trained)), "nothing was taken");
+        Assert.That((ArmyRaising.StockKg(home, "armour-steel"), GroundTraining.TrainedSoldiers(home)), Is.EqualTo((steel, trained)), "nothing was taken");
 
         var raised = Raise(army.Id, groups);
         Assert.That(raised.Accepted, Is.True, raised.RejectionReason);
         var cost = ArmyRaising.CostOf(groups, world.Game.StartingGameData);
-        Assert.That(iron - ArmyRaising.StockKg(home, "iron"), Is.EqualTo(cost.Goods["iron"]).Within(1));
+        Assert.That(steel - ArmyRaising.StockKg(home, "armour-steel"), Is.EqualTo(cost.Goods["armour-steel"]).Within(1));
         Assert.That(GroundTraining.TrainedSoldiers(home), Is.EqualTo(trained - cost.People));
         var musters = server.GetGroundForces(session).Armies.Single(a => a.Id.ToString() == raised.CommandId);
         Assert.That(musters.ReinforcesId, Is.EqualTo(army.Id));

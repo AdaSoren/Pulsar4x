@@ -55,7 +55,7 @@ public class UnarmouredShipTests
         ShipDesign bare = Design(name, 0), armoured = Design(name, 3);
         Assert.That(bare.IsUnarmoured, Is.True);
         Assert.That(armoured.IsUnarmoured, Is.False);
-        Assert.That(ShipDesign.GetArmorMass(bare.DamageProfileDB, _info.Data.CargoGoods, _data), Is.EqualTo(0));
+        Assert.That(bare.ArmorMassKg, Is.EqualTo(0));
         double parts = bare.Components.Sum(c => (double)c.design.MassPerUnit * c.count);
         Assert.That(bare.MassPerUnit, Is.EqualTo(parts + bare.SupportMassKg).Within(1), "nothing added for having no hull");
         Assert.That(armoured.MassPerUnit, Is.GreaterThan(bare.MassPerUnit));
@@ -87,6 +87,39 @@ public class UnarmouredShipTests
         foreach (var s in truss.Solids!)
             Assert.That(double.IsFinite(s.Solid.CenterM.X + s.Solid.AxisM.X + s.Solid.LengthM) && s.Solid.LengthM > 0, Is.True);
         Assert.That(DesignModel3D.From(ShipSceneBuilder.BuildForDesign(Design(name, 3), _data)!).Modules.Any(m => m.SlotId == SpineTruss.SlotId), Is.False, "armoured: none");
+    }
+
+    /// <summary>
+    /// Item 47 R3: the truss is routed round the parts: no bar of it runs through a part's solids, on the stock ships with no armour.
+    /// Each bar is probed at 40 points down its middle, its ends (where it meets a part's skin) left out by its own thickness.
+    /// </summary>
+    [TestCaseSource(nameof(Names))]
+    public void NoArmour_TheTruss_PassesThroughNoPart(string name)
+    {
+        var model = DesignModel3D.From(ShipSceneBuilder.BuildForDesign(Design(name, 0), _data)!);
+        var parts = model.Modules.Where(m => m.SlotId != SpineTruss.SlotId && !ShipSupports.IsSupportSlot(m.SlotId) && m.Solids != null)
+            .SelectMany(m => m.Solids!.Where(s => !s.IsContents && s.Solid.Form is SolidForm.Cuboid or SolidForm.Cylinder && s.Solid.BendM == null)
+                .Select(s => (m.SlotId, Body: new ShipMapModels.Hider(s.Solid)))).ToList();
+        var truss = model.Modules.Single(m => m.SlotId == SpineTruss.SlotId);
+        var through = new List<string>();
+        foreach (var bar in truss.Solids!.Select(s => s.Solid))
+        {
+            var axis = new Vector3((float)bar.AxisM.X, (float)bar.AxisM.Y, (float)bar.AxisM.Z);
+            var middle = new Vector3((float)bar.CenterM.X, (float)bar.CenterM.Y, (float)bar.CenterM.Z);
+            double end = Math.Min(0.45, bar.WidthM / bar.LengthM);
+            for (int i = 0; i <= 40; i++)
+            {
+                double t = end + (1 - 2 * end) * i / 40 - 0.5;
+                var p = middle + axis * (float)(t * bar.LengthM);
+                if (parts.FirstOrDefault(b => b.Body.Inside(p)) is { SlotId: { } slot })
+                {
+                    through.Add($"bar at {bar.CenterM} through {slot}");
+                    break;
+                }
+            }
+        }
+        Assert.That(through, Is.Empty);
+        Assert.That(truss.Solids!, Has.Count.GreaterThan(20), "the truss is still there");
     }
 
     /// <summary>The map's and the livery preview's model, near and far: no hull, the parts it would hide, and the truss.</summary>
@@ -184,6 +217,50 @@ public class UnarmouredShipTests
         }
         Assert.That(Drawn((200, 0, 0), ExternalPartKind.Tank, ExternalPartKind.Cargo).All(v => v.Color.R > 0 && v.Color.G == 0 && v.Color.B == 0), Is.True);
         Assert.That(Drawn((200, 0, 0), ExternalPartKind.Truss), Is.EqualTo(Drawn((0, 200, 0), ExternalPartKind.Truss)));
+    }
+
+    /// <summary>
+    /// On the map the painted faces of habitats, tanks and holds are in the hull's colour, the faction's or the one its owner chose; an
+    /// engine's faces, and metal, glass and lights anywhere, keep the designer's colours whatever the hull's.
+    /// </summary>
+    [Test]
+    public void PaintedFaces_TakeTheHullColour_EnginesMetalAndGlassKeepTheirs()
+    {
+        var hulledKinds = new HashSet<ExternalPartKind>();
+        int engines = 0, plain = 0;
+        foreach (var name in Names)
+        {
+            var mesh = ShipMapModels.Of(Design(name, 0), _data)!.Fine;
+            var colours = mesh.Colours!;
+            bool Painted(int t) => MeshColour.Face(colours[t]) == MeshColour.Body;
+            var hulled = Enumerable.Range(0, mesh.TriangleCount).Where(t => Painted(t) && MeshColour.Shade(colours[t]) == 0
+                && (ExternalPartKind)mesh.Parts[t] is ExternalPartKind.Habitat or ExternalPartKind.Tank or ExternalPartKind.Cargo).ToList();
+            var kept = Enumerable.Range(0, mesh.TriangleCount).Where(t => colours[t] != 0
+                && (!Painted(t) || (ExternalPartKind)mesh.Parts[t] is ExternalPartKind.Engine)).ToList();
+            hulledKinds.UnionWith(hulled.Select(t => (ExternalPartKind)mesh.Parts[t]));
+            engines += kept.Count(t => (ExternalPartKind)mesh.Parts[t] == ExternalPartKind.Engine);
+            plain += kept.Count(t => !Painted(t));
+            foreach (var livery in new[] { null, ShipLivery.Of(3) with { Primary = (200, 40, 30) } })
+                // As the same triangles of a bare tank with no colour of their own, which is drawn in the hull's colour.
+                Assert.That(Drawn(Only(mesh, hulled, true), (206, 208, 204), livery), Is.EqualTo(Drawn(Only(mesh, hulled, false), (206, 208, 204), livery)), name);
+            Assert.That(Drawn(Only(mesh, kept, true), (30, 40, 200), ShipLivery.Of(3) with { Primary = (200, 40, 30) }),
+                Is.EqualTo(Drawn(Only(mesh, kept, true), (206, 208, 204), null)), name);
+        }
+        Assert.That(hulledKinds, Is.SupersetOf(new[] { ExternalPartKind.Habitat, ExternalPartKind.Tank, ExternalPartKind.Cargo }));
+        Assert.That(engines, Is.GreaterThan(0));
+        Assert.That(plain, Is.GreaterThan(0));
+
+        // Without the Backed mark, which changes only the order the faces are drawn in, so both copies sort alike.
+        static Mesh3D Only(Mesh3D mesh, List<int> keep, bool ownColours)
+            => new(mesh.Points, keep.SelectMany(k => mesh.Triangles.Skip(3 * k).Take(3)).ToArray(), keep.SelectMany(k => mesh.Normals.Skip(3 * k).Take(3)).ToArray(),
+                keep.Select(k => ownColours ? mesh.Parts[k] : (byte)ExternalPartKind.Tank).ToArray())
+            { Colours = ownColours ? keep.Select(k => mesh.Colours![k] & ~MeshColour.Backed).ToArray() : null };
+        static SDL3.SDL.Vertex[] Drawn(Mesh3D mesh, (byte, byte, byte) hull, ShipLivery? livery)
+        {
+            var renderer = new ShipModelRenderer();
+            renderer.Build(mesh, 0.3, 10, 500, 400, 0.6, 0, 0, hull, (90, 175, 255), 1, livery: livery);
+            return renderer.Vertices.ToArray();
+        }
     }
 
     /// <summary>A hurt bare ship has no skin for the marks, but is sooted over; nothing throws.</summary>

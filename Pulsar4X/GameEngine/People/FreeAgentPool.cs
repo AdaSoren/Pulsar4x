@@ -91,12 +91,12 @@ public static class FreeAgentPool
         => All(game).Where(p => p.TryGetDataBlob<FreeAgentDB>(out var free) && CanHire(game, viewerFactionId, free.FormerFactionId)).ToList();
 
     /// <summary>
-    /// Who may hire someone dismissed by <paramref name="formerFactionId"/>: that faction itself, the local human player,
-    /// and any faction friendly both ways with the former employer.
+    /// Who may hire someone dismissed by <paramref name="formerFactionId"/>: that faction itself, a human player
+    /// (<see cref="Game.IsHumanFaction"/>), and any faction friendly both ways with the former employer.
     /// </summary>
     public static bool CanHire(Game game, int viewerFactionId, int formerFactionId)
         => viewerFactionId == formerFactionId
-           || viewerFactionId == game.LocalHumanFactionId
+           || game.IsHumanFaction(viewerFactionId)
            || Workforce.FriendlyBothWays(game, viewerFactionId, formerFactionId);
 
     /// <summary>
@@ -246,7 +246,7 @@ public static class FreeAgentPool
 }
 
 /// <summary>Daily: retires free agents whose hang-around window has passed.</summary>
-public class FreeAgentExpiryProcessor : IHotloopProcessor
+public class FreeAgentExpiryProcessor : IFullRateHotloopProcessor
 {
     public TimeSpan RunFrequency { get; } = TimeSpan.FromDays(1);
     public TimeSpan FirstRunOffset { get; } = TimeSpan.FromHours(6);

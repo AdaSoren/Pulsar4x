@@ -63,8 +63,15 @@ internal sealed class BattleTerrainMaker
     /// <summary>For how deep the water is alone: a place keeps the ground that it had before its water had a depth.</summary>
     readonly Pcg32Random _depths;
     Vec2d _crest;
+    /// <summary>Which water each cell is under (see <see cref="Features"/>), and which water the one being sunk now is.</summary>
+    readonly TerrainWater[] _water;
+    TerrainWater _sinking;
+    readonly List<TerrainRiver> _rivers = new();
+    readonly List<List<int>> _roads = new();
 
-    public BattleTerrainMaker(BodySurface surface, double latitudeDeg, double longitudeDeg, GroundClashRulesBlueprint rules, double? seaDeg = null)
+    /// <param name="sizeM">For a field of this length and width instead of that in the rules, as <paramref name="squareM"/>.</param>
+    public BattleTerrainMaker(BodySurface surface, double latitudeDeg, double longitudeDeg, GroundClashRulesBlueprint rules, double? seaDeg = null, double? squareM = null,
+        (double LengthM, double WidthM)? sizeM = null)
     {
         (_surface, _rules, _seaDeg) = (surface, rules.Terrain, seaDeg);
         // In hundredths of a degree. 180 west is 180 east.
@@ -74,12 +81,12 @@ internal sealed class BattleTerrainMaker
         _noise = new SphereNoise((int)_random.NextUInt());
         _depths = new Pcg32Random(SeedTree.Derive(seed, "water-depth", 0));
 
-        _columns = (int)Math.Round(_rules.LengthM / _rules.CellM);
-        _rows = (int)Math.Round(_rules.WidthM / _rules.CellM);
+        _columns = (int)Math.Round((sizeM?.LengthM ?? squareM ?? _rules.LengthM) / _rules.CellM);
+        _rows = (int)Math.Round((sizeM?.WidthM ?? squareM ?? _rules.WidthM) / _rules.CellM);
         _cells = _columns * _rows;
         (_length, _width) = (_columns * _rules.CellM, _rows * _rules.CellM);
         (_height, _steep, _shore, _rim, _deep) = (new double[_cells], new double[_cells], new double[_cells], new double[_cells], new double[_cells]);
-        (_ground, _cover, _ways) = (new SurfaceKind[_cells], new float[_cells], new GroundWay[_cells]);
+        (_ground, _cover, _ways, _water) = (new SurfaceKind[_cells], new float[_cells], new GroundWay[_cells], new TerrainWater[_cells]);
         Array.Fill(_shore, 1e6);
 
         var p = surface.Params;
@@ -105,13 +112,16 @@ internal sealed class BattleTerrainMaker
     static double Smooth(double share) => Math.Clamp(share, 0, 1) is var t ? t * t * (3 - 2 * t) : 0;
     static Vec2d Turned(Vec2d p, double by) => new(p.X * Math.Cos(by) + p.Y * Math.Sin(by), p.Y * Math.Cos(by) - p.X * Math.Sin(by));
 
+    static readonly (double Cos, double Sin)[] _turns = Enumerable.Range(0, 20).Select(layer => (Math.Cos(0.5 + 1.7 * layer), Math.Sin(0.5 + 1.7 * layer))).ToArray();
+
     /// <summary>
     /// Noise of about -1 to 1 with waves of this length. Each layer is another cut through it, turned another way and somewhat warped, or the straight
     /// lines of the noise's own grid would show as straight edges of woods and rock.
     /// </summary>
     double Noise(Vec2d at, double waveM, int octaves, int layer)
     {
-        var p = Turned(at, 0.5 + 1.7 * layer) * (1 / waveM);
+        var (cos, sin) = _turns[layer];
+        var p = new Vec2d(at.X * cos + at.Y * sin, at.Y * cos - at.X * sin) * (1 / waveM);
         double z = 7.31 * layer + 0.5;
         return _noise.Fbm(p.X + 0.35 * _noise.Noise(p.X * 1.3 + 40.2, p.Y * 1.3, z), p.Y + 0.35 * _noise.Noise(p.X * 1.3, p.Y * 1.3 + 71.7, z), z, octaves);
     }
@@ -155,6 +165,24 @@ internal sealed class BattleTerrainMaker
         return terrain;
     }
 
+    /// <summary>
+    /// What the making kept beside the cells (see <see cref="BattleTerrainFeatures"/>). Only after <see cref="Make"/>, which it does not change.
+    /// </summary>
+    public BattleTerrainFeatures Features()
+    {
+        var roads = new List<TerrainRoad>();
+        foreach (var way in _roads)
+        {
+            int first = way[0], column = first % _columns, row = first / _columns;
+            var start = Middle(first);
+            // Where it comes in over the edge of the map.
+            var from = column == 0 ? new Vec2d(0, start.Y) : column == _columns - 1 ? new Vec2d(_length, start.Y)
+                : row == 0 ? new Vec2d(start.X, 0) : row == _rows - 1 ? new Vec2d(start.X, _width) : start;
+            roads.Add(new TerrainRoad(way.Select(Middle).ToArray(), way.Select(c => _ways[c] == GroundWay.Bridge || Wet(c)).ToArray(), from, Middle(way[^1])));
+        }
+        return new BattleTerrainFeatures((TerrainWater[])_water.Clone(), _rivers.ToArray(), roads);
+    }
+
     /// <summary>How deep the loose ground is on a kind of ground, against gravel, as on the body's surface.</summary>
     static double Loose(SurfaceKind kind) => kind switch { SurfaceKind.Lava => 0, SurfaceKind.Rock => 0.3, SurfaceKind.Ice => 0.5, SurfaceKind.Sand => 3, _ => 1 };
 
@@ -188,7 +216,7 @@ internal sealed class BattleTerrainMaker
                 // Long backs with valleys between them.
                 Landform.Ridges => 1 - 1.9 * Math.Abs(Noise(new Vec2d(along.X * 0.4, along.Y), 1300, 3, 2)),
                 // Flat tops, steep sides and a floor, with a second step on some.
-                Landform.Mesas => 0.72 * Smooth((Noise(at, 1700, 4, 3) - 0.02) / 0.16) + 0.4 * Smooth((Noise(at, 1700, 4, 3) - 0.34) / 0.12),
+                Landform.Mesas => Mesa(Noise(at, 1700, 4, 3)),
                 _ => rolling,
             };
             double height = relief * (0.7 * shape + 0.3 * (0.5 + 0.7 * Noise(at, 1500, 3, 4))) + _rules.FoldM * Noise(at, 380, 2, 5);
@@ -200,6 +228,7 @@ internal sealed class BattleTerrainMaker
             }
             _height[cell] = height;
         }
+        static double Mesa(double noise) => 0.72 * Smooth((noise - 0.02) / 0.16) + 0.4 * Smooth((noise - 0.34) / 0.12);
     }
 
     void Craters()
@@ -300,14 +329,22 @@ internal sealed class BattleTerrainMaker
         const double valley = 330;
         // Deeper in the middle than by the banks, and not every river is as deep as the deepest.
         double midstream = _rules.RiverDepthM[0] + (_rules.RiverDepthM[1] - _rules.RiverDepthM[0]) * (0.6 + 0.4 * _depths.NextDouble());
+        var course = river.ToArray();
+        _rivers.Add(new TerrainRiver(course, halfWidth, kind));
+        _sinking = TerrainWater.River;
         for (int cell = 0; cell < _cells; cell++)
         {
             var at = Middle(cell);
             int nearest = 0;
             double distance = double.PositiveInfinity;
             for (int i = 0; i < points; i++)
-                if ((river[i] - at).Length is var d && d < distance)
+            {
+                var gap = course[i] - at;
+                if (Math.Abs(gap.X) > distance || Math.Abs(gap.Y) > distance)
+                    continue;
+                if (gap.Length is var d && d < distance)
                     (nearest, distance) = (i, d);
+            }
             Sink(cell, distance - halfWidth, valley, level[nearest], kind, _rules.RiverDepthM[0] + (midstream - _rules.RiverDepthM[0]) * Smooth(1.4 * (1 - distance / halfWidth)));
         }
         return river;
@@ -331,9 +368,11 @@ internal sealed class BattleTerrainMaker
             var off = Turned(Middle(cell) - middle, turn);
             return (new Vec2d(off.X / along, off.Y / wide).Length - 1 + 0.45 * Noise(Middle(cell), 420, 2, 10)) * wide;
         }
-        double level = Enumerable.Range(0, _cells).Where(cell => Beyond(cell) <= 0).Select(cell => _height[cell]).DefaultIfEmpty(lowest).Min();
+        var beyond = Enumerable.Range(0, _cells).Select(Beyond).ToArray();
+        double level = Enumerable.Range(0, _cells).Where(cell => beyond[cell] <= 0).Select(cell => _height[cell]).DefaultIfEmpty(lowest).Min();
+        _sinking = TerrainWater.Lake;
         for (int cell = 0; cell < _cells; cell++)
-            Sink(cell, Beyond(cell), 260, level, kind, Math.Min(_rules.LakeDepthM[1], _rules.LakeDepthM[0] + _rules.LakeBedSlope * -Beyond(cell)));
+            Sink(cell, beyond[cell], 260, level, kind, Math.Min(_rules.LakeDepthM[1], _rules.LakeDepthM[0] + _rules.LakeBedSlope * -beyond[cell]));
     }
 
     /// <summary>
@@ -348,9 +387,11 @@ internal sealed class BattleTerrainMaker
             var off = Turned(Middle(cell) - _crest, towards);
             return _rules.CoastFromObjectiveM + bends * (1 + Noise(new Vec2d(off.Y, 0), 900, 2, 18)) - off.X;
         }
-        double level = Enumerable.Range(0, _cells).Where(cell => Beyond(cell) <= 0).Select(cell => _height[cell]).DefaultIfEmpty(_height[CellAt(_crest)]).Min();
+        var beyond = Enumerable.Range(0, _cells).Select(Beyond).ToArray();
+        double level = Enumerable.Range(0, _cells).Where(cell => beyond[cell] <= 0).Select(cell => _height[cell]).DefaultIfEmpty(_height[CellAt(_crest)]).Min();
+        _sinking = TerrainWater.Sea;
         for (int cell = 0; cell < _cells; cell++)
-            Sink(cell, Beyond(cell), _rules.BeachWidthM + 300, level, SurfaceKind.Ocean, Math.Min(_rules.LakeDepthM[1], _rules.LakeDepthM[0] + _rules.LakeBedSlope * -Beyond(cell)));
+            Sink(cell, beyond[cell], _rules.BeachWidthM + 300, level, SurfaceKind.Ocean, Math.Min(_rules.LakeDepthM[1], _rules.LakeDepthM[0] + _rules.LakeBedSlope * -beyond[cell]));
     }
 
     /// <summary>Open sand by the sea, and a strip of dunes and scrub behind it that one can see over.</summary>
@@ -376,6 +417,7 @@ internal sealed class BattleTerrainMaker
         if (beyond <= 0)
         {
             _ground[cell] = kind;
+            _water[cell] = kind == SurfaceKind.SeaIce ? TerrainWater.Frozen : kind == SurfaceKind.Lava ? TerrainWater.Lava : _sinking;
             _height[cell] = level;
             _shore[cell] = 0;
             _deep[cell] = Math.Max(_deep[cell], deep);
@@ -413,7 +455,7 @@ internal sealed class BattleTerrainMaker
         var free = Enumerable.Range(0, _cells).Where(c => !water[c]).ToList();
         void Zone(Func<int, double> score, double share, SurfaceKind kind)
         {
-            foreach (int cell in free.Select(c => (Cell: c, Score: score(c))).OrderByDescending(c => c.Score).ThenBy(c => c.Cell).Take((int)(share * _cells)).Select(c => c.Cell).ToList())
+            foreach (var (cell, _) in Best(free, score, (int)(share * _cells)))
                 _ground[cell] = kind;
             free = free.Where(c => _ground[c] != kind).ToList();
         }
@@ -483,32 +525,47 @@ internal sealed class BattleTerrainMaker
 
         // Single cells go to what is round them.
         var before = (SurfaceKind[])_ground.Clone();
+        Span<SurfaceKind> round = stackalloc SurfaceKind[9];
         for (int cell = 0; cell < _cells; cell++)
             if (!water[cell])
             {
-                var round = Square(cell).Where(c => !water[c]).GroupBy(c => before[c]).OrderByDescending(k => k.Count()).ThenBy(k => k.Key).First();
-                if (round.Count() >= 5)
-                    _ground[cell] = round.Key;
+                // Only one kind can have five of the nine.
+                int c = cell % _columns, r = cell / _columns, count = 0;
+                for (int row = Math.Max(0, r - 1); row <= Math.Min(_rows - 1, r + 1); row++)
+                    for (int column = Math.Max(0, c - 1); column <= Math.Min(_columns - 1, c + 1); column++)
+                        if (!water[row * _columns + column])
+                            round[count++] = before[row * _columns + column];
+                for (int i = 0; i + 4 < count; i++)
+                    if (round[..count].Count(round[i]) >= 5)
+                    {
+                        _ground[cell] = round[i];
+                        break;
+                    }
             }
     }
 
-    /// <summary>A cell and those round it.</summary>
-    IEnumerable<int> Square(int cell)
-    {
-        int c = cell % _columns, r = cell / _columns;
-        for (int row = Math.Max(0, r - 1); row <= Math.Min(_rows - 1, r + 1); row++)
-            for (int column = Math.Max(0, c - 1); column <= Math.Min(_columns - 1, c + 1); column++)
-                yield return row * _columns + column;
-    }
 
     /// <summary>From 0 for the least to 1 for the most.</summary>
     static double[] Ranks(double[] values)
     {
         var ranks = new double[values.Length];
-        var order = Enumerable.Range(0, values.Length).OrderBy(i => values[i]).ThenBy(i => i).ToList();
-        for (int i = 0; i < order.Count; i++)
-            ranks[order[i]] = i / (values.Length - 1.0);
+        var order = new (double Value, int Cell)[values.Length];
+        for (int i = 0; i < values.Length; i++)
+            order[i] = (values[i], i);
+        Array.Sort(order, static (a, b) => a.Value.CompareTo(b.Value) is var by && by != 0 ? by : a.Cell.CompareTo(b.Cell));
+        for (int i = 0; i < order.Length; i++)
+            ranks[order[i].Cell] = i / (values.Length - 1.0);
         return ranks;
+    }
+
+    /// <summary>The cells with the highest scores, the highest first.</summary>
+    static (int Cell, double Score)[] Best(List<int> cells, Func<int, double> score, int count)
+    {
+        var scored = new (int Cell, double Score)[cells.Count];
+        for (int i = 0; i < scored.Length; i++)
+            scored[i] = (cells[i], score(cells[i]));
+        Array.Sort(scored, static (a, b) => b.Score.CompareTo(a.Score) is var by && by != 0 ? by : a.Cell.CompareTo(b.Cell));
+        return scored.AsSpan(0, Math.Clamp(count, 0, scored.Length)).ToArray();
     }
 
     // ----- woods and rocks -----
@@ -527,7 +584,7 @@ internal sealed class BattleTerrainMaker
                 var along = Turned(Middle(cell), lie);
                 return Noise(new Vec2d(along.X * 0.5, along.Y), 800, 3, 15) + 0.3 * steep[cell] + 0.2 * Math.Exp(-_shore[cell] / 180) - 1.1 * Open(cell);
             }
-            var scored = fields.Select(c => (Cell: c, Score: Score(c))).OrderByDescending(c => c.Score).ThenBy(c => c.Cell).Take((int)(share * fields.Count)).ToList();
+            var scored = Best(fields, Score, (int)(share * fields.Count));
             foreach (var (cell, score) in scored)
                 _cover[cell] = (float)(_rules.CoverShare[0] + (_rules.CoverShare[1] - _rules.CoverShare[0]) * Smooth((score - scored[^1].Score) / 0.3));
         }
@@ -558,20 +615,33 @@ internal sealed class BattleTerrainMaker
     void Roads()
     {
         int crest = CellAt(_crest);
+        var rough = new double[_cells];
+        Array.Fill(rough, double.NaN);
+        double Rough(int cell) => double.IsNaN(rough[cell]) ? rough[cell] = 0.9 * Math.Max(0, 0.5 + Noise(Middle(cell), 650, 2, 17)) : rough[cell];
         double Cost(int from, int to)
         {
             bool wet = Wet(from) || Wet(to);
-            if (wet && from % _columns != to % _columns && from / _columns != to / _columns)
-                return double.PositiveInfinity;
+            if (wet)
+            {
+                if (from % _columns != to % _columns && from / _columns != to / _columns)
+                    return double.PositiveInfinity;
+                // Only rivers are bridged by regional roads; route around lakes, frozen water and lava.
+                if (_water[to] is TerrainWater.Lake or TerrainWater.Frozen or TerrainWater.Lava
+                    || _water[from] is TerrainWater.Lake or TerrainWater.Frozen or TerrainWater.Lava)
+                    return double.PositiveInfinity;
+            }
             double slope = Math.Abs(_height[to] - _height[from]) / _rules.CellM / 0.06;
-            double cost = 1 + Math.Min(12, slope * slope) + 1.5 * _cover[to] + 0.9 * Math.Max(0, 0.5 + Noise(Middle(to), 650, 2, 17)) + (wet ? _seaDeg != null ? 500 : 14 : _ground[to] == SurfaceKind.SeaIce && _climate != Climate.SeaIce ? 2 : 0);
+            double cost = 1 + Math.Min(12, slope * slope) + 1.5 * _cover[to] + Rough(to) + (wet ? _seaDeg != null ? 500 : 14 : _ground[to] == SurfaceKind.SeaIce && _climate != Climate.SeaIce ? 2 : 0);
             // On what there is already, but no road runs along the edge of the map.
             return (_ways[to] != GroundWay.None ? 0.3 : 1) * cost + (to % _columns is 0 || to % _columns == _columns - 1 || to / _columns is 0 || to / _columns == _rows - 1 ? 6 : 0);
         }
         void Lay(int from)
         {
-            foreach (int cell in GroundPaths.Find(_columns, _rows, from, crest, Cost, 0.3))
+            var way = GroundPaths.Find(_columns, _rows, from, crest, Cost, 0.3);
+            foreach (int cell in way)
                 _ways[cell] = Wet(cell) ? GroundWay.Bridge : GroundWay.Road;
+            if (way.Count > 0)
+                _roads.Add(way);
         }
         // Where a road comes in: a level place in the middle half of an edge.
         int Gate(Func<double, int> edge) => Enumerable.Range(0, 7).Select(_ => edge(Between(0.25, 0.75))).Where(c => !Wet(c)).OrderBy(c => _steep[c]).ThenBy(c => c).DefaultIfEmpty(-1).First();
@@ -610,7 +680,7 @@ internal sealed class BattleTerrainMaker
     void Shallow(int cell)
     {
         if (_ground[cell] == SurfaceKind.Lava)
-            _ground[cell] = SurfaceKind.Rock;
+            (_ground[cell], _water[cell]) = (SurfaceKind.Rock, TerrainWater.None);
         else
             _ways[cell] = GroundWay.Ford;
     }
@@ -638,13 +708,25 @@ internal sealed class BattleTerrainMaker
         {
             var reached = from.ToDictionary(c => c, _ => -1);
             var next = new Queue<int>(reached.Keys.OrderBy(c => c));
+            void Reach(int cell, int other)
+            {
+                if (!reached.ContainsKey(other) && through(other))
+                {
+                    reached[other] = cell;
+                    next.Enqueue(other);
+                }
+            }
             while (next.TryDequeue(out int cell))
-                foreach (int other in Beside(cell))
-                    if (!reached.ContainsKey(other) && through(other))
-                    {
-                        reached[other] = cell;
-                        next.Enqueue(other);
-                    }
+            {
+                if (cell % _columns > 0)
+                    Reach(cell, cell - 1);
+                if (cell % _columns < _columns - 1)
+                    Reach(cell, cell + 1);
+                if (cell >= _columns)
+                    Reach(cell, cell - _columns);
+                if (cell < _cells - _columns)
+                    Reach(cell, cell + _columns);
+            }
             return reached;
         }
 
@@ -659,7 +741,7 @@ internal sealed class BattleTerrainMaker
             {
                 int bank = island.Keys.SelectMany(Beside).First(Wet);
                 foreach (int cell in island.Keys)
-                    (_ground[cell], _ways[cell], _height[cell], _deep[cell]) = (_ground[bank], GroundWay.None, _height[bank], _rules.RiverDepthM[0]);
+                    (_ground[cell], _ways[cell], _height[cell], _deep[cell], _water[cell]) = (_ground[bank], GroundWay.None, _height[bank], _rules.RiverDepthM[0], _water[bank]);
                 continue;
             }
             var over = Spread(land.Keys, c => !Open(c));

@@ -23,16 +23,20 @@ public static class ThrumbroodShapes
     public static readonly IReadOnlyDictionary<string, ComponentShapeSpec> ByOrgan = new Dictionary<string, ComponentShapeSpec>
     {
         // solarArray: on the surface, port and starboard
-        ["solar-skin"] = Shape(ShapeExposure.Surface, ShapeFaces.Port | ShapeFaces.Starboard, 0, 0.25, 0.05, ZoneForm.Column,
+        ["solar-skin"] = Shape(ShapeExposure.Surface, ShapeFaces.Port | ShapeFaces.Starboard, 0, 0.25, 0.05, ZoneForm.Cuboid,
             Zone("membrane", ZoneOp.Disc, 0, 1, 1, null),
             Zone("veins", ZoneOp.Rect, 0.45, 0.1, 1, null)),
-        ["solar-fins"] = Shape(ShapeExposure.Surface, ShapeFaces.Port | ShapeFaces.Starboard, 0, 0.25, 0.05, ZoneForm.Column,
+        ["solar-fins"] = Shape(ShapeExposure.Surface, ShapeFaces.Port | ShapeFaces.Starboard, 0, 0.25, 0.05, ZoneForm.Cuboid,
             Zone("fin-membrane", ZoneOp.Disc, 0, 1, 1, null),
             Zone("fin-rays", ZoneOp.Rect, 0, 0.15, 0.6, null)),
         // ion-engine: through the hull, aft
         ["ion-drive"] = Shape(ShapeExposure.External, ShapeFaces.Aft, 0, 1.5, null, ZoneForm.Sphere,
             Zone("siphon", ZoneOp.Bell, 0, 0.35, 0.6, ZoneForm.Bell),
             Zone("bladder", ZoneOp.Disc, 0.3, 0.7, 1, ZoneForm.Sphere)),
+        // plasma-engine: through the hull, aft, aspect 3.0
+        ["plasma-drive"] = Shape(ShapeExposure.External, ShapeFaces.Aft, 0, 3.0, null, ZoneForm.Cylinder,
+            Zone("plasma-nozzle", ZoneOp.Bell, 0, 0.25, 0.85, ZoneForm.Bell),
+            Zone("pinch-sac", ZoneOp.Disc, 0.25, 0.75, 0.9, ZoneForm.Sphere)),
         // battery-bank: inside
         ["energy-store"] = Shape(ShapeExposure.Internal, ShapeFaces.None, 0, 1.5, 0.6, ZoneForm.Sphere,
             Zone("sac-wall", ZoneOp.Shell, 0, 1, 1, ZoneForm.Sphere, thickness: 0.1),

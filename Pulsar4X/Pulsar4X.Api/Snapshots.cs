@@ -111,7 +111,12 @@ public sealed class EntitySnapshot
 }
 
 /// <summary>Minimal identity of a star system for lists/maps (cheap to enumerate).</summary>
-public sealed record SystemSummary(string SystemId, string Name);
+public sealed record SystemSummary(string SystemId, string Name)
+{
+    /// <summary>The system's cosmetic place on the galaxy map (<see cref="SystemSnapshot.GalaxyX"/>); null when it has none.</summary>
+    public double? GalaxyX { get; init; }
+    public double? GalaxyY { get; init; }
+}
 
 /// <summary>
 /// One ledger row. <see cref="Amount"/> is negative for an expense. <see cref="Count"/> is how many trades a Trade
@@ -171,6 +176,12 @@ public sealed record FactionSnapshot(
 {
     /// <summary>The contacts that pause the clock besides new unknown and hostile ones, when new contacts pause it at all.</summary>
     public ContactTraits ContactPauses { get; init; }
+
+    /// <summary>
+    /// Generated systems our ships entered for the first time, waiting for the player to name them, oldest first, each
+    /// with the name it has now (the generated one). The client offers the first; <see cref="NameSystemCommand"/> answers it.
+    /// </summary>
+    public IReadOnlyList<SystemSummary> SystemsToName { get; init; } = Array.Empty<SystemSummary>();
 
     // ---- Crew pay (crew plan phase 5). Money in credits (cr). ----
 
@@ -350,6 +361,13 @@ public sealed class SystemSnapshot
     public string Name { get; init; } = "";
     public DateTime DateTime { get; init; }
     public IReadOnlyList<EntitySnapshot> Entities { get; init; } = Array.Empty<EntitySnapshot>();
+
+    /// <summary>
+    /// The system's cosmetic galaxy-map position (from GalaxyGraph.CosmeticPosition, in graph units). Display only.
+    /// Null when the system is not part of a galaxy graph.
+    /// </summary>
+    public double? GalaxyX { get; init; }
+    public double? GalaxyY { get; init; }
 }
 
 // --------------------------------------------------------------------------------------------
@@ -883,16 +901,12 @@ public sealed record SpeciesPopulation(string SpeciesName, long Population);
 
 /// <summary>
 /// One listed good at a logistics office. Stock is the office's cargo hold.
-/// A relocation is people, not a trade good: <see cref="Note"/> says who is leaving and where they are accepted.
-/// It does not use an office slot.
 /// </summary>
 public sealed record MarketGoodView(
     string CargoId, string Name,
     long Stock, long Reserve,
     long BuyQuantity, decimal Bid,
     long SellQuantity, decimal Ask,
-    bool Relocation = false,
-    string Note = "",
     bool BuyerCantPay = false) : IComponentView;
 
 /// <summary>The book a faction is allowed to see. The owner, or a viewer granted Trade.</summary>
@@ -1094,7 +1108,12 @@ public enum ShipPowerPriorityEntry
 /// <summary>One day of the grid. Generation is before grid loss; Delivered is what reached the facilities.</summary>
 /// <remarks>Charge_kW is the day's average power into the batteries (from the grid, before loss); Discharge_kW what they gave.</remarks>
 public sealed record ColonyPowerSampleView(DateTime Date, double Demand_kW, double Generation_kW, double Delivered_kW, double Stored_kJ,
-    double Charge_kW = 0, double Discharge_kW = 0);
+    double Charge_kW = 0, double Discharge_kW = 0,
+    IReadOnlyDictionary<string, double>? Made_kW = null, IReadOnlyDictionary<int, double>? Used_kW = null);
+
+/// <summary>A stretch of a ship's time with what each kind of source made, the batteries gave and each kind of load got, kW.</summary>
+public readonly record struct ShipPowerSampleView(DateTime From, DateTime To, double Solar, double Isotopes, double Reactor, double Cells, double Batteries,
+    double LifeSupport, double Engines, double Sensors, double OtherLoads);
 
 /// <summary>
 /// One consumer line. Tier is the display name; TierRank 1 is served first. A production facility
@@ -1392,7 +1411,52 @@ public sealed record LaunchLimitView(bool OnSurface)
 /// A colony's installations laid out on a surface strip (the engine's ColonyLayout), for the colony window's Layout tab.
 /// Metres, top-down: +X east along the strip, +Y north, the strip centred on the origin.
 /// </summary>
-public sealed record ColonyLayoutView(double LengthM, double WidthM, IReadOnlyList<ColonyLotView> Lots, ColonySideView? Side = null) : IComponentView;
+public sealed record ColonyLayoutView(double LengthM, double WidthM, IReadOnlyList<ColonyLotView> Lots, ColonySideView? Side = null,
+    IReadOnlyList<ColonyRoadView>? Roads = null, ColonyRoadView? River = null) : IComponentView
+{
+    /// <summary>The colony's saved layout (engine ColonyLayoutDB), when it has one: what slice 5 draws in place of the strip above.</summary>
+    public ColonySavedLayoutView? Saved { get; init; }
+}
+
+/// <summary>A point of the saved layout, colony frame metres: origin at the colony's site, +X east, +Y north.</summary>
+public sealed record ColonyPointView(double X, double Y);
+
+/// <summary>
+/// A colony's saved layout, colony frame. <paramref name="Revision"/> changes with every change to it, for caches. Plots carry their turned
+/// rectangles; roads are polylines (curved by many points) with straight bridge decks; rivers are middle lines with half widths; outlines are
+/// the reserved ground of complexes, their growth corridors and clearance zones (owner only).
+/// </summary>
+public sealed record ColonySavedLayoutView(int Revision, IReadOnlyList<ColonyPlotView> Plots, IReadOnlyList<ColonyWayView> Roads,
+    IReadOnlyList<ColonyWaterLineView> Rivers, IReadOnlyList<ColonyOutlineView> Outlines)
+{
+    /// <summary>The complexes' launch pads, each with its stored downrange heading, radians counter-clockwise from east (away from the runway).</summary>
+    public IReadOnlyList<ColonyLaunchPadView> LaunchPads { get; init; } = Array.Empty<ColonyLaunchPadView>();
+}
+
+/// <summary>A launch pad of a complex, colony frame, and the heading launches leave it on.</summary>
+public sealed record ColonyLaunchPadView(string ComplexId, ColonyPointView Position, double DownrangeRad);
+
+/// <summary>
+/// One plot: <paramref name="Status"/> Reserved, Queued, Built or Freed; its envelope (reserved ground) and, once claimed, its footprint, each a
+/// rectangle about its centre turned to <c>HeadingRad</c> (radians counter-clockwise from east, along its length).
+/// </summary>
+public sealed record ColonyPlotView(string Id, string Status, string Role, string? ComplexId, string? InstallationId, string? DesignId,
+    ColonyPointView Centre, double LengthM, double WidthM, double HeadingRad, ColonyPointView? FootprintCentre, double FootprintLengthM, double FootprintWidthM);
+
+public sealed record ColonyBridgeView(ColonyPointView From, ColonyPointView To);
+
+/// <summary>A road: <paramref name="Kind"/> Local, Main, Regional, Service or Taxiway; a rerouted regional road keeps its origin and destination.</summary>
+public sealed record ColonyWayView(string Id, string Kind, double WidthM, IReadOnlyList<ColonyPointView> Points, IReadOnlyList<ColonyBridgeView> Bridges,
+    ColonyPointView? Origin, ColonyPointView? Destination);
+
+/// <summary>A river of the saved terrain (<paramref name="Kind"/> River, Frozen or Lava): its middle line and half width.</summary>
+public sealed record ColonyWaterLineView(string Kind, double HalfWidthM, IReadOnlyList<ColonyPointView> Centre);
+
+/// <summary>Reserved ground drawn as a faint outline: <paramref name="Kind"/> Complex, Corridor, Approach or LaunchCorridor.</summary>
+public sealed record ColonyOutlineView(string Id, string Kind, IReadOnlyList<ColonyPointView> Polygon);
+
+/// <summary>A piece of the layout's roads (or its river), as min/max metres in the plan; <paramref name="Bridge"/> where a road crosses the river.</summary>
+public sealed record ColonyRoadView(double MinX, double MinY, double MaxX, double MaxY, bool Bridge);
 
 /// <summary>
 /// Prefab drop pods 1219: the last few drop-pod landings on a colony, oldest first, and the colony's game time now
@@ -1457,7 +1521,7 @@ public sealed record ColonyPieceView(int Zone, double MinX, double MinY, double 
 
 /// <summary>
 /// All installations of one design: a grid of <paramref name="Cells"/>, each one copy of the facility at
-/// <paramref name="CellLengthM"/> x <paramref name="CellWidthM"/>, drawn with <paramref name="Zones"/>.
+/// <paramref name="CellLengthM"/> x <paramref name="CellWidthM"/>, drawn with <paramref name="Zones"/> on the plan and with <see cref="Solids"/> in 3D.
 /// (<paramref name="MinX"/>, <paramref name="MinY"/>, <paramref name="LengthM"/>, <paramref name="WidthM"/>) is the lot's rectangle.
 /// </summary>
 public sealed record ColonyLotView(
@@ -1476,7 +1540,18 @@ public sealed record ColonyLotView(
     double LengthM,
     double WidthM,
     IReadOnlyList<ColonyCellView> Cells,
-    IReadOnlyList<ColonyZoneView> Zones);
+    IReadOnlyList<ColonyZoneView> Zones)
+{
+    /// <summary>One copy's 3D model, as the designer, the 3D layout and a siege have it (engine ColonySite3DBuilder). Empty for one with no zones or no mass yet.</summary>
+    public IReadOnlyList<ColonySolidView> Solids { get; init; } = Array.Empty<ColonySolidView>();
+}
+
+/// <summary>
+/// A solid of a facility's 3D model, metres about the facility's middle: +X along its length, +Y to its back, +Z up from the ground.
+/// <paramref name="Zone"/> is the one of <see cref="ColonyLotView.Zones"/> it stands for; <paramref name="Form"/> is Box, Cylinder, Dome,
+/// Ellipsoid, Cone, Tower, Frame or Fence (engine SiteSolid), or Pit or Shaft for a hole in the ground; <paramref name="WallM"/> a fence's thickness.
+/// </summary>
+public sealed record ColonySolidView(int Zone, string Form, double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ, double WallM = 0);
 
 /// <summary>One drawn copy of a facility, centred at (<paramref name="CentreX"/>, <paramref name="CentreY"/>), standing for <paramref name="Units"/> installations.</summary>
 public sealed record ColonyCellView(double CentreX, double CentreY, int Units);
@@ -1540,9 +1615,12 @@ public sealed record ShipView(
     double AverageComponentHealth = 1,
     int OperationalComponents = 0,
     int TotalComponents = 0,
-    /// <summary>0 when the ship has no armor.</summary>
+    /// <summary>The sides' (belt's) armour; 0 when they have none.</summary>
     double ArmorThicknessMm = 0) : IComponentView
 {
+    /// <summary>The top and bottom's armour, mm; 0 when they have none.</summary>
+    public double ArmorTopBottomMm { get; init; }
+
     /// <summary>The id of the design the ship was built from (<see cref="ShipDesignSummary.Id"/>). Empty for another faction's ship.</summary>
     public string DesignId { get; init; } = "";
 
@@ -1579,6 +1657,10 @@ public sealed record ShipView(
     /// <summary>How hot the air burns round the hull on an aerobraking pass: the heat flux over what the hull stands, 0..1 in twentieths;
     /// 0 outside the air. Anyone who sees the ship sees it glow.</summary>
     public double ReentryHeat { get; init; }
+
+    /// <summary>The ship's stored nose heading in the map plane (radians from world +X, anticlockwise), or null before any
+    /// burn, warp, intercept or aerobraking pass has set it. Shared with damage (<c>ShipFacing</c>) and saved with the game.</summary>
+    public double? HeadingRad { get; init; }
 
     /// <summary>What its owner chose of its livery, its class's choices over its faction's. Null when nothing is chosen, or its colours
     /// are not known to the viewer (a contact not identified).</summary>
@@ -1848,6 +1930,9 @@ public sealed record ShipPowerView(double Generation_kW, double Demand_kW, doubl
     /// </summary>
     public double SupplyShare => TotalDemand_kW > 0 ? Math.Clamp(Delivered_kW / TotalDemand_kW, 0, 1) : 1;
 
+    /// <summary>What made and used the ship's power over the last days, oldest first, up to now.</summary>
+    public IReadOnlyList<ShipPowerSampleView> History { get; init; } = Array.Empty<ShipPowerSampleView>();
+
     /// <summary>One row per source kind on board (solar, RTG, reactor, fuel cell), in dispatch order.</summary>
     public IReadOnlyList<ShipPowerSourceRow> Sources { get; init; } = Array.Empty<ShipPowerSourceRow>();
 
@@ -1919,6 +2004,9 @@ public sealed record ShipPowerSourceRow(string Kind, string Name, int Count, dou
 
     /// <summary>A plain warning such as "Out of fuel", or null.</summary>
     public string? Note { get; init; }
+
+    /// <summary>What it makes now, kW: sources run only as hard as the loads and the charging ask, in dispatch order.</summary>
+    public double Making_kW { get; init; }
 }
 
 /// <summary>
@@ -2062,7 +2150,10 @@ public sealed record CargoStorageView(
     /// <summary>True when the colony administrator manages the warehouse (<see cref="SetAdminManagesWarehouse"/>).</summary>
     public bool AdminManagesWarehouse { get; init; }
 
-    /// <summary>Market listing slots in use (relocations excluded). 0 without a logistics office.</summary>
+    /// <summary>Goods the colony makes on its own, by cargo id, with who makes them ("Mines", "Farms", ...). Their Make needs no industry head.</summary>
+    public IReadOnlyDictionary<string, string> PassiveProducers { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Market listing slots in use. 0 without a logistics office.</summary>
     public int MarketSlotsUsed { get; init; }
 
     /// <summary>Market listing slots the colony's offices give. 0 without a logistics office.</summary>
@@ -2122,13 +2213,17 @@ public sealed record StockRuleView(string CargoId, string Name, long? Min, long?
     /// <summary>The market ceiling (sell above): the same value as <see cref="Max"/>.</summary>
     public long? MarketMax => Max;
 
-    /// <summary>Recycle above (with the industry seat). Null = unset.</summary>
+    /// <summary>Recycle above (with the industry seat). Null = unset, or a leftover the colony ignores (see <see cref="IsRecyclable"/>).</summary>
     public long? IndustryMax { get; init; }
 
     /// <summary>Buy below (with the market seat). Null = unset.</summary>
     public long? MarketMin { get; init; }
 
-    /// <summary>True for a component or installation: only these can be recycled, so only these take an IndustryMax.</summary>
+    /// <summary>
+    /// True when the warehouse shows the Recycle (IndustryMax) slider for this good: components and installations (recycled
+    /// above it) and regolith (sifted above it). On a player colony water, waste water, the air separation gases, biosolids,
+    /// scrap and residue have none: their Make sets where they stop. An NPC colony also shows it for those.
+    /// </summary>
     public bool IsRecyclable { get; init; }
 
     /// <summary>One of the five colony population needs (<see cref="CargoItemView.IsColonyNeed"/>).</summary>
@@ -2162,12 +2257,27 @@ public sealed record StockRuleView(string CargoId, string Name, long? Min, long?
     /// <summary>True when the colony administrator set this rule (it may adjust it); false once the player sets it.</summary>
     public bool AdminSet { get; init; }
 
+    /// <summary>True when the colony has an administrator's recommendation for this rule and can take it back (<see cref="ResetStockRuleToAdminCommand"/>).</summary>
+    public bool CanResetToAdmin { get; init; }
+
+    /// <summary>What the administrator would set for a player-set rule. Null when it would set no rule, or the rule is its own.</summary>
+    public StockRecommendationView? Recommended { get; init; }
+
+    /// <summary>Who makes this good on its own here ("Mines", "Farms", ...), stopping at Make with no industry head. Empty when nobody does.</summary>
+    public string PassiveProducer { get; init; } = "";
+
+    /// <summary>True while <see cref="PassiveProducer"/> is stopped at Make.</summary>
+    public bool PassivePaused { get; init; }
+
     /// <summary>
     /// How the last market pass scored this item for a listing slot, e.g. "value 1,200 x fills 1.25 x holding 1.25 =
     /// 1,875". Null when it has no market row or no pass has run since load.
     /// </summary>
     public string? SlotScore { get; init; }
 }
+
+/// <summary>The administrator's recommended bounds for a stock rule. Null = unset.</summary>
+public sealed record StockRecommendationView(long? MarketMin, long? IndustryMin, long? IndustryMax, long? MarketMax);
 
 /// <summary>A warehouse rule's market standing.</summary>
 public enum StockListingState
@@ -2195,7 +2305,34 @@ public sealed record FluidTankView(
     string? GoodId,
     /// <summary>Name of that fluid, or "Any".</summary>
     string GoodName,
-    bool Working);
+    bool Working)
+{
+    /// <summary>UniqueID of the fluid the tank holds now, or null when it is empty. The engine keeps one amount per fluid, so
+    /// this is the allocation of <c>FluidTanks.Allocate</c>.</summary>
+    public string? HeldGoodId { get; init; }
+
+    /// <summary>Name of the fluid the tank holds, or "" when it is empty.</summary>
+    public string HeldGoodName { get; init; } = "";
+
+    /// <summary>m³ the tank holds.</summary>
+    public double HeldM3 { get; init; }
+
+    /// <summary><see cref="HeldM3"/> over <see cref="VolumeM3"/>; over 1 when the fluid no longer fits its tanks.</summary>
+    public double FillFraction { get; init; }
+}
+
+/// <summary>
+/// One stored fluid of a fluid store: what it holds and what it can hold, m³, by the same allocation as
+/// <see cref="FluidTankView.HeldM3"/>.
+/// </summary>
+public sealed record FluidRoomView(string GoodId, string Name, double HeldM3, double UsableM3)
+{
+    /// <summary>True at the storage warning's early level (85 %) of <see cref="UsableM3"/> or more.</summary>
+    public bool NearLimit { get; init; }
+
+    /// <summary>What holds the tanks this fluid cannot use, e.g. "Oxygen (312 m³) is taking the 5,000 m³ tank.". Empty when none.</summary>
+    public string OthersText { get; init; } = "";
+}
 
 /// <summary>A fluid a fluid tank can be set to store.</summary>
 public sealed record FluidChoiceView(string GoodId, string Name);
@@ -2213,6 +2350,9 @@ public sealed record CargoTypeStoreView(
 
     /// <summary>Fluid storage only: the fluids a tank can be set to store (plus Any). Empty for other stores.</summary>
     public IReadOnlyList<FluidChoiceView> FluidChoices { get; init; } = Array.Empty<FluidChoiceView>();
+
+    /// <summary>Fluid storage only: each stored fluid, in id order, with what it holds and can hold. Empty for other stores.</summary>
+    public IReadOnlyList<FluidRoomView> FluidRooms { get; init; } = Array.Empty<FluidRoomView>();
 }
 
 public sealed record CargoItemView(
@@ -2563,14 +2703,15 @@ public enum AcademyCourseKind
 
 /// <summary>
 /// Owning faction only. This colony's candidate pool, and every candidate in the faction's pools for the picker.
-/// <see cref="EmptyReason"/> is set when this colony has no candidates.
+/// <see cref="EmptyReason"/> is set when this colony has no candidates. <see cref="FactionCandidates"/> lists our own
+/// candidates first, then candidates of known factions that let us hire them (<see cref="CandidateView.Foreign"/>).
 /// </summary>
 public sealed record RecruitmentView(
     IReadOnlyList<CandidateView> Candidates,
     string? EmptyReason,
     IReadOnlyList<CandidateView> FactionCandidates) : IComponentView;
 
-/// <summary>One person who could be hired. Wage is a placeholder until payroll exists. Nothing is charged.</summary>
+/// <summary>One person who could be hired. Wage is a placeholder until payroll exists. Our own candidates cost nothing to hire. A candidate from another faction costs a one-off <see cref="Fee"/>, paid to that faction.</summary>
 public sealed record CandidateView(
     int Id,
     string Name,
@@ -2591,6 +2732,19 @@ public sealed record CandidateView(
     public string PortraitRole { get; init; } = PortraitRoles.Candidate;
     /// <summary>The Client portrait pack (species folder) that draws this person: their species, else their faction's primary species, else "human".</summary>
     public string PortraitSpecies { get; init; } = "human";
+
+    /// <summary>True for a candidate of another faction. Hiring them pays <see cref="Fee"/> to <see cref="HomeFaction"/>.</summary>
+    public bool Foreign { get; init; }
+
+    /// <summary>The candidate's home faction, for a foreign candidate. -1 and "" for our own.</summary>
+    public int HomeFactionId { get; init; } = -1;
+    public string HomeFaction { get; init; } = "";
+
+    /// <summary>The one-off fee for a foreign candidate, cr. 0 for our own.</summary>
+    public long Fee { get; init; }
+
+    /// <summary>Why we cannot hire this candidate now (a fee we cannot pay, no free civilians at their colony). Empty when we can.</summary>
+    public string HireRefusal { get; init; } = "";
 }
 
 /// <summary>Every mounted academy on a colony, plus the people a recruit cohort would draw on.</summary>
@@ -2649,6 +2803,12 @@ public sealed record IndustryView(IReadOnlyList<ProductionLineView> ProductionLi
 {
     /// <summary>Ship launch pads on this colony: one per launch pad of each site-built Spaceport. Empty when the colony has none (a Prefab Spaceport moves cargo only).</summary>
     public IReadOnlyList<LaunchPadStateView> Pads { get; init; } = Array.Empty<LaunchPadStateView>();
+
+    /// <summary>Item 74: the pad key (<see cref="LaunchPadStateView.Id"/>) of each recent ship or yard hull launch, oldest first.</summary>
+    public IReadOnlyList<string> RecentLaunchPads { get; init; } = Array.Empty<string>();
+
+    /// <summary>How many ships and yard hulls have launched from this colony's pads.</summary>
+    public int Launches { get; init; }
 
     /// <summary>How heavy a ship the place can build and launch. Null on a ship that is not a station.</summary>
     public LaunchLimitView? LaunchLimit { get; init; }
@@ -3171,6 +3331,9 @@ public sealed record ConstructibleItemView(
     /// 1 for a recipe that leaves none). 0 and 1 for any other.</summary>
     public double ZeroGPointsGain { get; init; }
     public double ZeroGScrapShare { get; init; } = 1;
+
+    /// <summary>Why a job for it would wait though its inputs are here, e.g. a food tier short of kinds of food. Empty otherwise.</summary>
+    public string WaitReason { get; init; } = "";
 
     /// <summary>Why the checkbox is disabled. Empty when it can queue a mount.</summary>
     public string AutoInstallReason { get; init; } = "";

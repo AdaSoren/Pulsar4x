@@ -359,154 +359,6 @@
   {
     "Type": "ComponentTemplate",
     "Payload": {
-      "UniqueID": "spice-harvester",
-      "Name": "Spice Harvester",
-      "Formulas": {
-        "Description": "Crawls the open sand of Arrakis and gathers spice, the only thing it gathers. Normal mines do not touch spice. Worms now and then cost it a day's harvest.",
-        "Mass": "PropertyValue('Area') * 0.05",
-        "Volume": "PropertyValue('Area') * 0.01",
-        "HTK": "0.5",
-        "CrewReq": "PropertyValue('Area') * 0.0008 * Pow(PropertyValue('Area') / 1000000, -0.25)",
-        "ResearchCost": "0",
-        "CreditCost": "120 * Pow(PropertyValue('Area') / 1000000, 1.1)",
-        "BuildPointCost": "[Mass] * 0.2 * Pow(PropertyValue('Area') / 1000000, 0.15)"
-      },
-      "ResourceCost": {
-        "structural-steel": "[Mass] * 0.40",
-        "space-crete": "[Mass] * 0.30",
-        "electric-motor": "[Mass] * 0.10",
-        "fluid-system": "[Mass] * 0.10",
-        "power-harness": "[Mass] * 0.05",
-        "control-unit": "[Mass] * 0.05"
-      },
-      "Shape": {
-        "Envelope": {
-          "Aspect": 1.8
-        },
-        "Placement": {
-          "Exposure": "Internal",
-          "Faces": "None",
-          "ClearArcDeg": 0
-        },
-        "Site": {
-          "Kind": "farm",
-          "Albedo": 0.5,
-          "Hardness": "Medium",
-          "HeightM": 12,
-          "AreaProperty": "Area"
-        },
-        "Zones": [
-          {
-            "Id": "harvest-strip-north",
-            "Side": "Port",
-            "Op": "rect",
-            "X": 0.02,
-            "W": 0.7,
-            "H": 0.28,
-            "Resources": {
-              "control-unit": 1.0,
-              "structural-steel": 1.0
-            },
-            "Rise": { "Form": "Block", "Top": 0.05 }
-          },
-          {
-            "Id": "harvest-strip-mid",
-            "Side": "Center",
-            "Op": "rect",
-            "X": 0.02,
-            "W": 0.7,
-            "H": 0.28,
-            "Resources": {
-              "control-unit": 1.0,
-              "structural-steel": 1.0
-            },
-            "Rise": { "Form": "Block", "Top": 0.05 }
-          },
-          {
-            "Id": "harvest-strip-south",
-            "Side": "Starboard",
-            "Op": "rect",
-            "X": 0.02,
-            "W": 0.7,
-            "H": 0.28,
-            "Resources": {
-              "control-unit": 1.0,
-              "structural-steel": 1.0
-            },
-            "Rise": { "Form": "Block", "Top": 0.05 }
-          },
-          {
-            "Id": "processing-hall",
-            "Side": "Center",
-            "Op": "rect",
-            "X": 0.76,
-            "W": 0.22,
-            "H": 0.5,
-            "Resources": {
-              "space-crete": 1.0,
-              "structural-steel": 2.0,
-              "control-unit": 1.0,
-              "power-harness": 1.0,
-              "electric-motor": 1.0,
-              "fluid-system": 1.0
-            },
-            "Rise": { "Form": "Hall", "Top": 0.8 }
-          }
-        ],
-        "Hardpoints": []
-      },
-      "ComponentType": "Facility",
-      "MountType": "PlanetInstallation",
-      "CargoTypeID": "None",
-      "IndustryTypeID": "installation-construction",
-      "Properties": [
-        {
-          "Name": "Power Draw",
-          "Better": "Lower",
-          "Units": "kW",
-          "DescriptionFormula": "'Installed load: 1 kWh per kg of spice. Idle is 20 %.'",
-          "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "PropertyValue('HarvestAmount') * 1.0 / 24"
-        },
-        {
-          "Name": "DBargsPower",
-          "DescriptionFormula": "''",
-          "GuiHint": "None",
-          "PropertyFormula": "AtbConstrArgs(PropertyValue('Power Draw'), 5)",
-          "AttributeType": "Pulsar4X.Energy.PowerConsumerAtb"
-        },
-        {
-          "Name": "Area",
-          "DescriptionFormula": "'Area of sand this harvester works, in square meters'",
-          "GuiHint": "GuiSelectionMaxMinInt",
-          "MaxFormula": "100000000",
-          "MinFormula": "10000",
-          "StepFormula": "10000",
-          "LogScale": true,
-          "PropertyFormula": "1000000"
-        },
-        {
-          "Name": "HarvestAmount",
-          "DescriptionFormula": "'Kilograms of spice per day, before accessibility.'",
-          "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "PropertyValue('Area') * 0.001"
-        },
-        {
-          "Name": "MiningAmountDict",
-          "DescriptionFormula": "''",
-          "GuiHint": "None",
-          "DataDict": {
-            "spice": "PropertyValue('HarvestAmount')"
-          },
-          "PropertyFormula": "AtbConstrArgs([GuidDict])",
-          "AttributeType": "Pulsar4X.Industry.MineResourcesAtbDB"
-        }
-      ]
-    }
-  },
-  {
-    "Type": "ComponentTemplate",
-    "Payload": {
       "UniqueID": "asteroid-miner",
       "Name": "Asteroid Miner",
       "Formulas": {
@@ -535,7 +387,7 @@
           "Faces": "None",
           "ClearArcDeg": 0
         },
-        "Form": "Column",
+        "Form": "Cuboid",
         "Zones": [
           {
             "Id": "power-control",
@@ -1674,38 +1526,38 @@
             "Id": "slipway",
             "Side": "Center",
             "Op": "rect",
-            "X": 0.03,
-            "W": 0.7,
-            "H": 0.44,
+            "X": 0.0,
+            "W": 0.75,
+            "H": 0.46,
             "Resources": {
               "space-crete": 1.0,
               "structural-steel": 1.0
             },
-            "Rise": { "Form": "Block", "Top": 0.08 }
+            "Rise": { "Form": "Block", "Top": 0.06 }
           },
           {
             "Id": "gantry-north",
             "Side": "Port",
             "Op": "rect",
-            "X": 0.03,
-            "W": 0.7,
-            "H": 0.08,
+            "X": 0.04,
+            "W": 0.69,
+            "H": 0.07,
             "Resources": {
               "structural-steel": 1.0
             },
-            "Rise": { "Form": "Mast", "Top": 1 }
+            "Rise": { "Form": "Mast", "Top": 0.72 }
           },
           {
             "Id": "gantry-south",
             "Side": "Starboard",
             "Op": "rect",
-            "X": 0.03,
-            "W": 0.7,
-            "H": 0.08,
+            "X": 0.04,
+            "W": 0.69,
+            "H": 0.07,
             "Resources": {
               "structural-steel": 1.0
             },
-            "Rise": { "Form": "Mast", "Top": 1 }
+            "Rise": { "Form": "Mast", "Top": 0.72 }
           },
           {
             "Id": "fabrication-hall",
@@ -2326,7 +2178,7 @@
           "Kind": "fuel",
           "Albedo": 0.4,
           "Hardness": "Medium",
-          "HeightM": 15
+          "HeightM": 24
         },
         "Zones": [
           {
@@ -3252,7 +3104,7 @@
           "DescriptionFormula": "''",
           "GuiHint": "None",
           "GuiIsEnabledFormula": "if(PropertyValue('Power Source') = 'solar', true, false)",
-          "PropertyFormula": "AtbConstrArgs(550, 300, TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300), TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300) * 0.5, PropertyValue('Power Output') * 100)",
+          "PropertyFormula": "AtbConstrArgs(550, 300, Min(100, 2.03 * TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300)), Min(100, 2.03 * TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300)) * 0.5, PropertyValue('Power Output') * 100, 0.5 + 0.016 * TechLevel('tech-panel-efficiency'))",
           "AttributeType": "Pulsar4X.Energy.EnergySolarGenerationAtb"
         },
         {
@@ -4082,7 +3934,7 @@
           "DescriptionFormula": "''",
           "GuiHint": "None",
           "GuiIsEnabledFormula": "if(PropertyValue('Power Source') = 'solar', true, false)",
-          "PropertyFormula": "AtbConstrArgs(550, 300, TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300), TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300) * 0.5, PropertyValue('Power Output') * 100)",
+          "PropertyFormula": "AtbConstrArgs(550, 300, Min(100, 2.03 * TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300)), Min(100, 2.03 * TechData('tech-panel-efficiency') * ((TechData('tech-panel-bandwidth') * 0.5) / 300)) * 0.5, PropertyValue('Power Output') * 100, 0.5 + 0.016 * TechLevel('tech-panel-efficiency'))",
           "AttributeType": "Pulsar4X.Energy.EnergySolarGenerationAtb"
         },
         {
@@ -4302,7 +4154,7 @@
           "Faces": "None",
           "ClearArcDeg": 0
         },
-        "Form": "Column",
+        "Form": "Cuboid",
         "Zones": [
           {
             "Id": "gantry-frame",
@@ -4418,7 +4270,7 @@
       "UniqueID": "farm-site",
       "Name": "Farm",
       "Formulas": {
-        "Description": "A site-built hydroponic farm: 1 kg water and 1 kWh make 1 kg food. 2,000 kg a day at the standard size, run by 500 staff. Assembled in place; it cannot be freighted. The Prefab Farm is the lighter, freightable twin.",
+        "Description": "A site-built field farm that grows Food as Crops: 1 kg water and 1 kWh make 1 kg food. 2,000 kg a day at the standard size, 1.25x on a habitable world, run by 500 staff. Assembled in place; it cannot be freighted. The Prefab Farm is the lighter, freightable twin.",
         "Mass": "PropertyValue('Size') * 2.5",
         "Volume": "[Mass] / 300",
         "HTK": "0.5",
@@ -4597,7 +4449,7 @@
       "UniqueID": "farm",
       "Name": "Prefab Farm",
       "Formulas": {
-        "Description": "A freightable hydroponic farm: 1 kg water and 1 kWh make 1 kg food, the same food per size as the site Farm. Drop pods land it one way on a colony with no Spaceport, packed for a Construction Office to assemble.",
+        "Description": "A freightable field farm that grows Food as Crops: 1 kg water and 1 kWh make 1 kg food, the same food per size as the site Farm, 1.25x on a habitable world. Drop pods land it one way on a colony with no Spaceport, packed for a Construction Office to assemble.",
         "Mass": "PropertyValue('Size') * 0.4",
         "Volume": "[Mass] / 300",
         "HTK": "0.5",
@@ -8800,7 +8652,7 @@
       "UniqueID": "hydroponics",
       "Name": "Hydroponics Hall",
       "Formulas": {
-        "Description": "Site-built food specialist: stacked racks under grow lights give 1.5x the food of a Farm of the same size at 0.8x energy per kg, 3,000 kg a day at the standard size. Needs 1 kg of water per kg of food, like any farm.",
+        "Description": "Site-built hydroponic farm that grows Food as Greens on any world: stacked racks under grow lights give 1.5x the food of a Farm of the same size at 1.5 kWh per kg, 3,000 kg a day at the standard size. Needs 1 kg of water per kg of food, like any farm.",
         "Mass": "PropertyValue('Size') * 2.5",
         "Volume": "[Mass] / 300",
         "HTK": "0.5",
@@ -8940,16 +8792,16 @@
           "Name": "Power Draw",
           "Better": "Lower",
           "Units": "kW",
-          "DescriptionFormula": "'0.8 kWh per kg of food. The installed load equals the process capacity.'",
+          "DescriptionFormula": "'1.5 kWh per kg of food. The installed load equals the process capacity.'",
           "GuiHint": "GuiTextDisplay",
           "PropertyFormula": "PropertyValue('Process Capacity')"
         },
         {
           "Name": "Process Capacity",
           "Units": "kW",
-          "DescriptionFormula": "'Energy the hall can turn into work: 0.8 kWh per kg of food at 1.5 kg per farm point.'",
+          "DescriptionFormula": "'Energy the hall can turn into work: 1.5 kWh per kg of food at 1.5 kg per farm point.'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "PropertyValue('Farm Points') * 1.5 * 0.8 / 24"
+          "PropertyFormula": "PropertyValue('Farm Points') * 1.5 * 1.5 / 24"
         },
         {
           "Name": "DBargsPower",

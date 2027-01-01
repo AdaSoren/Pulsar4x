@@ -225,5 +225,30 @@ namespace Pulsar4X.Events
         /// <summary>An army has joined another one, or cannot join it after all (<see cref="Pulsar4X.GroundCombat.Reinforcements"/>).</summary>
         ArmyReinforcement,
         #endregion
+
+        #region Homeless armies (appended so saved ordinals stay put)
+        /// <summary>An army has no colony of its own left that it can reach, its people begin to desert, or the last of them have (<see cref="Pulsar4X.GroundCombat.ArmyHomes"/>).</summary>
+        ArmyHomeless,
+        #endregion
+
+        #region Faction elimination (appended so saved ordinals stay put)
+        /// <summary>An NPC faction lost all of its colonies (and any occupied former colonies settled) and was removed (<see cref="Pulsar4X.Factions.FactionElimination"/>).</summary>
+        FactionFallen,
+
+        #endregion
+        #region Spice (appended so saved ordinals stay put)
+        /// <summary>A faction's own Crust survey or colony founding found spice, and Spice Harvesting is on its tech tree (<see cref="Pulsar4X.Industry.Spice.RevealTech"/>).</summary>
+        SpiceFound,
+        #endregion
+
+        #region Space master (appended so saved ordinals stay put)
+        /// <summary>The space master spawned or edited a ship (<see cref="Pulsar4X.Ships.SpaceMasterShips"/>).</summary>
+        SpaceMasterAction,
+        #endregion
+
+        #region Spice worms (appended so saved ordinals stay put)
+        /// <summary>A sandworm attacked a spice-harvesting army on Arrakis (<see cref="Pulsar4X.GroundCombat.SpiceHarvesting"/>).</summary>
+        SpiceWormAttack,
+        #endregion
     }
 }

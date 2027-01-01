@@ -43,7 +43,7 @@ public class HullMouldingTests
     /// <summary>The stock Starship laid out with <paramref name="overrides"/> (none: its own style).</summary>
     ShipDesign Starship(LayoutStyle? overrides = null)
     {
-        var design = _early.ShipDesigns.Values.Single(d => d.Name == "Starship").Clone(_early);
+        var design = ArmouredStarshipFixture.Create(_early);
         // Early Tech tutorial 1219: the stock Starship starts with no hold or bay (the player designs them in). These tests are about
         // the cargo Starship, so fit the 1000 m3 hold it had and the stock 1 Light bay, where they were: forward of the fuel tank, the
         // bay next to it with the battery between them. The list order is the spine from bow to stern since the beads-on-a-string
@@ -213,7 +213,7 @@ public class HullMouldingTests
         Assert.That(HullPokeThrough.Outside(lozenge, corner), Is.GreaterThan(HullPokeThrough.Outside(oval, corner)));
 
         // The wrap grows each shape round a box as wide as the hull: hardly at all in a box, much in an oval.
-        var block = new ZoneSolid3D(SolidForm.Column, new Vec3d(0, 0, 0), new Vec3d(1, 0, 0), 4, 3.6, 3.6, 51.84);
+        var block = new ZoneSolid3D(SolidForm.Cuboid, new Vec3d(0, 0, 0), new Vec3d(1, 0, 0), 4, 3.6, 3.6, 51.84);
         foreach (var hull in new[] { oval, round, box, lozenge })
         {
             var wrapped = ShipSceneBuilder.Wrap(hull, new[] { block }, 0.1);

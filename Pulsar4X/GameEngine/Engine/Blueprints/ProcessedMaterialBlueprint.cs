@@ -42,15 +42,16 @@ namespace Pulsar4X.Blueprints
         public double? SiftReturnFraction { get; set; }
         public string CargoTypeID { get; set; }
         public long MassPerUnit { get; set; }
+        /// <summary>m^3 of a unit. Not given for a fuel (fuel-storage): the loader works it out from its PartMat or Composition (<see cref="Pulsar4X.Storage.FuelVolumes"/>).</summary>
         public double VolumePerUnit { get; set; }
         
         public string PartMatUniqueID { get; set; }
 
         /// <summary>
         /// Optional. A resource the game keeps as one good but that is really a mix: PartMat id -> mass fraction (they add up to 1).
-        /// Set on the bipropellants (methalox, hydrolox, rp-1: a fuel and LOX at their mix ratio). Only damage scenes use it: a
-        /// tank of such a good is two blocks there, the fuel and the oxidiser (ShipSceneBuilder.StoredGoods). Null for
-        /// everything else.
+        /// Set on the bipropellants (methalox, hydrolox, rp-1: a fuel and LOX at their mix ratio). Their volume comes from it
+        /// (<see cref="Pulsar4X.Storage.FuelVolumes"/>), and a tank of such a good is two blocks in a damage scene, the fuel and the
+        /// oxidiser (ShipSceneBuilder.StoredGoods). Null for everything else.
         /// </summary>
         public Dictionary<string, double> Composition { get; set; }
 
@@ -98,6 +99,25 @@ namespace Pulsar4X.Blueprints
         /// (<see cref="Pulsar4X.Industry.Sectors"/>).
         /// </summary>
         public string? ZeroG { get; set; }
+
+        /// <summary>
+        /// Optional. A further good that serves one of the colony's needs (docs/plans/tiered-civilian-goods.md): people take
+        /// the highest tier first (<see cref="Pulsar4X.Colonies.CivilianTiers"/>). Null for every other good, the plain needs included.
+        /// </summary>
+        public CivilianTierSpec? CivilianTier { get; set; }
+    }
+
+    /// <summary>Which colony need a tiered good serves, and how well.</summary>
+    public class CivilianTierSpec
+    {
+        /// <summary>The need's role name: "food", "consumer-goods", "medical-supplies" or "luxury-goods".</summary>
+        public string Need { get; set; } = "";
+        /// <summary>1 for a companion of the plain good (eaten after it), 2 and up for better goods.</summary>
+        public int Tier { get; set; } = 1;
+        /// <summary>Happiness multiplier on the need's 10 satisfaction points: 1.25 gives +2.5.</summary>
+        public double Multiplier { get; set; } = 1;
+        /// <summary>Food only: how many kinds of food its ingredients must hold before it is made. 0 for none.</summary>
+        public int Kinds { get; set; }
     }
 
     /// <summary>How a blended good keeps its share map.</summary>

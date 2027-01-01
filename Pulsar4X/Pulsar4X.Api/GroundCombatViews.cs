@@ -178,6 +178,8 @@ public sealed record GroundComponentView(string Id, string Name, GroundPartKind 
     public bool Observer { get; init; }
     /// <summary>For equipment: what it holds for others.</summary>
     public double SupplyPoints { get; init; }
+    /// <summary>For equipment: kilograms of food and water, for people only.</summary>
+    public double RationsKg { get; init; }
     /// <summary>For equipment: how many people it lets a medic look after, and how many vehicles a mechanic.</summary>
     public double MedicalCare { get; init; }
     public double RepairSkill { get; init; }
@@ -565,6 +567,12 @@ public sealed record GroundArmyView(int Id, string Name, int BodyId, string Body
     public bool Yours { get; init; }
     /// <summary>What it is about where it goes, or where it stands.</summary>
     public GroundMission Mission { get; init; }
+    /// <summary>The colony of its own faction that it is the garrison of, as control over that counts it, or fights inside to hold; -1 for one in the field.</summary>
+    public int GarrisonId { get; init; } = -1;
+    /// <summary>Whether it is a garrison, and where, or what it does in the field, in a few words: "Garrisoned at Red Coast Base", "In the field, on the march".</summary>
+    public string Station { get; init; } = "";
+    /// <summary>For a garrison with orders to defend, which of its groups hold positions outside the colony, or would against an attack, and which the inside. Empty for any other army.</summary>
+    public string Defence { get; init; } = "";
     /// <summary>It is on the road, to the last point of <see cref="Route"/>.</summary>
     public bool Marching { get; init; }
     /// <summary>Where it marches to, or will when it has mustered. Its own place when it goes nowhere.</summary>
@@ -631,13 +639,34 @@ public enum GroundPosture
     Withdraw,
 }
 
+/// <summary>What a battle is about, by how the armies met.</summary>
+public enum GroundBattleType
+{
+    /// <summary>For a place on the field: at a colony, against an army that is dug in, at a landing. All battles from before there were other types are this.</summary>
+    Objective,
+    /// <summary>Two armies met in the open: one looks for the other.</summary>
+    SearchAndDestroy,
+    /// <summary>An army caught one that was on its way out.</summary>
+    Pursuit,
+}
+
+/// <param name="Name">For the player, and with <paramref name="Goal"/> what each side is to do in it.</param>
+/// <param name="HasObjective">There is a place on the field that both want. When not, the clash's objective is only the middle of the field.</param>
+public sealed record GroundBattleTypeView(GroundBattleType Type, string Name, string Goal, bool HasObjective)
+{
+    public static readonly GroundBattleTypeView Unknown = new(GroundBattleType.Objective, "", "", true);
+}
+
 /// <param name="YourSide">0 or 1, or null for one who only looks on.</param>
 /// <param name="Next">When its window next opens or closes; null when it is over.</param>
 /// <param name="Clashes">Those that have been fought: each can be played back.</param>
 /// <param name="Notes">What its log tells besides them.</param>
 /// <param name="Supporters">Your ships with orders to support it.</param>
 public sealed record GroundBattleView(int Id, string Name, string SystemId, int BodyId, string BodyName, IReadOnlyList<string> SideNames, int? YourSide, bool Over, string State,
-    bool WindowOpen, DateTime? Next, IReadOnlyList<GroundClashSummary> Clashes, IReadOnlyList<string> Notes, IReadOnlyList<string> Supporters);
+    bool WindowOpen, DateTime? Next, IReadOnlyList<GroundClashSummary> Clashes, IReadOnlyList<string> Notes, IReadOnlyList<string> Supporters)
+{
+    public GroundBattleTypeView Type { get; init; } = GroundBattleTypeView.Unknown;
+}
 
 /// <param name="Text">What came of it, a line for each side.</param>
 public sealed record GroundClashSummary(int Index, DateTime Opened, string Text);
@@ -710,6 +739,9 @@ public sealed record GroundClashView(int BattleId, int Clash, DateTime Opened, d
 
     /// <summary>How many beats it has.</summary>
     public int Beats => Math.Max(0, Frames.Count - 1);
+
+    /// <summary>The type of its battle.</summary>
+    public GroundBattleTypeView Type { get; init; } = GroundBattleTypeView.Unknown;
 
     /// <summary>Where each army in it came onto the map, and leaves it when it falls back.</summary>
     public IReadOnlyList<GroundHomeView> Homes { get; init; } = Array.Empty<GroundHomeView>();
@@ -877,12 +909,14 @@ public sealed record GroundGroupView(int Id, string Name, string Design, int Sid
 /// <param name="Mood">Steady, shaken, routing or broken.</param>
 /// <param name="DugIn">0 to 3; the part after the point is work on the next level.</param>
 /// <param name="Members">By design and condition.</param>
-/// <param name="Ammo">Rounds by name, supply points, and fuel in kilograms.</param>
+/// <param name="Ammo">Rounds by name, supply points, and fuel and rations in kilograms.</param>
 public sealed record GroundGroupFrame(double XM, double YM, double FacingDeg, bool OnMap, bool Spotted, bool Withdrawn, int Fit, double Suppression, double Morale, double DugIn,
     string Mood, string Action, IReadOnlyList<GroundCountView> Members, IReadOnlyList<GroundCountView> Ammo)
 {
     /// <summary>What it did in the beat that ends with this frame.</summary>
     public GroundMotion Motion { get; init; }
+    /// <summary>It has laid down its arms, and is out of the fight where it stands.</summary>
+    public bool Surrendered { get; init; }
     /// <summary>The transport it sits in, by its place in <see cref="GroundClashView.Groups"/>, or -1. It is not on the map then.</summary>
     public int RidesIn { get; init; } = -1;
     /// <summary>How many soldiers sit in it.</summary>

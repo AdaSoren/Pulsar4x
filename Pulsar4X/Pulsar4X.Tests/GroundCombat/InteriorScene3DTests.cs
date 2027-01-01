@@ -201,10 +201,19 @@ public class InteriorScene3DTests
         window.Open(_colonyId);
         screen.Frame(3);
         Assert.That(field.Scene.Groups, Has.Count.GreaterThan(0));
+        // Item 64 R4 fix 3: the siege is now fought on the Dune Front Dome's saved terrain layout, where the defenders' cover and separate
+        // buildings change the result from Captured to Held. The player attacked and lost, so the colony is not theirs and there is no
+        // "as it is now" picture for them: the window stays on the fight. Seen by its owner, as it is now it shows no fight.
+        Assert.That(_colony.Now, Is.Null, "the attacker who lost does not see the colony as it is now");
         window.Open(_colonyId, now: true);
         screen.Frame(3);
-        Assert.That(field.Scene.Groups, Is.Empty, "as it is now, without the fight");
+        Assert.That(field.Scene.Groups, Has.Count.GreaterThan(0), "so the fight stays in the window");
         window.SetActive(false);
+        var colony = _game.Systems.SelectMany(s => s.GetAllEntitiesWithDataBlob<ColonyInfoDB>()).Single(c => c.Id == _colonyId);
+        Assert.That(colony.FactionOwnerID, Is.Not.EqualTo(_faction), "held by its defenders");
+        var now = new Pulsar4X.Engine.Api.GroundInteriorProjector(_game).Interior(colony.FactionOwnerID, _colonyId).Now;
+        Assert.That(now, Is.Not.Null, "its owner sees it as it is now");
+        Assert.That(now!.Groups, Is.Empty, "as it is now, without the fight");
         ImGui.GetIO().AddMousePosEvent(-1, -1);
     }
 
@@ -302,5 +311,77 @@ public class InteriorScene3DTests
             }
         }
         window.SetActive(false);
+    }
+
+    /// <summary>
+    /// Item 64 round 3, slice 7: a siege with a saved layout draws its curved roads, their straight bridges and the terrain's rivers on the
+    /// ground, where the rooms' centres put the layout, and the scene still paints cleanly with turned rooms.
+    /// </summary>
+    [Test]
+    public void TheSiegeGround_DrawsTheSavedCurvedRoadsBridgesAndRivers()
+    {
+        var rooms = _colony.Rooms;
+        double x0 = rooms.Min(r => r.XM), x1 = rooms.Max(r => r.XM), y = rooms.Average(r => r.YM);
+        // A road bending round below the rooms, a bridge on it, and a river across it.
+        var road = new[] { new ColonyPointView(x0 - 40, y - 60), new ColonyPointView((x0 + x1) / 2, y - 90), new ColonyPointView(x1 + 40, y - 60) };
+        var bridge = new ColonyBridgeView(new ColonyPointView((x0 + x1) / 2 - 10, y - 90), new ColonyPointView((x0 + x1) / 2 + 10, y - 90));
+        var river = new[] { new ColonyPointView((x0 + x1) / 2, y - 200), new ColonyPointView((x0 + x1) / 2 + 5, y - 90), new ColonyPointView((x0 + x1) / 2, y + 200) };
+        var view = _colony with
+        {
+            Rooms = rooms.Select(r => r with { HeadingRad = 0.6 }).ToList(),
+            Ways = new[] { new ColonyWayView("way-0", "Road", 8, road, new[] { bridge }, null, null) },
+            Rivers = new[] { new ColonyWaterLineView("River", 12, river) },
+        };
+        var scene = new InteriorScene3D(view);
+        var layout = new InteriorLayout(view, default, new Vector2(scene.Relief.LengthM, scene.Relief.WidthM));
+
+        var (line, half) = layout.LineFromMetres(road, 4);
+        Assert.That(line, Has.Length.EqualTo(3), "the road's bend is kept");
+        Assert.That(line[1], Is.EqualTo(layout.FromMetres(road[1].X, road[1].Y)));
+        Assert.That(half, Is.GreaterThanOrEqualTo(1.5f));
+        Assert.That(InteriorLayout.Near((line[0] + line[1]) / 2, line, half), Is.True, "on the road between its first two points");
+        Assert.That(InteriorLayout.Near(line[1] + new Vector2(0, 10 * half + 10), line, half), Is.False, "well off it");
+
+        var player = new InteriorPlayer(view);
+        player.Seek(0);
+        scene.Paint(360, 240, player, null, 0, -1);
+        Assert.That(scene.Picture.Pixels.Distinct().Count(), Is.GreaterThan(1000));
+    }
+
+    /// <summary>
+    /// Item 64 R3 follow-up B: a facility room turned on the colony's saved layout is drawn turned at its <c>HeadingRad</c>: its plan shape's
+    /// corners and walls run at that angle (the plan's y runs south, so the other way round there), it holds what is inside its turned walls
+    /// and not a corner of its unturned box, its floor edge in the picture is turned too, and the scene paints cleanly.
+    /// </summary>
+    [Test]
+    public void ATurnedFacilityRoom_IsDrawnTurnedAtItsSavedHeading()
+    {
+        const double heading = 0.6;
+        var view = _colony with { Rooms = _colony.Rooms.Select(r => r with { HeadingRad = heading }).ToList() };
+        var scene = new InteriorScene3D(view);
+        var layout = new InteriorLayout(view, default, new Vector2(scene.Relief.LengthM, scene.Relief.WidthM));
+
+        foreach (var room in view.Rooms)
+        {
+            var shape = layout.Rooms[room.Id];
+            Assert.That(shape.Turn, Is.EqualTo(-(float)heading).Within(1e-6f), room.Name);
+            var corners = shape.Corners();
+            var along = corners[1] - corners[0];
+            Assert.That(MathF.Atan2(along.Y, along.X), Is.EqualTo(-(float)heading).Within(1e-4f), $"{room.Name}: its first wall runs at the heading");
+            Assert.That(Vector2.Distance(corners[0], corners[2]), Is.EqualTo(2 * shape.Half.Length()).Within(1e-2f), $"{room.Name}: turned, not stretched");
+            Assert.That(shape.Contains(shape.Centre), Is.True);
+            Assert.That(corners.All(c => shape.Contains(Vector2.Lerp(shape.Centre, c, 0.98f))), Is.True, $"{room.Name}: inside its turned corners");
+            Assert.That(shape.Contains(shape.Centre + shape.Half * 0.99f), Is.False, $"{room.Name}: not the corner of its unturned box");
+            Assert.That(Vector2.Distance(shape.Edge(along), shape.Centre), Is.EqualTo(shape.Half.X).Within(1e-2f), $"{room.Name}: its edge along its length");
+
+            var (from, to) = scene.NearEdge(room.Id);
+            var edge = Vector2.Normalize(new Vector2(to.X - from.X, to.Y - from.Y));
+            Assert.That(MathF.Min(MathF.Abs(edge.X), MathF.Abs(edge.Y)), Is.GreaterThan(0.3f), $"{room.Name}: its floor edge in the picture is turned");
+        }
+
+        var player = new InteriorPlayer(view);
+        player.Seek(0);
+        scene.Paint(360, 240, player, null, 0, -1);
+        Assert.That(scene.Picture.Pixels.Distinct().Count(), Is.GreaterThan(1000));
     }
 }

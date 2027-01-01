@@ -24,6 +24,9 @@ namespace Pulsar4X.Client
         bool _autoInstall = QueueConstructionOnCompletion.Default;
         string? _queueRefusal;
         bool _scrollToDesign;
+        /// <summary>What is installed at the place whose catalog is drawn this frame.</summary>
+        InstalledCounts _installed = new(null, null);
+        float _tileH = 88;
 
         private void ResetForms()
         {
@@ -47,21 +50,40 @@ namespace Pulsar4X.Client
             var line = place.Lines.First(l => l.Id == _lineId);
             var (colour, glyph) = LineLook(line);
 
+            float right = ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X;
             Kit.IconTile(glyph, colour, 44);
             ImGui.SameLine(0, 14);
             ImGui.BeginGroup();
             Kit.Title($"Add a job to {line.Name}", Kit.HeroPx);
+            float headerRight = ImGui.GetItemRectMax().X;
             if (ZeroGUi.LineBadge(line) is { Length: > 0 } badge)
             {
                 ImGui.SameLine(0, 10);
                 Kit.Pill(badge, Kit.Violet);
+                headerRight = ImGui.GetItemRectMax().X;
                 Kit.Tip(ZeroGUi.LineTip(line));
             }
             ImGui.SetCursorPosY(ImGui.GetCursorPosY() - 6);
             Kit.Small($"{place.Name} · {LineRate(line):N0} industry pts/day · {line.Jobs.Count} job(s) already queued");
+            headerRight = Math.Max(headerRight, ImGui.GetItemRectMax().X);
+            // A yard's slip stands at the right of the header, or under the name where there is no room.
+            float slipX = 0;
             if (line.IsShipyard)
-                LaunchLimitUi.DrawSlip(line.SlipSize, YardLimit(place, line));
+            {
+                slipX = right - LaunchLimitUi.SlipWidth(line.SlipSize);
+                if (slipX < headerRight + 12)
+                {
+                    slipX = 0;
+                    LaunchLimitUi.DrawSlip(line.SlipSize, YardLimit(place, line));
+                }
+            }
             ImGui.EndGroup();
+            if (slipX > 0)
+            {
+                ImGui.SameLine(slipX - ImGui.GetWindowPos().X);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 8);
+                LaunchLimitUi.DrawSlip(line.SlipSize, YardLimit(place, line));
+            }
 
             if (line.Constructibles.Count == 0)
             {
@@ -127,6 +149,7 @@ namespace Pulsar4X.Client
                             || d.ComponentType.Contains(search, StringComparison.CurrentCultureIgnoreCase))
                 .ToList();
             var chosen = line.Constructibles.FirstOrDefault(d => d.DesignId == _designId);
+            _installed = InstalledCounts.At(place.Entity, _uiState.GameClient?.Galaxy);
 
             // With a design chosen, the grid scrolls on its own above its panel, so the panel and its Queue button stay in view.
             if (chosen != null)
@@ -155,6 +178,8 @@ namespace Pulsar4X.Client
             float gridW = ImGui.GetContentRegionAvail().X;
             int columns = Math.Max(1, (int)((gridW + 10) / 230));
             float tileW = (gridW - (columns - 1) * 10) / columns;
+            // Facilities carry a line for how many are installed here.
+            _tileH = designs.Any(InstalledCounts.IsFacility) ? 104 : 88;
             for (int i = 0; i < designs.Count; i++)
             {
                 if (i % columns != 0)
@@ -165,7 +190,7 @@ namespace Pulsar4X.Client
 
         private void DesignTile(ProductionLineView line, ConstructibleItemView design, float width, Vector4 colour)
         {
-            var size = new Vector2(width, 88);
+            var size = new Vector2(width, _tileH);
             bool selected = design.DesignId == _designId;
             bool clicked = Kit.BeginTile("##design-" + design.DesignId, size, out var min, out _, selected);
             if (TutorialHighlight.On)
@@ -198,9 +223,16 @@ namespace Pulsar4X.Client
             // The zero-G tag stands at the right of the second row.
             string tag = ZeroGUi.RecipeTag(line, design);
             float tagW = tag.Length > 0 ? Kit.Measure(tag, Kit.SmallPx).X + 8 : 0;
-            Kit.TextFit(min + new Vector2(14, 31), sub, inner - tagW, Kit.Faint, Kit.SmallPx);
+            // A ship says what it weighs, to set against the slip limit above; red when that is too much for it.
+            bool ship = design.IsShipDesign && design.Mass > 0;
+            Kit.TextFit(min + new Vector2(14, 31), ship ? LaunchLimitUi.Tonnes(design.Mass) : sub, inner - tagW,
+                !ship ? Kit.Faint : design.OverSlip ? Kit.Danger : Kit.Muted, ship ? Kit.BodyPx : Kit.SmallPx);
             if (tag.Length > 0)
                 Kit.TextAt(min + new Vector2(width - 14 - tagW + 8, 31), tag, line.IsZeroG ? Kit.Violet : Kit.Faint, Kit.SmallPx);
+
+            if (InstalledCounts.IsFacility(design))
+                Kit.TextFit(min + new Vector2(14, 49), _installed.Text(design.DesignId), inner,
+                    _installed.Count(design.DesignId) > 0 ? Kit.Accent : Kit.Faint, Kit.SmallPx);
 
             // Bottom row: how long one takes, and in the right corner whether the inputs for one are here.
             var row = min + new Vector2(14, size.Y - 14 - Kit.SmallPx);
@@ -233,7 +265,7 @@ namespace Pulsar4X.Client
         /// A design on hover: what it is in a sentence, its inputs for one as bars (the short ones first), and what queueing it
         /// means now. The whole description is in the panel that a click opens.
         /// </summary>
-        private static void DesignTip(ProductionLineView line, ConstructibleItemView design)
+        private void DesignTip(ProductionLineView line, ConstructibleItemView design)
         {
             string kind = design.TemplateName.Length > 0 && design.TemplateName != design.Name ? design.TemplateName : Category(design);
             if (!Kit.BeginBarTip(kind, design.Name, null, Kit.TitlePx, Gist(design.Description)))
@@ -251,6 +283,13 @@ namespace Pulsar4X.Client
             }
             if (inputs.Count > shown)
                 Kit.Small($"and {inputs.Count - shown} more" + (inputs.Skip(shown).All(c => c.Available >= c.PerUnit) ? ", all here" : ""), Kit.Faint);
+            if (InstalledCounts.IsFacility(design))
+            {
+                Kit.Rule(2);
+                Kit.TipRow("Installed here", $"{_installed.Count(design.DesignId):N0}", Kit.Text, Kit.Text);
+                if (_installed.OthersText(design.DesignId, design.TemplateName) is { Length: > 0 } others)
+                    Kit.Wrapped(others, Kit.Muted, Kit.SmallPx, 300);
+            }
             EfficiencyRows(design);
             Kit.EndBarTip(DesignAdvice(design), DesignFacts(line, design));
         }
@@ -307,6 +346,8 @@ namespace Pulsar4X.Client
                 return ObsoleteDesignUi.QueueRefusal;
             if (design.OverSlip)
                 return Gist(design.SlipReason); // the climb that sets it is on the yard
+            if (design.WaitReason.Length > 0)
+                return "The job will wait. " + design.WaitReason + ".";
             var missing = design.Costs.Where(c => c.Available < c.PerUnit).ToList();
             if (missing.Count == 0)
                 return design.Costs.Count == 0 ? "Needs no inputs." : "Everything for one is here.";
@@ -355,6 +396,11 @@ namespace Pulsar4X.Client
             // Left: what it is, and how many.
             ImGui.BeginGroup();
             GoodInspectorWindow.Link(design.DesignId, design.Name, entityId, px: 20, width: left - 10);
+            if (InstalledCounts.IsFacility(design))
+            {
+                Kit.Small($"{_installed.Text(design.DesignId)} at {place.Name}", _installed.Count(design.DesignId) > 0 ? Kit.Accent : Kit.Muted);
+                Kit.Tip(_installed.Tip(design.DesignId, design.TemplateName));
+            }
             if (design.Description.Length > 0)
                 Kit.WrappedFit(design.Description, left - 14, 4, Kit.Muted, Kit.SmallPx);
             if (ZeroGUi.RecipeNote(line, design) is { Length: > 0 } zeroG)
@@ -398,6 +444,8 @@ namespace Pulsar4X.Client
                     : cost.CanProduce ? "Make it here, bring it in, or buy it. The job waits for it, taking it as it arrives."
                     : "Nothing here can make it: bring it in or buy it. The job waits for it.", cost.ItemId, entityId);
             }
+            if (design.WaitReason.Length > 0)
+                Kit.Wrapped(design.WaitReason + ". The job will wait until the mix is right.", Kit.Warning, Kit.SmallPx, rightW);
             if (design.Automated)
                 Kit.Small(CrewRules.AutomatedState);
             else if (design.CrewRequired > 0)

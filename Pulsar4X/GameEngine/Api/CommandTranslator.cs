@@ -55,6 +55,7 @@ namespace Pulsar4X.Engine.Api
                 [typeof(SetFactionGrantCommand)] = TranslateSetFactionGrant,
                 [typeof(SetEventHaltCommand)] = TranslateSetEventHalt,
                 [typeof(SetContactPauseCommand)] = TranslateSetContactPause,
+                [typeof(NameSystemCommand)] = TranslateNameSystem,
                 [typeof(SetContactTrackCommand)] = TranslateContactTrack,
                 [typeof(SetContactRangeAlertCommand)] = TranslateContactTrack,
                 [typeof(MarkCommsReadCommand)] = TranslateComms,
@@ -62,6 +63,8 @@ namespace Pulsar4X.Engine.Api
                 [typeof(StartTutorialCommand)] = TranslateComms,
                 [typeof(AdvanceTutorialCommand)] = TranslateComms,
                 [typeof(SkipTutorialCommand)] = TranslateComms,
+                [typeof(FinishTutorialLessonCommand)] = TranslateComms,
+                [typeof(SkipTutorialLessonCommand)] = TranslateComms,
                 [typeof(PostCommsPreviewCommand)] = TranslateComms,
                 [typeof(SetMarketPolicyCommand)] = TranslateSetMarketPolicy,
                 [typeof(ClearMarketPolicyCommand)] = TranslateClearMarketPolicy,
@@ -127,6 +130,7 @@ namespace Pulsar4X.Engine.Api
                 [typeof(ClearStockRuleCommand)] = TranslateClearStockRule,
                 [typeof(SetStockRangeCommand)] = TranslateSetStockRange,
                 [typeof(SetAdminManagesWarehouse)] = TranslateSetAdminManagesWarehouse,
+                [typeof(ResetStockRuleToAdminCommand)] = TranslateResetStockRuleToAdmin,
                 [typeof(SetPowerPriorityCommand)] = TranslateSetPowerPriority,
                 [typeof(SetShipPowerPriorityCommand)] = TranslateSetShipPowerPriority,
                 [typeof(SetSurfaceLinkCommand)] = TranslateSetSurfaceLink,
@@ -393,6 +397,23 @@ namespace Pulsar4X.Engine.Api
             return CommandResult.Ok(Guid.NewGuid().ToString("N"));
         }
 
+        private CommandResult TranslateNameSystem(Entity faction, Entity commanded, GameCommand command)
+        {
+            var named = (NameSystemCommand)command;
+            if (commanded.Id != faction.Id)
+                return CommandResult.Reject("A system is named by the faction itself.");
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var info) || !info.KnownSystems.Contains(named.SystemId))
+                return CommandResult.Reject("We do not know that system.");
+            var system = _game.Systems.FirstOrDefault(s => s.ManagerID == named.SystemId);
+            if (system == null)
+                return CommandResult.Reject("We do not know that system.");
+            if (named.Name != null && named.Name.Trim().Length > NameSystemCommand.MaxNameLength)
+                return CommandResult.Reject($"A system name is at most {NameSystemCommand.MaxNameLength} characters.");
+
+            Pulsar4X.Galaxy.SystemNames.Answer(_game, faction.Id, info, system, named.Name);
+            return CommandResult.Ok(Guid.NewGuid().ToString("N"));
+        }
+
         private CommandResult TranslateSetContactPause(Entity faction, Entity commanded, GameCommand command)
         {
             var set = (SetContactPauseCommand)command;
@@ -438,6 +459,8 @@ namespace Pulsar4X.Engine.Api
                 StartTutorialCommand => Pulsar4X.Comms.TutorialDirector.Start(faction, now),
                 AdvanceTutorialCommand advance => Pulsar4X.Comms.TutorialDirector.Advance(faction, advance.StepId, now),
                 SkipTutorialCommand => Pulsar4X.Comms.TutorialDirector.Skip(faction),
+                FinishTutorialLessonCommand finish => Pulsar4X.Comms.TutorialLessons.Finish(faction, finish.LessonId),
+                SkipTutorialLessonCommand skipLesson => Pulsar4X.Comms.TutorialLessons.Skip(faction, skipLesson.LessonId),
                 _ => $"Unsupported command: {command.GetType().Name}",
             };
             return refusal == null ? CommandResult.Ok(Guid.NewGuid().ToString("N")) : CommandResult.Reject(refusal);
@@ -1926,7 +1949,8 @@ namespace Pulsar4X.Engine.Api
             if (!jumpPointDB.IsDiscovered.Contains(faction.Id))
                 return CommandResult.Reject("Jump point has not been discovered by the faction.");
 
-            if (!commanded.HasDataBlob<FleetDB>() && IsEmptyChairShip(commanded))
+            // Any ship jumps on its own action list, captain or not: a fleet jump order on a ship never runs.
+            if (!commanded.HasDataBlob<FleetDB>() && commanded.HasDataBlob<Pulsar4X.Ships.ShipInfoDB>())
                 return PlotShipJump(commanded, jumpPoint, jumpPointDB);
 
             if (RejectGoalWithoutCaptain(commanded) is { } rejected)
@@ -2395,6 +2419,8 @@ namespace Pulsar4X.Engine.Api
             var thrust = (Pulsar4X.Api.NewtonThrustCommand)command;
             if (!commanded.TryGetDataBlob<Pulsar4X.Movement.NewtonThrustAbilityDB>(out var thrustAbility))
                 return CommandResult.Reject("The entity has no newtonian thrust ability.");
+            if (thrustAbility.ThrustInNewtons <= 0 || thrustAbility.FuelBurnRate <= 0)
+                return CommandResult.Reject("The ship has no working reaction drives.");
             if (!commanded.TryGetDataBlob<MassVolumeDB>(out var massVolume))
                 return CommandResult.Reject("The entity has no mass data.");
 
@@ -2945,22 +2971,32 @@ namespace Pulsar4X.Engine.Api
         private CommandResult TranslateSetStockRule(Entity faction, Entity commanded, GameCommand command)
         {
             var set = (SetStockRuleCommand)command;
-            var refusal = Pulsar4X.Logistics.StockRules.Set(commanded, set.CargoId, set.Min, set.Max);
-            return refusal == null ? CommandResult.Ok(Guid.NewGuid().ToString("N")) : CommandResult.Reject(refusal);
+            return StockRuleResult(commanded, Pulsar4X.Logistics.StockRules.Set(commanded, set.CargoId, set.Min, set.Max));
         }
 
         private CommandResult TranslateSetStockRange(Entity faction, Entity commanded, GameCommand command)
         {
             var set = (SetStockRangeCommand)command;
-            var refusal = Pulsar4X.Logistics.StockRules.SetRange(commanded, set.CargoId, set.MarketMin, set.IndustryMin, set.IndustryMax, set.MarketMax);
-            return refusal == null ? CommandResult.Ok(Guid.NewGuid().ToString("N")) : CommandResult.Reject(refusal);
+            return StockRuleResult(commanded, Pulsar4X.Logistics.StockRules.SetRange(commanded, set.CargoId, set.MarketMin, set.IndustryMin, set.IndustryMax, set.MarketMax));
         }
 
         private CommandResult TranslateSetAdminManagesWarehouse(Entity faction, Entity commanded, GameCommand command)
         {
             var set = (SetAdminManagesWarehouse)command;
-            var refusal = Pulsar4X.Logistics.StockRules.SetAdminManagesWarehouse(commanded, set.Enabled);
-            return refusal == null ? CommandResult.Ok(Guid.NewGuid().ToString("N")) : CommandResult.Reject(refusal);
+            return StockRuleResult(commanded, Pulsar4X.Logistics.StockRules.SetAdminManagesWarehouse(commanded, set.Enabled));
+        }
+
+        private CommandResult TranslateResetStockRuleToAdmin(Entity faction, Entity commanded, GameCommand command)
+            => StockRuleResult(commanded, Pulsar4X.Logistics.WarehouseAdmin.Reset(commanded, ((ResetStockRuleToAdminCommand)command).CargoId));
+
+        // A changed Make may pause or resume a passive producer, and with it that producer's power draw.
+        private static CommandResult StockRuleResult(Entity commanded, string? refusal)
+        {
+            if (refusal != null)
+                return CommandResult.Reject(refusal);
+            if (Pulsar4X.Logistics.StockRules.UsesPlayerStockRules(commanded))
+                Pulsar4X.Energy.ColonyPowerProcessor.RefreshIfIdleStateChanged(commanded);
+            return CommandResult.Ok(Guid.NewGuid().ToString("N"));
         }
 
         // A direct write, like the stock rules: the order only changes who gets the power.
@@ -3020,7 +3056,7 @@ namespace Pulsar4X.Engine.Api
             if (refusal != null)
                 return CommandResult.Reject(refusal);
             Pulsar4X.Logistics.StockRules.Clear(commanded, clear.CargoId);
-            return CommandResult.Ok(Guid.NewGuid().ToString("N"));
+            return StockRuleResult(commanded, null);
         }
 
         // A ship bridge is not a colony chair. Extra posts are not listed.
@@ -3413,7 +3449,7 @@ namespace Pulsar4X.Engine.Api
             if (!factionInfo.Data.Armor.TryGetValue(save.ArmorId, out var armor))
                 return CommandResult.Reject($"Armor {save.ArmorId} not found.");
 
-            if (save.ArmorThickness < 0)
+            if (save.ArmorThickness < 0 || save.ArmorTopBottom < 0)
                 return CommandResult.Reject("Armor thickness cannot be negative.");
 
             if (save.SupportMaterialId != null && !factionInfo.Data.Armor.ContainsKey(save.SupportMaterialId))
@@ -3540,10 +3576,10 @@ namespace Pulsar4X.Engine.Api
                     // been built is kept as it is and the edit becomes a new design, which starts at version 0.
                     // An obsolete-only change, or no change, stays in place.
                     if (Pulsar4X.Ships.ShipDesignEdit.SavesAsCopy(stored, save.Name, components,
-                            armor, save.ArmorThickness, save.Tanker, save.Station, hull))
+                            armor, save.ArmorThickness, save.Tanker, save.Station, hull, save.ArmorTopBottom))
                     {
                         string copyName = Pulsar4X.Ships.ShipDesignEdit.CopyName(factionInfo.ShipDesigns.Values, stored, save.Name);
-                        design = new Pulsar4X.Ships.ShipDesign(factionInfo, copyName, components, (armor, save.ArmorThickness));
+                        design = new Pulsar4X.Ships.ShipDesign(factionInfo, copyName, components, (armor, save.ArmorThickness), armorTopBottom: save.ArmorTopBottom);
                         design.DesignVersion = 0;
                     }
                     else
@@ -3552,11 +3588,12 @@ namespace Pulsar4X.Engine.Api
                         design.Name = save.Name;
                         design.Components = components;
                         design.Armor = (armor, save.ArmorThickness);
+                        design.ArmorTopBottom = save.ArmorTopBottom;
                     }
                 }
                 else
                 {
-                    design = new Pulsar4X.Ships.ShipDesign(factionInfo, save.Name, components, (armor, save.ArmorThickness));
+                    design = new Pulsar4X.Ships.ShipDesign(factionInfo, save.Name, components, (armor, save.ArmorThickness), armorTopBottom: save.ArmorTopBottom);
                 }
 
                 design.IsObsolete = save.IsObsolete;
@@ -4393,8 +4430,8 @@ namespace Pulsar4X.Engine.Api
                 ArmyRaising.Pay(commanded, cost);
                 muster = cost.MusterTime(raising);
             }
-            var army = reinforced != null ? Reinforcements.Raise(commanded, reinforced, groups, muster)
-                : GroundArmies.Raise(commanded, raise.Name.Trim(), groups, (ArmyPosture)raise.Posture, muster);
+            var army = reinforced != null ? Reinforcements.Raise(commanded, reinforced, groups, muster, raise.Formations)
+                : GroundArmies.Raise(commanded, raise.Name.Trim(), groups, (ArmyPosture)raise.Posture, muster, raise.Formations);
             return CommandResult.Ok(army.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 

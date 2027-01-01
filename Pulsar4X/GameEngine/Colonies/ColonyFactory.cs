@@ -150,6 +150,8 @@ namespace Pulsar4X.Colonies
             systemBody.Manager.AddEntity(colonyEntity, blobs);
             ColonySites.Place(colonyEntity, colonyBlueprint.LatitudeDeg, colonyBlueprint.LongitudeDeg);
             factionInfo.Colonies.Add(colonyEntity);
+            factionInfo.HasHeldColony = true;
+            factionInfo.IsDormant = false;
             if (!faction.TryGetDataBlob<FactionOwnerDB>(out var factionOwnerDB)) throw new KeyNotFoundException(nameof(FactionOwnerDB));
             factionOwnerDB.SetOwned(colonyEntity);
 
@@ -263,6 +265,8 @@ namespace Pulsar4X.Colonies
             // Multi-faction phase 5: staff start at min(population, required).
             Workforce.Ensure(colonyEntity);
             ColonyNeeds.Ensure(colonyEntity);
+            // Its saved layout: a player's colony at founding, another faction's on first use.
+            Pulsar4X.Colonies.Layout.ColonyLayouts.Found(colonyEntity);
             // Every market office has a (possibly empty) policy: the player's starts empty (warehouse phase 2, E3).
             if (colonyEntity.HasDataBlob<LogiBaseDB>() && !colonyEntity.HasDataBlob<ColonyMarketPolicyDB>())
                 colonyEntity.SetDataBlob(new ColonyMarketPolicyDB());
@@ -602,6 +606,8 @@ namespace Pulsar4X.Colonies
             ColonySites.Place(colonyEntity, null, null);
             if (!factionEntity.TryGetDataBlob<FactionInfoDB>(out var factionInfo)) throw new KeyNotFoundException(nameof(FactionInfoDB));
             factionInfo.Colonies.Add(colonyEntity);
+            factionInfo.HasHeldColony = true;
+            factionInfo.IsDormant = false;
             if (!factionEntity.TryGetDataBlob<FactionOwnerDB>(out var factionEntityFactionOwnerDB)) throw new KeyNotFoundException(nameof(FactionOwnerDB));
             factionEntityFactionOwnerDB.SetOwned(colonyEntity);
 
@@ -622,6 +628,8 @@ namespace Pulsar4X.Colonies
             SensorProfileTools.SetColonyEmissions(colonyEntity);
             Workforce.Ensure(colonyEntity);
             ColonyNeeds.Ensure(colonyEntity);
+            // Its saved layout: a player's colony at founding, another faction's on first use.
+            Pulsar4X.Colonies.Layout.ColonyLayouts.Found(colonyEntity);
 
             return colonyEntity;
         }

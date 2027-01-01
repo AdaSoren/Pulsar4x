@@ -325,7 +325,7 @@ Recipes for 100 kg, in kg:
 What uses them:
 
 - Site-built mines, factories, refineries, warehouses, farms, smelters, chemical plants and burning power plants take no Control Units, and no site-built facility takes raw iron. `BootstrapOrderList.IsLocalBulk` leaves Structural Steel out of the haul.
-- The Mantle Mine, Seabed Mine, Spice Harvester and the surveyors each have a recipe of their own.
+- The Mantle Mine, Seabed Mine and the surveyors each have a recipe of their own.
 - Magnet Coils: ion and plasma engines, warp, jump and FTL drives, railgun, fusion reactor, gravitational surveyor.
 - Advanced Control Units: lasers, beam fire control, active sensors, surveyors, plasma engine, warp, jump and FTL drives, fusion reactor.
 - Heat-Resistant Alloy: nuclear thermal and plasma engines, liquid missile engines, both kinds of reactor.
@@ -344,3 +344,5 @@ Between them the blocs sell every ore the player has a small stock of and no min
 | Euro Consortium | high technology | rare earths, tungsten, electronics, Control Units | aluminium, copper |
 
 The player's own mines give iron, aluminium and copper, and all three have a buyer, as does Structural Steel. Rates are `OutputPerDayPerMillion` in both `colonies.json` files; keep the two in step.
+
+Since the blocs stopped chasing a farm (30 Dec 2026), their own use is what buys iron and copper. Sino-Pacific's 5 t of iron a day was filled from the other blocs' spare piles until about day 70, and the 0.5 t of copper a day that Sino-Pacific and Euro Consortium used only matched what Americas Compact's mines give. Euro Consortium now uses 4 t of iron a day for its own upkeep, and copper use is 1 t a day at Euro Consortium and 0.75 t at Sino-Pacific, so both are bought from about day 20 to 30 on.

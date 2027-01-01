@@ -59,7 +59,7 @@ namespace Pulsar4X.Engine.Api
                     Badge = $"~{melt:0.###} cr/u · " + BlendMath.Summary(mix, Short),
                 };
             }
-            if (good.UniqueID == BlendMath.FoodId)
+            if (good.UniqueID == BlendMath.FoodId || CivilianTiers.IsFood(good))
             {
                 foreach (var (id, share) in mix.OrderByDescending(m => m.Value))
                     shares.Add(new BlendShareView(id, id, share));
@@ -154,7 +154,7 @@ namespace Pulsar4X.Engine.Api
                 if (!office.TryGetDataBlob<LogiBaseDB>(out var book)) throw new KeyNotFoundException(nameof(LogiBaseDB));
                 foreach (var good in blended)
                 {
-                    if (!book.Listings.TryGetValue(good!.UniqueID, out var listing) || listing.Relocation || listing.SellQuantity <= 0
+                    if (!book.Listings.TryGetValue(good!.UniqueID, out var listing) || listing.SellQuantity <= 0
                         || sellerInfo.Data.CargoGoods.GetAny(good.UniqueID) is not { } theirs)
                         continue;
                     long units = Math.Min(listing.SellQuantity, MarketBook.Stock(office, theirs));

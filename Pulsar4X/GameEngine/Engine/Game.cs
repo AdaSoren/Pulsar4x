@@ -155,6 +155,48 @@ namespace Pulsar4X.Engine
         [JsonProperty]
         public int LocalHumanFactionId { get; set; } = -1;
 
+        /// <summary>
+        /// True when <paramref name="factionId"/> is controlled by a human player: either <see cref="LocalHumanFactionId"/>
+        /// or any faction granted non-None access to a non-SpaceMaster player in <see cref="Players"/>.
+        /// </summary>
+        public bool IsHumanFaction(int factionId)
+        {
+            if (factionId < 0 || factionId == GameMasterFaction?.Id)
+                return false;
+            if (LocalHumanFactionId >= 0 && factionId == LocalHumanFactionId)
+                return true;
+            foreach (var player in Players)
+            {
+                if (player == SpaceMaster)
+                    continue;
+                if (player.AccessRoles.TryGetValue(factionId, out var role) && role != AccessRole.None)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// True when any faction in this game is human-controlled (<see cref="IsHumanFaction"/>). A headless game or a test
+        /// with no human keeps the rules that only make sense against a player (NPC wages, the faction brains) switched off.
+        /// </summary>
+        public bool HasHumanFaction
+        {
+            get
+            {
+                if (LocalHumanFactionId >= 0)
+                    return true;
+                foreach (var player in Players)
+                {
+                    if (player == SpaceMaster)
+                        continue;
+                    foreach (var (factionId, role) in player.AccessRoles)
+                        if (role != AccessRole.None && IsHumanFaction(factionId))
+                            return true;
+                }
+                return false;
+            }
+        }
+
         /// <summary>This game's own event bus. Not saved: subscribers attach again after a load.</summary>
         [JsonIgnore]
         public EventManager Events { get; } = new();
@@ -345,7 +387,7 @@ namespace Pulsar4X.Engine
             }
 
             Player? foundPlayer = Players.Find(player => player.ID == authToken?.PlayerID);
-            return foundPlayer?.IsTokenValid(authToken) != null ? foundPlayer : null;
+            return foundPlayer?.IsTokenValid(authToken) == true ? foundPlayer : null;
         }
 
         public GasBlueprint GetGasBySymbol(string symbol)
@@ -393,6 +435,7 @@ namespace Pulsar4X.Engine
         /// <summary>The save as plain (not indented, not compressed) json. Files are written by <see cref="SaveToFile"/>.</summary>
         public static string Save(Game game)
         {
+            DropTransferredGhosts(game);
             return JsonConvert.SerializeObject(game, SaveSettings());
         }
 
@@ -402,6 +445,7 @@ namespace Pulsar4X.Engine
         /// </summary>
         public static void Save(Game game, Stream output, bool compress = true)
         {
+            DropTransferredGhosts(game);
             using var target = compress ? new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true) : (Stream?)null;
             using var writer = new StreamWriter(target ?? output, new UTF8Encoding(false), 1 << 16, leaveOpen: true);
             using (var json = new JsonTextWriter(writer) { Formatting = Formatting.None, CloseOutput = false })
@@ -423,6 +467,98 @@ namespace Pulsar4X.Engine
 
         /// <summary>True when <paramref name="start"/> begins with the gzip magic bytes 1F 8B.</summary>
         public static bool IsGzip(ReadOnlySpan<byte> start) => start.Length >= 2 && start[0] == 0x1F && start[1] == 0x8B;
+
+        /// <summary>
+        /// Before a save is written: every system drops the entities it handed to another system and still holds until
+        /// its next removal pass. The clock often pauses when a jump ends, so a save made then would otherwise hold
+        /// those entities in both systems, and the tagged list that marks them is not saved.
+        /// </summary>
+        static void DropTransferredGhosts(Game game)
+        {
+            foreach (var mgr in game.GlobalManagerDictionary.Values.Distinct())
+                mgr.DropTransferredGhosts();
+        }
+
+        /// <summary>
+        /// Test only: writes a save the way saves were written before transferred ghosts were dropped on save, so the
+        /// load repair can be tested against a save that still holds them.
+        /// </summary>
+        internal static void SaveToFileKeepingTransferredGhosts(Game game, string path)
+        {
+            using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+            using var target = new GZipStream(file, CompressionLevel.Fastest, leaveOpen: true);
+            using var writer = new StreamWriter(target, new UTF8Encoding(false), 1 << 16, leaveOpen: true);
+            using var json = new JsonTextWriter(writer) { Formatting = Formatting.None, CloseOutput = false };
+            JsonSerializer.CreateDefault(SaveSettings()).Serialize(json, game);
+            writer.Flush();
+        }
+
+        /// <summary>
+        /// Load repair for saves written before <see cref="DropTransferredGhosts"/>: an entity held by more than one
+        /// manager is a transferred entity plus the copies left behind in the systems it left. It stays in the manager
+        /// it moved to, found from where its position parent is (a fleet, which has no position, from its flagship),
+        /// and the other managers drop it. Runs before entities are attached to their managers.
+        /// </summary>
+        static void RepairTransferredGhosts(Game game)
+        {
+            var managers = game.GlobalManagerDictionary.Values.Distinct().ToList();
+            var holders = new Dictionary<int, List<EntityManager>>();
+            foreach (var mgr in managers)
+                foreach (int id in mgr.HeldEntityIds())
+                {
+                    if (!holders.TryGetValue(id, out var list))
+                        holders[id] = list = new List<EntityManager>();
+                    list.Add(mgr);
+                }
+            if (!holders.Values.Any(l => l.Count > 1))
+                return;
+
+            foreach (var mgr in managers)
+                mgr.Game ??= game;
+
+            EntityManager? HomeOf(int id, int depth)
+            {
+                if (!holders.TryGetValue(id, out var held) || held.Count == 0 || depth > 8)
+                    return null;
+                if (held.Count == 1)
+                    return held[0];
+                var any = held[0];
+                if (any.TryGetDataBlob<Pulsar4X.Movement.PositionDB>(id, out var position) && position.Parent != null
+                    && position.Parent != Entity.InvalidEntity
+                    && holders.TryGetValue(position.Parent.Id, out var parentHeld))
+                {
+                    var match = held.Where(parentHeld.Contains).ToList();
+                    if (match.Count == 1)
+                        return match[0];
+                }
+                if (any.TryGetDataBlob<Pulsar4X.Fleets.FleetDB>(id, out var fleet))
+                {
+                    if (fleet.FlagShipID >= 0 && fleet.FlagShipID != id)
+                    {
+                        var flagHome = HomeOf(fleet.FlagShipID, depth + 1);
+                        if (flagHome != null && held.Contains(flagHome))
+                            return flagHome;
+                    }
+                    else if (held.Contains(game.GlobalManager))
+                    {
+                        // A fleet with no flagship waits on the global manager.
+                        return game.GlobalManager;
+                    }
+                }
+                return null;
+            }
+
+            foreach (var (id, held) in holders)
+            {
+                if (held.Count < 2) continue;
+                var home = HomeOf(id, 0);
+                if (home == null || !home.TryGetEntityById(id, out var entity))
+                    continue;
+                foreach (var mgr in held)
+                    if (!ReferenceEquals(mgr, home))
+                        mgr.DropLoadedGhost(entity);
+            }
+        }
 
         /// <summary>
         /// Loads a save from a seekable stream (a file or memory): gzip-compressed (magic 1F 8B) or plain json, told apart
@@ -471,6 +607,7 @@ namespace Pulsar4X.Engine
             {
                 // The game being read makes itself current as soon as it exists (ScopeIdsWhileLoading).
                 t_loading = true;
+                LoadGameSteps.Report(LoadGameSteps.ReadingSave);
                 loadedGame = read();
                 t_loading = previousLoading;
                 t_scope = loadedGame;
@@ -478,14 +615,19 @@ namespace Pulsar4X.Engine
                 // Manager is null until SetEntities. The host reads FactionInfoDB
                 // through Entity.TryGetDataBlob, so entities are attached before
                 // accept. Processor setup stays in Rehydrate, after accept succeeds.
+                LoadGameSteps.Report(LoadGameSteps.RestoringEntities);
+                RepairTransferredGhosts(loadedGame);
+
                 foreach (var mgr in loadedGame.GlobalManagerDictionary)
                     mgr.Value.SetEntities();
 
                 // Refuses a galaxy made by another generator version, and recomputes the unexplored galaxy from the seed.
+                LoadGameSteps.Report(LoadGameSteps.RebuildingGalaxy);
                 loadedGame.Galaxy?.AfterLoad(loadedGame);
 
                 accept?.Invoke(loadedGame);
 
+                LoadGameSteps.Report(LoadGameSteps.FinishingLoad);
                 Rehydrate(loadedGame);
             }
             finally

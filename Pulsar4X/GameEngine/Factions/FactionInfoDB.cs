@@ -44,6 +44,12 @@ namespace Pulsar4X.Factions
 
         public List<string> KnownSystems { get; internal set; } = new ();
 
+        /// <summary>
+        /// Generated systems our ships entered for the first time and the player has not yet named or waved through, oldest
+        /// first. The client offers one naming prompt at a time from the front (<see cref="Pulsar4X.Galaxy.SystemNames"/>).
+        /// </summary>
+        public List<string> SystemsToName { get; internal set; } = new ();
+
         [JsonIgnore]
         public ReadOnlyDictionary<string, List<Entity>> KnownJumpPoints => new (InternalKnownJumpPoints);
         [JsonProperty]
@@ -69,8 +75,6 @@ namespace Pulsar4X.Factions
         }
 
 
-        public List<Entity> KnownFactions { get; internal set; } = new ();
-
         /// <summary>
         /// This faction's stance toward another faction, keyed by that faction's entity id.
         /// A missing key means <see cref="FactionStance.Hostile"/>.
@@ -86,6 +90,14 @@ namespace Pulsar4X.Factions
 
         [PublicAPI]
         public List<Entity> Colonies { get; internal set; } = new ();
+
+        /// <summary>True once this faction has owned at least one colony; factions that never held a colony are never eliminated for having none.</summary>
+        [JsonProperty]
+        public bool HasHeldColony { get; internal set; }
+
+        /// <summary>True while an NPC faction has no colonies left but still has captured colonies under occupation that could rise up.</summary>
+        [JsonProperty]
+        public bool IsDormant { get; internal set; }
 
         /// <summary>
         /// True for a computer-run faction. It hires from its colonies' candidate pools on each refresh.
@@ -176,6 +188,10 @@ namespace Pulsar4X.Factions
         /// <summary>Last time the NPC ground-combat AI ran for this faction.</summary>
         [JsonProperty]
         public DateTime? LastGroundAiCheck { get; internal set; }
+
+        /// <summary>The bodies where the NPC ground-combat AI is outmatched and stays at home, by entity id, and until when at least.</summary>
+        [JsonProperty]
+        public Dictionary<int, DateTime> OutmatchedUntil { get; internal set; } = new();
 
         public SafeList<Entity> Commanders { get; internal set; } = new ();
 
@@ -278,7 +294,6 @@ namespace Pulsar4X.Factions
             Colonies = colonies;
             InternalComponentDesigns = componentDesigns;
             ShipDesigns = shipClasses;
-            KnownFactions = new List<Entity>();
             SetIndustryDesigns(componentDesigns, shipClasses);
             HaltsOnEvent.Add(EventType.OrdersHalt, true);
         }
@@ -289,7 +304,7 @@ namespace Pulsar4X.Factions
             Data = factionDB.Data;
             Species = new List<Entity>(factionDB.Species);
             KnownSystems = new List<string>(factionDB.KnownSystems);
-            KnownFactions = new List<Entity>(factionDB.KnownFactions);
+            SystemsToName = new List<string>(factionDB.SystemsToName);
             Stances = new Dictionary<int, FactionStance>(factionDB.Stances ?? new Dictionary<int, FactionStance>());
             Grants = new Dictionary<int, FactionGrants>(factionDB.Grants ?? new Dictionary<int, FactionGrants>());
             Colonies = new List<Entity>(factionDB.Colonies);
@@ -314,6 +329,7 @@ namespace Pulsar4X.Factions
             PendingHostileReactions = new Dictionary<int, DateTime>(factionDB.PendingHostileReactions ?? new Dictionary<int, DateTime>());
             NextGroundAiCheck = factionDB.NextGroundAiCheck;
             LastGroundAiCheck = factionDB.LastGroundAiCheck;
+            OutmatchedUntil = new Dictionary<int, DateTime>(factionDB.OutmatchedUntil);
             InternalKnownJumpPoints = new Dictionary<string, List<Entity>>(factionDB.KnownJumpPoints);
 
             ShipDesigns = new Dictionary<string, ShipDesign>(factionDB.ShipDesigns);

@@ -465,12 +465,22 @@ namespace Pulsar4X.Blueprints
         /// <summary>Equipment only: what it holds for others. A point is a kilogram of ammunition, spare parts, food or water. Fuel is not among them: tankers bring that.</summary>
         public double SupplyPoints { get; set; }
         /// <summary>
+        /// Equipment only: kilograms of food and water, of which a colony fills it up. They feed people and are never spent on ammunition or repairs
+        /// (<see cref="Pulsar4X.GroundCombat.GroundRations"/>). They are no <see cref="SupplyPoints"/>, so a fighting vehicle with them is no support vehicle.
+        /// </summary>
+        public double RationsKg { get; set; }
+        /// <summary>
         /// Equipment only: it makes its unit a medic, who can look after so many people. In a clash some of those who would die stay alive, but
         /// out of it, and losses shake their group less (<see cref="GroundCareRulesBlueprint"/>). After it more of the wounded come back.
         /// </summary>
         public double MedicalCare { get; set; }
         /// <summary>Equipment only: it makes its unit a mechanic, who can look after so many vehicles. As <see cref="MedicalCare"/>, for vehicles.</summary>
         public double RepairSkill { get; set; }
+        /// <summary>
+        /// Equipment only: kilograms of spice that it harvests in a day, out of battle on a body with a spice deposit, before the deposit's
+        /// accessibility (<see cref="Pulsar4X.GroundCombat.SpiceHarvesting"/>). A vehicle with it needs no gun.
+        /// </summary>
+        public double HarvestKgPerDay { get; set; }
         /// <summary>Worn armour only: a suit with air of its own. Its wearer can fight in a vacuum and in bad air.</summary>
         public bool Sealed { get; set; }
         /// <summary>Equipment only: the breaching charges it holds, for fights inside ships and buildings.</summary>
@@ -901,8 +911,39 @@ namespace Pulsar4X.Blueprints
         public double HoverMostClimb { get; set; } = 0.2;
         public double HoverMostCover { get; set; } = 0.5;
 
+        /// <summary>How an army looks for an enemy, or chases one.</summary>
+        public GroundSearchRulesBlueprint Search { get; set; } = new();
+
+        /// <summary>When a group in the open lays down its arms.</summary>
+        public GroundSurrenderRulesBlueprint Surrender { get; set; } = new();
+
         // ----- the battlefield -----
         public BattleTerrainRulesBlueprint Terrain { get; set; } = new();
+    }
+
+    /// <summary>How a side goes over the field in a battle without an objective. Saves and data from before there were any get these numbers.</summary>
+    public class GroundSearchRulesBlueprint
+    {
+        /// <summary>The most that lies between two groups that sweep side by side. When there are too few for the whole field they go over it in several strips.</summary>
+        public double LaneM { get; set; } = 500;
+        /// <summary>A sweeping group turns to an enemy that its side sees, or to where it last saw one, when that is no further away than this.</summary>
+        public double HuntWithinM { get; set; } = 2000;
+    }
+
+    /// <summary>
+    /// When a group in the open surrenders: its will to fight is gone, or it is shaken and starving, out of ammunition or cut off; an enemy with more will to fight is upon it; it cannot get away from him, and no steady
+    /// group of its own side is there to help. Saves and data from before there were any get these numbers.
+    /// </summary>
+    public class GroundSurrenderRulesBlueprint
+    {
+        /// <summary>How near the enemy has to be, and how near help. More than <see cref="GroundClashRulesBlueprint.StandOffM"/>, where attackers stop before one who still fights. 0: nobody surrenders.</summary>
+        public double WithinM { get; set; } = 100;
+        /// <summary>It is starving after so many days without food.</summary>
+        public double HungryDays { get; set; } = 3;
+        /// <summary>It is out of ammunition with less than this share of what its guns can have.</summary>
+        public double AmmoShare { get; set; } = 0.1;
+        /// <summary>It is cut off by an enemy this near who stands towards its way home, whatever it still has with it.</summary>
+        public double CutOffWithinM { get; set; } = 500;
     }
 
     /// <summary>
@@ -1268,8 +1309,16 @@ namespace Pulsar4X.Blueprints
     /// </summary>
     public class GroundSupplyRulesBlueprint
     {
-        /// <summary>How far behind the rearmost group of their army's fighting line they stay.</summary>
+        /// <summary>How far behind the rearmost group of the fighting line of their formation they stay, for those on the first level (<see cref="Pulsar4X.GroundCombat.SupportTrucks"/>).</summary>
         public double BehindLineM { get; set; } = 600;
+        /// <summary>How much further back each level of formations above that is, and how much further beyond the enemy's reach.</summary>
+        public double LevelM { get; set; } = 400;
+        /// <summary>How far the support vehicles of a fighting group stay behind it.</summary>
+        public double BehindGroupM { get; set; } = 300;
+        /// <summary>A support vehicle is armoured from this many mm of plate at the front, sides and rear. It keeps only out of contact, and not out of the reach of every gun.</summary>
+        public double ArmouredFromMm { get; set; } = 8;
+        /// <summary>A vehicle with a gun counts as a support vehicle when what it carries for others is at least this share of its weight.</summary>
+        public double ArmedLoadShare { get; set; } = 0.15;
         /// <summary>And how far beyond the reach of every enemy they know of who could see them.</summary>
         public double ReachMarginM { get; set; } = 200;
         /// <summary>Fired on, they go back at least this much further.</summary>
@@ -1297,6 +1346,51 @@ namespace Pulsar4X.Blueprints
         public double MostMoraleSavedByMedics { get; set; }
         /// <summary>And with all the mechanics, for its vehicles that are knocked out or damaged.</summary>
         public double MostMoraleSavedByMechanics { get; set; }
+    }
+
+    /// <summary>
+    /// The types of battle (<see cref="Pulsar4X.GroundCombat.BattleTypes"/>): what decides which one a meeting becomes, and the rules of those without an objective. Saves and data from before
+    /// there were any get these numbers.
+    /// </summary>
+    public class GroundBattleTypeRulesBlueprint
+    {
+        // ----- which type -----
+        /// <summary>A battle this near to a colony is about the place, and has an objective.</summary>
+        public double NearColonyKm { get; set; } = 10;
+        /// <summary>So is one against an army that stood on the defence and is dug in to this level.</summary>
+        public double DugInLevel { get; set; } = 1;
+        /// <summary>Two armies on the march whose ways are no further apart than this: the one ahead was overtaken from behind.</summary>
+        public double OvertakenWithinDeg { get; set; } = 45;
+
+        // ----- search and destroy, and what follows a pursuit when nobody has got away -----
+        /// <summary>So many clashes in a row without a shot end it when nobody went to look for the enemy. When somebody did it takes <see cref="GroundBattleRulesBlueprint.QuietClashesToEnd"/>.</summary>
+        public int QuietClashesWithoutSearch { get; set; } = 1;
+        /// <summary>After so many clashes it is over in any case.</summary>
+        public int MostClashes { get; set; } = 10;
+        /// <summary>Those who wait for the enemy take the best cover within this distance before the first clash.</summary>
+        public double AmbushWithinM { get; set; } = 250;
+
+        // ----- pursuit -----
+        /// <summary>Length and width of the field, which is larger than others.</summary>
+        public double PursuitFieldM { get; set; } = 6000;
+        /// <summary>How far from its edge the pursuer starts.</summary>
+        public double PursuerFromEdgeM { get; set; } = 200;
+
+        // ----- what the AI does in them -----
+        /// <summary>It attacks when it has this much of the enemy's strength, and leaves when it has less than <see cref="HopelessBelowStrength"/>.</summary>
+        public double AttacksAtStrength { get; set; } = 1.25;
+        public double HopelessBelowStrength { get; set; } = 0.1;
+        /// <summary>Its army that was caught turns and fights with this much of the pursuer's strength.</summary>
+        public double TurnsAtStrength { get; set; } = 0.7;
+        /// <summary>With so much less when the fastest pursuers are <see cref="FasterBy"/> times as fast as it.</summary>
+        public double LessWhenSlower { get; set; } = 0.2;
+        public double FasterBy { get; set; } = 1.2;
+        /// <summary>And with so much more when it is hungry, its morale is lower than <see cref="WornBelowMorale"/> or it has less than <see cref="ShortOfAmmoBelow"/> of its ammunition.</summary>
+        public double MoreWhenWorn { get; set; } = 0.3;
+        public double WornBelowMorale { get; set; } = 50;
+        public double ShortOfAmmoBelow { get; set; } = 0.3;
+        /// <summary>With less than this share it always runs.</summary>
+        public double LeastAmmoToFight { get; set; } = 0.1;
     }
 
     /// <summary>What happens between the clashes of a battle (<see cref="Pulsar4X.GroundCombat.GroundBattle"/>), and on the march to it.</summary>
@@ -1327,6 +1421,9 @@ namespace Pulsar4X.Blueprints
         /// </summary>
         public double GivesUpBelowMorale { get; set; }
 
+        /// <summary>Which type a battle is, and what is special about those without an objective.</summary>
+        public GroundBattleTypeRulesBlueprint Types { get; set; } = new();
+
         // ----- a landing from the sea: whoever holds the shore. Data from before there were any landings under fire get these numbers -----
         /// <summary>How far behind the beach the defenders have their positions.</summary>
         public double ShorePostM { get; set; } = 60;
@@ -1338,10 +1435,10 @@ namespace Pulsar4X.Blueprints
         public double PullBackM { get; set; }
         /// <summary>What is left of a group's suppression in the morning.</summary>
         public double SuppressionKept { get; set; }
-        /// <summary>Morale gained in a night by a group whose army has its supply route.</summary>
+        /// <summary>Morale gained in a night by a group that has food and ammunition.</summary>
         public double MoralePerNight { get; set; }
-        /// <summary>And by one whose army is cut off.</summary>
-        public double MoralePerNightCutOff { get; set; }
+        /// <summary>And by one that has nothing left to eat, or less than <see cref="GroundBattleTypeRulesBlueprint.ShortOfAmmoBelow"/> of its ammunition.</summary>
+        public double MoralePerNightShort { get; set; } = 10;
         /// <summary>The most morale a group can get back is 100 less this times the share of its members that are gone.</summary>
         public double MoraleCapPerLoss { get; set; }
         /// <summary>And less this for each clash its army has been in: nobody goes on for ever.</summary>
@@ -1372,11 +1469,6 @@ namespace Pulsar4X.Blueprints
         public double MostRepairedAfterBattle { get; set; }
 
         // ----- supply -----
-        /// <summary>
-        /// How far a supply truck drives in a day. What an army's trucks bring up in a night is their load times the round trips this makes to
-        /// the head of its route, when that is open.
-        /// </summary>
-        public double TruckKmPerDay { get; set; }
         /// <summary>Share of its fuel that a vehicle burns in a day at the front, on top of what it drives in a clash.</summary>
         public double FuelShareADay { get; set; }
         /// <summary>
@@ -1406,15 +1498,23 @@ namespace Pulsar4X.Blueprints
         public double ColonyReachKm { get; set; } = 25;
         /// <summary>How long an army without food lives on what everybody carries.</summary>
         public double RationDays { get; set; } = 3;
-        /// <summary>The morale that each day without food takes after that, and the floor that hunger alone brings nobody below.</summary>
+        /// <summary>
+        /// The morale that each day without food takes after that, and the floor that hunger alone brings nobody below. The floor has to stay above
+        /// <see cref="GivesUpBelowMorale"/>, <see cref="GroundClashRulesBlueprint.RoutsBelow"/> and <see cref="GroundClashRulesBlueprint.ArmyWithdrawsBelowMorale"/>, or a hungry army runs from every battle.
+        /// </summary>
         public double HungerMoralePerDay { get; set; } = 10;
-        public double HungerMoraleFloor { get; set; } = 25;
+        public double HungerMoraleFloor { get; set; } = 40;
+        /// <summary>The share of its people that a homeless army loses in a day once its rations are gone (<see cref="Pulsar4X.GroundCombat.ArmyHomes"/>), and with fewer than how many left it disbands.</summary>
+        public double DesertersPerDay { get; set; } = 0.1;
+        public int DisbandsBelow { get; set; } = 10;
         /// <summary>The grid on which a way round seas and lava is looked for.</summary>
         public double RouteGridDeg { get; set; }
         /// <summary>Hostile armies this near each other fight.</summary>
         public double ContactKm { get; set; }
-        /// <summary>A hostile army this near the road from an army's home to its battle cuts its supplies.</summary>
-        public double SupplyCutKm { get; set; }
+        /// <summary>An army with orders to attack that stands at a colony of its own goes out to meet a hostile army that comes this near to the colony.</summary>
+        public double SallyKm { get; set; } = 25;
+        /// <summary>Who of a garrison with orders to defend is outside its colony. Data and saves from before there was this get the numbers of the class.</summary>
+        public GroundOuterDefenceRulesBlueprint OuterDefence { get; set; } = new();
         /// <summary>An army that has stood this long with orders to defend is dug in as after a night.</summary>
         public double HoursToDigIn { get; set; }
         /// <summary>An army that has left a battle meets nobody for this long.</summary>
@@ -1434,6 +1534,22 @@ namespace Pulsar4X.Blueprints
 
         /// <summary>What the crew of a vehicle can do at once. A save from before there was this gets the numbers of the class.</summary>
         public GroundCrewRulesBlueprint Crew { get; set; } = new();
+    }
+
+    /// <summary>
+    /// How a garrison shares itself out between prepared positions outside its colony and the inside (<see cref="Pulsar4X.GroundCombat.Garrisons.Share"/>). Vehicles with guns are always outside; these are
+    /// for the soldiers.
+    /// </summary>
+    public class GroundOuterDefenceRulesBlueprint
+    {
+        /// <summary>A group whose soldiers with weapons reach this far on average is wanted outside: machine guns, missiles, mortars. Riflemen reach 800 m.</summary>
+        public double LongRangeM { get; set; } = 900;
+        /// <summary>No more than this share of the garrison's soldiers is outside, whatever their weapons. 0: only vehicles are.</summary>
+        public double MostPeopleShare { get; set; } = 0.6;
+        /// <summary>With fewer than this share outside, those with the next longest reach go there too.</summary>
+        public double LeastPeopleShare { get; set; } = 0.25;
+        /// <summary>The level that they are dug in: at least, and once the army has been there for <see cref="GroundBattleRulesBlueprint.HoursToDigIn"/>.</summary>
+        public double[] DugIn { get; set; } = { 1, 2 };
     }
 
     /// <summary>What a vehicle or a gun with too small a crew cannot do, or does worse (<see cref="Pulsar4X.GroundCombat.GroundCrewWork"/>). Soldiers and aircraft do not go by it.</summary>
@@ -1460,6 +1576,11 @@ namespace Pulsar4X.Blueprints
     {
         /// <summary>By the kind of component, the kilograms of each cargo good that one kilogram of it takes. A kind that is not here costs nothing.</summary>
         public Dictionary<GroundComponentKind, Dictionary<string, double>> GoodsPerKg { get; set; } = new();
+        /// <summary>
+        /// By the particle material (PartMat id) of a hull's plates, the kilograms of each cargo good that one kilogram of plate takes. The rest of the hull, its frame and gun mount, goes by
+        /// <see cref="GoodsPerKg"/>, and so do plates of a material that is not here. Empty in saves from before 30 December 2026 (<see cref="Pulsar4X.GroundCombat.ArmyRaising.AfterLoad"/>).
+        /// </summary>
+        public Dictionary<string, Dictionary<string, double>> PlateGoodsPerKg { get; set; } = new();
         /// <summary>Days until even the lightest army is ready, and how many tonnes of arms and vehicles more can be made ready in a day.</summary>
         public double BaseDays { get; set; }
         public double KitTonnesPerDay { get; set; }

@@ -27,11 +27,17 @@ internal sealed partial class InteriorScene3D
         /// <summary>How deep the part along the north wall is that has its furniture. The groups stand before it.</summary>
         public required float Depth;
         public readonly List<Way> Ways = new();
+        /// <summary>Its floor's four corners, counter-clockwise, turned at the room's saved heading; X0..Y1 hold them.</summary>
+        public required Vector2[] Corners;
+        public bool Turned => !Round && MathF.Abs(Corners[0].Y - Corners[1].Y) > 1e-3f;
         public Vector3 Middle => new((X0 + X1) / 2, (Y0 + Y1) / 2, Z);
         /// <summary>The middle of where the groups stand.</summary>
         public Vector3 Floor => new((X0 + X1) / 2, (Y0 + Y1 - (Round ? 0 : Depth)) / 2, Z);
         public Vector3 FlagFoot => Round ? Middle + new Vector3(0, 0.8f * (Y1 - Y0) / 2, 0) : new(X1 - 5, Y1 - 5, Z);
-        public bool Contains(Vector2 p) => Round ? Vector2.Distance(p, new((X0 + X1) / 2, (Y0 + Y1) / 2)) <= (X1 - X0) / 2 : p.X >= X0 && p.X <= X1 && p.Y >= Y0 && p.Y <= Y1;
+        public bool Contains(Vector2 p) => Round ? Vector2.Distance(p, new((X0 + X1) / 2, (Y0 + Y1) / 2)) <= (X1 - X0) / 2
+            : Enumerable.Range(0, 4).All(i => Cross(Corners[(i + 1) % 4] - Corners[i], p - Corners[i]) >= 0);
+
+        static float Cross(Vector2 a, Vector2 b) => a.X * b.Y - a.Y * b.X;
         public Vector3 Rim(int i, float off = 0) => Middle + ((X1 - X0) / 2 + off) * new Vector3(MathF.Cos(i * MathF.Tau / RoundSides), MathF.Sin(i * MathF.Tau / RoundSides), 0);
         /// <summary>A place on its floor, always the same for the same number.</summary>
         public Vector3 Somewhere(int n, int salt)
@@ -169,11 +175,13 @@ internal sealed partial class InteriorScene3D
         foreach (var room in _view.Rooms)
         {
             var shape = _layout.Rooms[room.Id];
-            Vector3 min = At(shape.Centre + shape.Half with { X = -shape.Half.X }, 0), max = At(shape.Centre + shape.Half with { Y = -shape.Half.Y }, 0);
+            // The plan's y runs south and the picture's north, so its corners come back counter-clockwise.
+            var corners = shape.Corners().Select(c => Flat(At(c, 0))).Reverse().ToArray();
+            Vector2 min = corners.Aggregate(Vector2.Min), max = corners.Aggregate(Vector2.Max);
             bool inside = _layout.Rooms.Where((r, i) => i != room.Id && r.Round && r.Contains(shape.Centre)).Any();
             _sites.Add(new Site
             {
-                Room = room.Id, X0 = min.X, Y0 = min.Y, X1 = max.X, Y1 = max.Y, Round = shape.Round, Z = 0.9f + (inside ? 0.6f : 0) + (_layout.DeckOf(room.Id) > 0 ? DeckHigh : 0),
+                Room = room.Id, X0 = min.X, Y0 = min.Y, X1 = max.X, Y1 = max.Y, Corners = corners, Round = shape.Round, Z = 0.9f + (inside ? 0.6f : 0) + (_layout.DeckOf(room.Id) > 0 ? DeckHigh : 0),
                 Wall = _view.IsShip ? new(0.58f, 0.62f, 0.68f) : WallOf(KindOf(room)), Depth = (_layout.WrapsNames ? InteriorLayout.WrappedLabelPx : InteriorLayout.LabelPx) - 6,
             });
         }
@@ -279,6 +287,7 @@ internal sealed partial class InteriorScene3D
     }
 
     static bool OnEdge(Site site, Vector2 p) => site.Round ? MathF.Abs(Vector2.Distance(p, Flat(site.Middle)) - (site.X1 - site.X0) / 2) < 1.5f
+        : site.Turned ? Enumerable.Range(0, 4).Any(i => InteriorLayout.Near(p, new[] { site.Corners[i], site.Corners[(i + 1) % 4] }, 1.5f))
         : p.X > site.X0 - 1.5f && p.X < site.X1 + 1.5f && p.Y > site.Y0 - 1.5f && p.Y < site.Y1 + 1.5f && !(p.X > site.X0 + 1.5f && p.X < site.X1 - 1.5f && p.Y > site.Y0 + 1.5f && p.Y < site.Y1 - 1.5f);
 
     /// <summary>What does not change while the camera rests.</summary>
@@ -397,6 +406,20 @@ internal sealed partial class InteriorScene3D
             InteriorAir.Poisonous => new(0.50f, 0.44f, 0.22f), _ => new(0.48f, 0.29f, 0.17f),
         };
         var colours = new Vector3[width * height];
+        // The colony layout's river, roads and bridges, put where the rooms' centres put the layout, at least 3 wide to show.
+        (Vector2 Min, Vector2 Max, bool Bridge) InPicture(ColonyRoadView r)
+        {
+            Vector2 a = _layout.FromMetres(r.MinX, r.MinY), b = _layout.FromMetres(r.MaxX, r.MaxY);
+            Vector2 min = Vector2.Min(a, b), max = Vector2.Max(a, b), grow = Vector2.Max(Vector2.Zero, new Vector2(3) - (max - min)) / 2;
+            return (min - grow, max + grow, r.Bridge);
+        }
+        var roads = _view.Roads.Select(InPicture).ToList();
+        var river = _view.River is { } w ? InPicture(w) : ((Vector2 Min, Vector2 Max, bool Bridge)?)null;
+        static bool Within(Vector2 p, (Vector2 Min, Vector2 Max, bool Bridge) r) => p.X >= r.Min.X && p.X <= r.Max.X && p.Y >= r.Min.Y && p.Y <= r.Max.Y;
+        // With a saved layout: its curved roads, their straight bridge decks, and the terrain's rivers (frozen and lava ones in their own colours).
+        var ways = _view.Ways.Select(w => _layout.LineFromMetres(w.Points, w.WidthM / 2)).ToList();
+        var bridges = _view.Ways.SelectMany(w => w.Bridges.Select(b => _layout.LineFromMetres(new[] { b.From, b.To }, w.WidthM / 2 + 1))).ToList();
+        var rivers = _view.Rivers.Select(r => (Shape: _layout.LineFromMetres(r.Centre, r.HalfWidthM), r.Kind)).ToList();
         Parallel.For(0, height, y =>
         {
             for (int x = 0; x < width; x++)
@@ -432,6 +455,27 @@ internal sealed partial class InteriorScene3D
                         if (off < 1.15f)
                             colour *= off < 1 ? 0.82f + 0.25f * Vector2.Dot(p - hole, new Vector2(0.7f, 0.7f)) / radius : 1.12f;
                     }
+                if (nearest >= 6.5f)
+                {
+                    var plan = new Vector2(p.X, _relief.WidthM - p.Y);
+                    if (river is { } water && Within(plan, water))
+                        colour = new Vector3(0.20f, 0.40f, 0.57f) * (0.95f + 0.1f * grain);
+                    foreach (var road in roads)
+                        if (Within(plan, road))
+                            colour = road.Bridge ? new Vector3(0.80f, 0.78f, 0.72f) : new Vector3(0.42f, 0.40f, 0.36f) * (0.95f + 0.1f * grain);
+                    foreach (var (shape, kind) in rivers)
+                        if (InteriorLayout.Near(plan, shape.Line, shape.Half))
+                            colour = kind switch
+                            {
+                                "Frozen" => new Vector3(0.78f, 0.86f, 0.92f), "Lava" => new(0.85f, 0.32f, 0.08f), _ => new Vector3(0.20f, 0.40f, 0.57f),
+                            } * (0.95f + 0.1f * grain);
+                    foreach (var (path, half) in ways)
+                        if (InteriorLayout.Near(plan, path, half))
+                            colour = new Vector3(0.42f, 0.40f, 0.36f) * (0.95f + 0.1f * grain);
+                    foreach (var (deck, half) in bridges)
+                        if (InteriorLayout.Near(plan, deck, half))
+                            colour = new Vector3(0.80f, 0.78f, 0.72f);
+                }
                 colours[y * width + x] = Vector3.Clamp(colour, Vector3.Zero, Vector3.One);
             }
         });

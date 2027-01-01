@@ -324,14 +324,14 @@ namespace Pulsar4X.Ships
         // ---- phase 3: moving crew ----
 
         /// <summary>
-        /// Players' crew come from the colony's trained pool. A non-player faction (any faction other than
-        /// the local human one, when one is recorded) crews straight from the colony's population, with no
-        /// training. TODO(crew): an AI crew course, so NPCs train crew like the player.
+        /// Players' crew come from the colony's trained pool. A non-player faction (any faction that is not
+        /// human, <see cref="Game.IsHumanFaction"/>, in a game that has a human faction) crews straight from the
+        /// colony's population, with no training. TODO(crew): an AI crew course, so NPCs train crew like the player.
         /// </summary>
         public static bool CrewsFromPopulation(Entity colony)
         {
             var game = colony.Manager?.Game;
-            return game != null && game.LocalHumanFactionId >= 0 && colony.FactionOwnerID != game.LocalHumanFactionId;
+            return game != null && game.HasHumanFaction && !game.IsHumanFaction(colony.FactionOwnerID);
         }
 
         /// <summary>Takes up to <paramref name="count"/> crew from the colony: its pool, or its population for an NPC.</summary>
@@ -426,6 +426,57 @@ namespace Pulsar4X.Ships
         /// <summary>Life support the crew and passengers aboard need now, kW. 0 without crew tracking.</summary>
         public static double LifeSupportNeed(Entity ship)
             => ship.TryGetDataBlob<ShipCrewDB>(out var db) ? (db.Aboard + PassengersAboard(ship)) * KWPerCrew(ship) : 0;
+
+        /// <summary>
+        /// Passenger berths in a design's passenger quarters: the passenger-storage volume over
+        /// <see cref="SpeciesCargo.VolumePerPerson"/>, summed over the parts.
+        /// </summary>
+        public static long PassengerBerths(IEnumerable<(ComponentDesign design, int count)> components)
+        {
+            double volume = 0;
+            foreach (var (design, count) in components ?? Enumerable.Empty<(ComponentDesign, int)>())
+            {
+                if (design != null && count > 0 && design.TryGetAttribute<CargoStorageAtb>(out var store)
+                    && store.StoreTypeID == SpeciesCargo.CargoType)
+                    volume += store.MaxVolume * count;
+            }
+            return volume > 0 ? (long)Math.Floor(volume / SpeciesCargo.VolumePerPerson + 1e-6) : 0;
+        }
+
+        /// <summary>
+        /// People a design's life support is sized for when the ship is full: the crew the bunks can house
+        /// (<see cref="CrewSplit.Capacity"/>), the captain when the bridge has an officer slot, and every passenger berth.
+        /// 0 for an automated design (no bridge), which has no crew tracking and books no life support.
+        /// The designer row and the design warp warnings use this, so they count the same people as play
+        /// (<see cref="LifeSupportNeed"/>: crew and captain aboard plus passengers).
+        /// </summary>
+        public static long DesignLifeSupportPeople(IEnumerable<(ComponentDesign design, int count)> components)
+            => DesignFullLifeSupportPeople(components);
+
+        /// <summary>
+        /// People on the "Life support (crew)" line: the crew the design requires plus the captain when the bridge has an
+        /// officer slot. Not the full bunks, and not cut to the bunks when they are short. 0 for an automated design.
+        /// </summary>
+        public static long DesignCrewLifeSupportPeople(IEnumerable<(ComponentDesign design, int count)> components)
+        {
+            var split = Split(components ?? Enumerable.Empty<(ComponentDesign, int)>());
+            if (split.Automated)
+                return 0;
+            return split.Required + (split.OfficerSlots >= 1 ? 1 : 0);
+        }
+
+        /// <summary>
+        /// People on the "Life support (full)" line: the needed crew and captain (<see cref="DesignCrewLifeSupportPeople"/>)
+        /// plus every passenger berth. The design warp check sizes life support by this.
+        /// </summary>
+        public static long DesignFullLifeSupportPeople(IEnumerable<(ComponentDesign design, int count)> components)
+        {
+            var list = (components ?? Enumerable.Empty<(ComponentDesign, int)>()).ToList();
+            long crew = DesignCrewLifeSupportPeople(list);
+            if (crew == 0 && Split(list).Automated)
+                return 0;
+            return crew + PassengerBerths(list);
+        }
 
         /// <summary>Life support booked into the ship's must-run demand, kW (0 for a ship with no plant).</summary>
         public static double LifeSupport(Entity ship)

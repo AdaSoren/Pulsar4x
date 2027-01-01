@@ -30,6 +30,8 @@ public enum GroupAction
     MoveUp,
     /// <summary>Short of ammunition, on its way to a truck that is not behind it, as artillery in the rear does. It means to return.</summary>
     GoToSupplies,
+    /// <summary>A support vehicle that is running low, on its way to one of the next level up to be refilled. It means to return.</summary>
+    Refill,
 }
 
 /// <summary>The state a group's morale has brought it to.</summary>
@@ -83,8 +85,23 @@ public sealed record GroupState(int Id, string GroupDesignId, int CompanyId, Vec
     /// <summary>The levels of the techs that its faction had when it went into the fight (<see cref="GroundTech"/>). Null for none.</summary>
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public IReadOnlyDictionary<string, int>? Techs { get; init; }
 
-    /// <summary>For how many days it has been without food, those on carried rations with them (<see cref="GroundRations"/>).</summary>
+    /// <summary>For how many days it has been without food, those on what everybody has in the pockets with them (<see cref="GroundRations"/>).</summary>
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)] public double HungryDays { get; init; }
+
+    /// <summary>
+    /// It has laid down its arms in a battle in the open, and is <see cref="Withdrawn"/> as well. It stays with its army's groups in the battle, out of the fighting, until that is decided
+    /// (<see cref="GroundBattle.Winner"/>).
+    /// </summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)] public bool Surrendered { get; init; }
+
+    /// <summary>
+    /// The formation of its army that it was raised in, as the number of each from the outermost to its own: "2.1" is the first one in the second. Null for a group that is straight in
+    /// the army, as all are in saves from before this was kept.
+    /// </summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public string? Formation { get; init; }
+
+    /// <summary>In a clash, for the support vehicles of a group that fights, the id of that group (<see cref="SupportTrucks"/>). Else null, and always between clashes, also when only one of the two has <see cref="Surrendered"/> and they stay apart.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public int? TrucksOf { get; init; }
 
     /// <summary>A fresh group at full strength with all its ammunition.</summary>
     public static GroupState Fresh(int id, GroundGroupBlueprint group, int companyId, Vec2d at, double facingDeg, double dugIn, ClashRunner runner)
@@ -106,6 +123,10 @@ public enum ClashPlan
     PinAndFlank,
     /// <summary>Everyone leaves the field.</summary>
     Withdraw,
+    /// <summary>Side by side over the whole field, and at the enemy where he is found.</summary>
+    Sweep,
+    /// <summary>After an enemy who leaves, each as fast as it can.</summary>
+    Pursue,
 }
 
 /// <summary>Part of a side with its own way home and its own plan: an army that came by its own road.</summary>
@@ -157,6 +178,8 @@ public delegate IEnumerable<StrikeLanding> StrikeSource(int beat, IReadOnlyList<
 public sealed record ClashSetup(ulong BattleSeed, int ClashIndex, BattleTerrain Terrain, double AirDensityKgM3, Vec2d ObjectiveM, IReadOnlyList<ClashSide> Sides)
 {
     public StrikeSource? Strikes { get; init; }
+    /// <summary>Both sides want <paramref name="ObjectiveM"/>. When not it is only the middle of the field, by which everybody finds their way.</summary>
+    public bool HasObjective { get; init; } = true;
     /// <summary>Partial pressure of oxygen in the air, for engines that need some. Null, as in battles from before it was kept: enough for all.</summary>
     public double? OxygenKPa { get; init; }
     /// <summary>Those who come during the clash enter no nearer than this to an enemy on the map (<see cref="Pulsar4X.Blueprints.GroundBattleRulesBlueprint.LeastDeploymentGapM"/>).</summary>

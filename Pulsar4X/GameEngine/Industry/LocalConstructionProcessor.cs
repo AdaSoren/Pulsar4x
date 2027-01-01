@@ -22,7 +22,7 @@ namespace Pulsar4X.Industry;
 /// A colony mounts on itself, and so does a station (<see cref="Stations.Extend"/>). A ship mounts on the colony named by the job.
 /// Cargo and resources come from the actor. The colony does not need a warehouse or its own rate.
 /// </summary>
-public class LocalConstructionProcessor : IHotloopProcessor
+public class LocalConstructionProcessor : IFullRateHotloopProcessor
 {
     public TimeSpan RunFrequency
     {
@@ -322,7 +322,6 @@ public class LocalConstructionProcessor : IHotloopProcessor
                 return false;
             }
             ship.RemoveComponent(part);
-            ShrinkShipStore(ship, part);
             removed.Add(part);
         }
 
@@ -508,18 +507,6 @@ public class LocalConstructionProcessor : IHotloopProcessor
                 yard.FactionOwnerID,
                 yard.Manager.ManagerID,
                 ship.Id));
-    }
-
-    /// <summary>A hold taken off a ship takes its volume with it (the hold was emptied first).</summary>
-    static void ShrinkShipStore(Entity ship, ComponentInstance part)
-    {
-        if (!part.Design.TryGetAttribute<CargoStorageAtb>(out var hold)
-            || !ship.TryGetDataBlob<CargoStorageDB>(out var cargo)
-            || !cargo.TypeStores.TryGetValue(hold.StoreTypeID, out var store))
-            return;
-        double cut = Math.Min(hold.MaxVolume, store.MaxVolume);
-        store.MaxVolume -= cut;
-        store.FreeVolume = Math.Max(0, store.FreeVolume - cut);
     }
 
     static void AdoptDesign(Entity yard, Entity ship, ShipRefitJob job)

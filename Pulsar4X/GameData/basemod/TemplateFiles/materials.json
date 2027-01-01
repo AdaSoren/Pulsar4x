@@ -54,7 +54,6 @@
       "Description": "Highly refined Kerosene and Oxygen at a mix of 0.52:1 by volume",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1,
-      "VolumePerUnit": 0.0009446885,
       "ResourceCosts": {
         "hydrocarbons": 2500,
         "oxygen": 6110
@@ -83,7 +82,6 @@
       "Description": "Highly refined Methane and Oxygen rocket fuel at a mix of 1:3.333 by mass",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1,
-      "VolumePerUnit": 0.001220256,
       "ResourceCosts": {
         "hydrocarbons": 1950,
         "oxygen": 6650
@@ -112,7 +110,6 @@
       "Description": "Hydrogen and Oxygen rocket fuel at a mix of 2.7:1 by volume",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1,
-      "VolumePerUnit": 0.002777778,
       "ResourceCosts": {
         "water": 10926
       },
@@ -140,7 +137,6 @@
       "Description": "Composite fuel for nuclear thrusters, hydrogen with encapsulated fissile package: 892 kg of water split into 99 kg of hydrogen and 792 kg of oxygen (kept), with 1 kg of fissionables. Stored as liquid hydrogen (70.85 kg/m^3, its lh2 PartMat).",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1,
-      "VolumePerUnit": 0.014114326,
       "ResourceCosts": {
         "water": 892,
         "fissionables": 1
@@ -191,7 +187,6 @@
       "Description": "Processed fuel for nuclear reactors, enriched for fission.",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1.0,
-      "VolumePerUnit": 0.0000531915,
       "ResourceCosts": {
         "fissionables": 100,
         "hydrocarbons": 10
@@ -292,7 +287,7 @@
       "UniqueID": "food",
       "Roles": ["food"],
       "Name": "Food",
-      "Description": "Grown in hydroponic farms from water and power. A person eats 0.5 kg a day. Each pile keeps its mix of food types and origins; a varied, balanced mix lifts morale (up to +10 satisfaction).",
+      "Description": "Grown in hydroponic farms from water and power. A person eats 0.5 kg a day. Each pile keeps its mix of food types and origins; a varied, balanced mix lifts morale (up to +6 satisfaction).",
       "Blend": {
         "Kind": "Origin",
         "Default": { "Staple Rations": 1 },
@@ -318,7 +313,7 @@
       "UniqueID": "consumer-goods",
       "Roles": ["consumer-goods"],
       "Name": "Consumer Goods",
-      "Description": "Everyday goods a colony wants, 2 kg per 1,000 people a month. Met: growth +10%, satisfaction +10; missing: satisfaction -10. Most of what people replace comes back as scrap.",
+      "Description": "Everyday goods a colony wants, 2 kg per 1,000 people a month. Met: growth +10%, satisfaction +5; missing: satisfaction -10. Most of what people replace comes back as scrap.",
       "CargoTypeID": "general-storage",
       "MassPerUnit": 1,
       "VolumePerUnit": 0.002,
@@ -339,7 +334,7 @@
       "UniqueID": "medical-supplies",
       "Roles": ["medical-supplies"],
       "Name": "Medical Supplies",
-      "Description": "Pharma line: 1 kg per 1,000 people a month. Met: growth +10%, shortage deaths halved, satisfaction +10; missing: growth -25%, satisfaction -15.",
+      "Description": "Pharma line: 1 kg per 1,000 people a month. Met: growth +10%, shortage deaths halved, satisfaction +5; missing: growth -25%, satisfaction -15.",
       "CargoTypeID": "general-storage",
       "MassPerUnit": 1,
       "VolumePerUnit": 0.001,
@@ -362,7 +357,7 @@
       "UniqueID": "luxury-goods",
       "Roles": ["luxury-goods"],
       "Name": "Luxury Goods",
-      "Description": "0.5 kg per 1,000 people a month. Met: migration pull +20%, satisfaction +10; missing: satisfaction -5. Each pile keeps its mix of origins; a lot is worth more where its origin is rare and far away.",
+      "Description": "0.5 kg per 1,000 people a month. Met: migration pull +20%, satisfaction +5; missing: satisfaction -5. Each pile keeps its mix of origins; a lot is worth more where its origin is rare and far away.",
       "Blend": {
         "Kind": "Origin",
         "Default": { "Common Luxuries": 1 }
@@ -387,11 +382,11 @@
     "Type": "ProcessedMaterial",
     "Payload": {
       "UniqueID": "xenon-propellant",
+      "PartMatUniqueID": "compressed-xenon",
       "Name": "Xenon",
       "Description": "Compressed xenon for electric propulsion. High exhaust velocity and scarce: its only source is an Atmosphere Processor, which keeps the trace of xenon in the air it separates.",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1,
-      "VolumePerUnit": 0.0005,
       "ResourceCosts": {},
       "WealthCost": 20,
       "Formulas": {
@@ -404,11 +399,11 @@
     "Type": "ProcessedMaterial",
     "Payload": {
       "UniqueID": "argon-propellant",
+      "PartMatUniqueID": "argon",
       "Name": "Argon",
       "Description": "Cryogenic argon for electric and magnetoplasma propulsion. More plentiful than xenon: an Atmosphere Processor separates it from the air (about 1 % of Earth air, 2 % of Mars air).",
       "CargoTypeID": "fuel-storage",
       "MassPerUnit": 1,
-      "VolumePerUnit": 0.00072,
       "ResourceCosts": {},
       "WealthCost": 3,
       "Formulas": {

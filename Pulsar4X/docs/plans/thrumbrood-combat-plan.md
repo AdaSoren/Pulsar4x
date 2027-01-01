@@ -321,6 +321,7 @@ All placeholders, all in `ThrumbroodSettings` (per faction; the two pairs marked
 | `SpawnInterval_days` | `30` | core |
 | `SpawnMassCost_kg` | `400` | core |
 | `ReserveKgPerKWh` | `0.05` | core |
+| `BroodSacReserve_kgPerKg` | `1` | item 18 (1 Jan 2027) |
 | `MaxPerSystem` | `30` | core |
 | `NewQueenGrowth_days` | `365` | core |
 | `Density_kgm3` | `1_000` | core |
@@ -328,8 +329,8 @@ All placeholders, all in `ThrumbroodSettings` (per faction; the two pairs marked
 | `SolarArea_m2PerKg` | `1` | core |
 | `SolarPeakWavelength_nm` | `550` | core |
 | `SolarBandwidth_nm` | `300` | core |
-| `SolarBestEfficiency_pct` | `12` | core |
-| `SolarWorstEfficiency_pct` | `6` | core |
+| `SolarBestEfficiency_pct` | `24.4` | core |
+| `SolarWorstEfficiency_pct` | `12.2` | core |
 | `StoreKJPerKg` | `500` | core |
 | `StoreCRate` | `1` | core |
 | `StoreEfficiency` | `0.9` | core |
@@ -337,6 +338,12 @@ All placeholders, all in `ThrumbroodSettings` (per faction; the two pairs marked
 | `IonFuelBurn_kgPerSPerKg` | `0.000004` | core |
 | `IonFuelType` | `"thrumbrood-biomass"` | core |
 | `IonEfficiency` | `0.7` | core |
+| `DriveInitialMass_kg` | `20` | item 72 (1 Jan 2027) |
+| `SolarTargetOutput_kWPerKg` | `0.16` | item 72 (1 Jan 2027) |
+| `PlasmaExhaustVelocity_ms` | `18_000` | item 72 (1 Jan 2027) |
+| `PlasmaFuelBurn_kgPerSPerKg` | `0.000009` | item 72 (1 Jan 2027) |
+| `PlasmaFuelType` | `"thrumbrood-biomass"` | item 72 (1 Jan 2027) |
+| `PlasmaEfficiency` | `0.6` | item 72 (1 Jan 2027) |
 | `SensorArea_m2PerKg` | `0.05` | core |
 | `SensorSensitivity_W` | `8e-12` | core |
 | `SensorPeakWavelength_nm` | `600` | core |
@@ -345,6 +352,7 @@ All placeholders, all in `ThrumbroodSettings` (per faction; the two pairs marked
 | `AsteroidGrowthYield` | `0.2` | core |
 | `EatRange_km` | `100` | core |
 | `EdibleBodyTypes` | `(list, see code)` | core |
+| `LarvaGraze_kgPerDay` | `20` | item 18 (1 Jan 2027) |
 | `KillLostOrganShare` | `0.5` | A |
 | `ChitinId` | `"thrumbrood-chitin"` | A |
 | `TissueId` | `"thrumbrood-tissue"` | A |
@@ -396,8 +404,8 @@ All placeholders, all in `ThrumbroodSettings` (per faction; the two pairs marked
 | `ReactorOrganMinStage` | `5` | D |
 | `JumpOrgan_MaxMassPerKg` | `200` | D |
 | `JumpOrgan_EnergyPerTonne_kJ` | `1_000` | D |
-| `ReactorOrgan_kWPerKg` | `1` | D |
-| `ReactorOrgan_BiomassKgPerKWh` | `0.05` | D |
+| `ReactorOrgan_kWPerKg` | `10` | item 72 (1 Jan 2027) |
+| `ReactorOrgan_BiomassKgPerKWh` | `0.005` | item 72 (1 Jan 2027) |
 | `CombatPassFrequency` (static) | `TimeSpan.FromSeconds(5)` | E |
 | `CombatPassFirstRunOffset` (static) | `TimeSpan.FromSeconds(2)` | E |
 | `HuntMassRatio` | `1.0` | E |
@@ -413,6 +421,7 @@ All placeholders, all in `ThrumbroodSettings` (per faction; the two pairs marked
 | `MigrateMinStage` | `6` | E |
 | `MigrateFoodFloor_kg` | `100_000` | E |
 | `JumpGateRange_km` | `1_000` | E |
+| `MoveRetry_days` | `5` | item 18 (1 Jan 2027) |
 | `CandidateShare` | `0.5` | G |
 | `CarryLoad_kg` | `500` | G |
 | `FeedRange_km` | `100` | G |

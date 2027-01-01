@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json;
 using NUnit.Framework;
 using Pulsar4X.Api;
+using Pulsar4X.Blueprints;
 using Pulsar4X.Colonies;
 using Pulsar4X.Factions;
 using Pulsar4X.GroundCombat;
@@ -21,9 +23,9 @@ public partial class ArmyTests
         using var server = made;
         var home = world.Colony("Red home");
         int blueHome = world.Colony("Blue home").Id;
-        // The start has 250 t of iron, and this army takes 271 t.
-        var iron = world.Faction("Red home").Blob<FactionInfoDB>().Data.CargoGoods.GetAny("iron")!;
-        CargoTransferProcessor.AddRemoveCargoMass(home, iron, 100_000);
+        // The start has 80 t of armour steel, enough for three tanks, and this army has nine and two carriers.
+        var armourSteel = world.Faction("Red home").Blob<FactionInfoDB>().Data.CargoGoods.GetAny("armour-steel")!;
+        CargoTransferProcessor.AddRemoveCargoMass(home, armourSteel, 200_000);
         var before = server.GetGroundForces(session);
         var site= before.Sites.Single(s => s.ColonyId == home.Id);
         long people = Workforce.PopulationOf(home);
@@ -45,7 +47,8 @@ public partial class ArmyTests
             TestContext.Out.WriteLine($"{before.GoodNames[good]}: {took:0} of {site.StockKg[good]:0} kg");
             Assert.That(took, Is.EqualTo(Of(good)).Within(1), good);
         }
-        Assert.That(Of("iron"), Is.GreaterThan(100_000));
+        Assert.That(TestForce.Keys.SelectMany(g => designs[g].GoodsKg.Keys).Distinct(), Is.SubsetOf(before.GoodNames.Keys), "nothing is charged that is not shown");
+        Assert.That(Of("armour-steel"), Is.GreaterThan(200_000));
 
         var army = after.Armies.Single();
         double days = before.Raising.Days(TestForce.Sum(g => g.Value * designs[g.Key].KitKg));
@@ -86,6 +89,29 @@ public partial class ArmyTests
         Assert.That(server.SubmitCommand(session, command).Accepted, Is.True);
         var free = server.GetGroundForces(session);
         Assert.That((free.Raising.Free, free.Armies.Single().ReadyAt, Workforce.PopulationOf(home)), Is.EqualTo((true, (DateTime?)null, 1000)));
+    }
+
+    /// <summary>A save has a copy of the prices of its time, which were the same for a hull of any material.</summary>
+    [Test]
+    public void ASaveWithTheOldPrices_GetsThoseOfNow_AndItsArmiesStayAsTheyWere()
+    {
+        var world = new World(_start);
+        string now = JsonConvert.SerializeObject(ArmyRaising.CostOf(TestForce, world.Game.StartingGameData));
+        var rules = world.Game.GroundCombat.Rules.Raising!;
+        rules.PlateGoodsPerKg = new();
+        rules.GoodsPerKg = new() { [GroundComponentKind.Hull] = new() { ["structural-steel"] = 0.15, ["iron"] = 0.85 }, [GroundComponentKind.Ammunition] = new() { ["iron"] = 1 } };
+        Assert.That(ArmyRaising.CostOf(TestForce, world.Game.StartingGameData).Goods.Keys, Does.Not.Contain("armour-steel"));
+        world.Faction("Red home").Blob<FactionInfoDB>().IndustryDesigns.Remove("armour-steel");
+        world.Raise("Red home", "Old army", ArmyPosture.Defend);
+        string groups = JsonConvert.SerializeObject(world.Army("Old army").Blob<ArmyDB>().Groups);
+        double iron = ArmyRaising.StockKg(world.Colony("Red home"), "iron");
+
+        var loaded = new World(Save(world.Game));
+        Assert.That(JsonConvert.SerializeObject(ArmyRaising.CostOf(TestForce, loaded.Game.StartingGameData)), Is.EqualTo(now));
+        Assert.That(loaded.Game.GroundCombat.Rules.Raising!.PlateGoodsPerKg, Is.Not.Empty, "the rules that armies are raised by");
+        Assert.That(loaded.Faction("Red home").Blob<FactionInfoDB>().IndustryDesigns.Keys, Does.Contain("armour-steel"), "who knows it can make it");
+        Assert.That(JsonConvert.SerializeObject(loaded.Army("Old army").Blob<ArmyDB>().Groups), Is.EqualTo(groups));
+        Assert.That(ArmyRaising.StockKg(loaded.Colony("Red home"), "iron"), Is.EqualTo(iron));
     }
 
     static readonly string[] _heavyTank =
@@ -132,19 +158,27 @@ public partial class ArmyTests
 
         var raised = server.SubmitCommand(session, new RaiseArmyCommand(home, "Mammoths", new Dictionary<string, int> { [id] = 4, [gunners] = 6, ["supply-column"] = 1 }, GroundPosture.Attack));
         Assert.That(raised.Accepted, Is.True, raised.RejectionReason);
-        world.Raise("Blue home", "Blue army", ArmyPosture.Defend);
+        world.Raise("Blue home", "Blue army", ArmyPosture.Attack);
         Assert.That(server.SubmitCommand(session, new MarchArmyCommand(int.Parse(raised.CommandId!), world.Colony("Blue home").Id)).Accepted, Is.True);
         var onTheMarch = Save(world.Game);
-        foreach (var w in new[] { world, new World(onTheMarch) })
+        // In about one battle of six no shot strikes a Mammoth, so the first seed with a hit on one is taken, and the game that was not loaded fights with it too.
+        int? HitOnOurs(World w, int seed)
         {
+            w.Game.Settings.MasterSeed = seed;
             w.Run(TimeSpan.FromHours(72));
             var report = w.Battles.Single().Reports[0];
             Assert.That(report.Sides.SelectMany(s => s.Start).Select(g => g.GroupDesignId), Is.SupersetOf(new[] { id, gunners }));
             var ours = report.Sides.SelectMany(s => s.Start).Where(g => g.GroupDesignId == id).Select(g => g.Id).ToHashSet();
             Assert.That(report.Events.OfType<GroupFired>().Count(f => ours.Contains(f.GroupId) && f.RoundId.StartsWith("round-105mm")), Is.GreaterThan(0));
-            var hit = Enumerable.Range(0, report.Events.Count).First(i => report.Events[i] is MemberHit h && ours.Contains(h.GroupId));
+            int hit = report.Events.ToList().FindIndex(e => e is MemberHit h && ours.Contains(h.GroupId));
+            if (hit < 0)
+                return null;
             Assert.That(w.Game.GroundCombat.ReplayHit(w.Colony("Red home").Manager.GetAllEntitiesWithDataBlob<GroundBattleDB>().Single().Blob<GroundBattleDB>(), 0, hit, out string problem), Is.Not.Null, problem);
+            return hit;
         }
+        var (withHit, loadedHit) = Enumerable.Range(1, 6).Select(seed => (seed, Hit: HitOnOurs(new World(onTheMarch), seed))).FirstOrDefault(f => f.Hit != null);
+        Assert.That(loadedHit, Is.Not.Null, "no Mammoth is hit in six battles");
+        Assert.That(HitOnOurs(world, withHit), Is.EqualTo(loadedHit), "the same battle without a load");
     }
 
     [Test]

@@ -98,9 +98,11 @@ public class DesignWarpWarningTests
         var warnings = WarpMath.DesignWarpWarnings(Tanker(drives: 8, reactors: 1, batteries: 6));
         Assert.That(warnings, Has.Count.EqualTo(1));
         // Crew plan phase 4: the sustain line counts the crew's life support (1 kW per crew at tech 0).
-        Assert.That(warnings[0], Does.StartWith("Can't warp: bubble sustain"));
-        Assert.That(warnings[0], Does.Contain("plus life support"));
-        Assert.That(warnings[0], Does.Contain("plant makes"));
+        // Item 73: the power warning is a ledger: needed, supply, then the shortfall.
+        Assert.That(warnings[0], Does.StartWith("Can't warp: power shortfall"));
+        Assert.That(warnings[0], Does.Contain("Life support"));
+        Assert.That(warnings[0], Does.Contain("Plant"));
+        Assert.That(warnings[0], Does.Contain("Shortfall"));
     }
 
     [Test]
@@ -123,7 +125,7 @@ public class DesignWarpWarningTests
         var parts = Tanker(drives: 1, reactors: 1, batteries: 4);
         double output = parts.Where(p => p.design.HasAttribute<EnergyGenerationAtb>()).Sum(p => p.design.GetAttribute<EnergyGenerationAtb>().PowerOutputMax * p.count);
         double sustain = parts.Where(p => p.design.HasAttribute<WarpDriveAtb>()).Sum(p => p.design.GetAttribute<WarpDriveAtb>().BubbleSustainCost * p.count);
-        int crew = ShipCrew.Split(parts).Capacity;
+        int crew = (int)ShipCrew.DesignLifeSupportPeople(parts);
         Assume.That(crew, Is.GreaterThan(0));
         double kWPerCrew = 1.5 * (output - sustain) / crew;
         Assert.That(output, Is.GreaterThan(sustain));
@@ -131,7 +133,7 @@ public class DesignWarpWarningTests
         Assert.That(WarpMath.DesignWarpWarnings(parts, kWPerCrew: 0.5 * (output - sustain) / crew), Is.Empty, "life support inside the spare output");
         var warnings = WarpMath.DesignWarpWarnings(parts, kWPerCrew: kWPerCrew);
         Assert.That(warnings, Has.Count.EqualTo(1));
-        Assert.That(warnings[0], Does.Contain("plus life support"));
+        Assert.That(warnings[0], Does.Contain("Life support"));
     }
 
     // ---- mixed warp tiers (two-tier warp, 24 Dec 2026) ----
@@ -196,7 +198,7 @@ public class DesignWarpWarningTests
         var parts = Tanker(drives: 1, reactors: 1, batteries: 4);
         double output = parts.Where(p => p.design.HasAttribute<EnergyGenerationAtb>()).Sum(p => p.design.GetAttribute<EnergyGenerationAtb>().PowerOutputMax * p.count);
         double sustain = parts.Where(p => p.design.HasAttribute<WarpDriveAtb>()).Sum(p => p.design.GetAttribute<WarpDriveAtb>().BubbleSustainCost * p.count);
-        int crew = ShipCrew.Split(parts).Capacity;
+        int crew = (int)ShipCrew.DesignLifeSupportPeople(parts);
         Assume.That(crew, Is.GreaterThan(0));
         double kWPerCrew = 1.5 * (output - sustain) / crew;   // as in LifeSupport_CountsInTheSustainCheck: it overflows at factor 1
         double fits = (output - sustain) / (crew * kWPerCrew) * 0.9;

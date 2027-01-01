@@ -567,8 +567,7 @@ namespace Pulsar4X.Client
                     && powerSubject.GetView<ShipPowerView>() is { } shipPower
                     && ImGui.BeginTabItem("Power"))
                 {
-                    ShipPowerDisplay.Display(shipPower, powerSubject.GetView<EnergyView>(), Styles.NeutralColor,
-                        powerSubject.Id, command => _uiState.GameClient?.SubmitCommandAsync(command));
+                    ShipPowerDisplay.Page(shipPower, powerSubject.Id, command => _uiState.GameClient?.SubmitCommandAsync(command));
                     ImGui.EndTabItem();
                 }
 
@@ -1077,7 +1076,8 @@ namespace Pulsar4X.Client
                         e => e.HasView<JumpPointView>(),
                         "jump-gate-button",
                         id => SubmitFleetCommand(new JumpCommand(commandedId, id)),
-                        starTargetsSystem: false);
+                        starTargetsSystem: false,
+                        hint: e => e.GetView<JumpPointView>() is { } jump ? JumpPointUi.LeadsTo(jump, galaxy) : null);
                     break;
                 case IssueOrderType.RefuelAt:
                     if (plot)
@@ -3299,8 +3299,7 @@ namespace Pulsar4X.Client
                     var destBook = dest.GetView<MarketView>();
                     if(sourceBook == null || destBook == null)
                         continue;
-                    // Colonists are not freight: they are on the Passengers row.
-                    foreach(var sell in sourceBook.Goods.Where(good => good.SellQuantity > 0 && !good.Relocation).OrderBy(good => good.Name, StringComparer.Ordinal))
+                    foreach(var sell in sourceBook.Goods.Where(good => good.SellQuantity > 0).OrderBy(good => good.Name, StringComparer.Ordinal))
                     {
                         var buy = destBook.Goods.FirstOrDefault(good => good.CargoId == sell.CargoId && good.BuyQuantity > 0);
                         if(buy == null)

@@ -169,13 +169,31 @@ namespace Pulsar4X.Energy
             if (design.TryGetAttribute<Pulsar4X.Technology.ResearchPointsAtbDB>(out _))
                 return LabWorking(colonyEntity, facility) ? null : ResearchIdleShare;
             if (design.TryGetAttribute<Pulsar4X.Industry.MineResourcesAtbDB>(out var mine))
-                return MineWorking(colonyEntity, mine) ? null : MiningIdleShare;
+            {
+                if (!MineWorking(colonyEntity, mine))
+                    return MiningIdleShare;
+                return Pulsar4X.Logistics.StockRules.UsesPlayerStockRules(colonyEntity)
+                    ? PausedShare(MiningIdleShare, Pulsar4X.Logistics.PassiveStock.MineRunning(colonyEntity, mine)) : null;
+            }
+            if (design.TryGetAttribute<AtmosphereProcessorAtb>(out _))
+                return Pulsar4X.Logistics.StockRules.UsesPlayerStockRules(colonyEntity)
+                    ? PausedShare(IndustryIdleShare, Pulsar4X.Logistics.PassiveStock.AirRunning(colonyEntity)) : null;
+            if (design.TryGetAttribute<WaterPlantAtb>(out var water) && water.Kind == WaterPlantKind.Ice)
+                return Pulsar4X.Logistics.StockRules.UsesPlayerStockRules(colonyEntity)
+                    ? PausedShare(IndustryIdleShare, Pulsar4X.Logistics.PassiveStock.IceRunning(colonyEntity)) : null;
             if (design.TryGetAttribute<Pulsar4X.Industry.ConstructionAtb>(out var construction))
                 return ConstructionWorking(colonyEntity, construction) ? null : ConstructionIdleShare;
             if (design.TryGetAttribute<Pulsar4X.GeoSurveys.GroundSurveyAtb>(out var survey))
                 return SurveyWorking(colonyEntity, survey) ? null : SurveyIdleShare;
             return null;
         }
+
+        /// <summary>
+        /// Draw share of a passive producer with <paramref name="running"/> of its outputs below their Make: the idle share when
+        /// all are paused, in proportion between that and full when some are, null when none is.
+        /// </summary>
+        static double? PausedShare(double idle, double running)
+            => running >= 1 ? null : idle + (1 - idle) * Math.Max(0, running);
 
         /// <summary>A lab works while its tech queue has a project and it is funded.</summary>
         internal static bool LabWorking(Entity colonyEntity, ComponentInstance lab)
@@ -244,12 +262,17 @@ namespace Pulsar4X.Energy
                     var share = IdleShare(colonyEntity, design, c);
                     if (!any)
                     {
-                        if (share == null && !IdleCapable(design))
+                        if (share == null && !IdleCapable(design)
+                            && !(Pulsar4X.Logistics.StockRules.UsesPlayerStockRules(colonyEntity)
+                                 && (design.HasAttribute<AtmosphereProcessorAtb>() || design.TryGetAttribute<WaterPlantAtb>(out var plant) && plant.Kind == WaterPlantKind.Ice)))
                             break;
                         sb.Append(design.UniqueID).Append(':');
                         any = true;
                     }
-                    sb.Append(share == null ? '1' : '0');
+                    if (share is double part && Pulsar4X.Logistics.StockRules.UsesPlayerStockRules(colonyEntity))
+                        sb.Append(part.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(',');
+                    else
+                        sb.Append(share == null ? '1' : '0');
                 }
                 if (any)
                     sb.Append(';');
@@ -730,7 +753,27 @@ namespace Pulsar4X.Energy
             }
 
             power.RecordDay(new ColonyPowerSample(colonyEntity.StarSysDateTime, power.Demand_kW, power.Generation_kW, deliveredAvg,
-                power.Stored_kJ, chargeIn, dischargeOut), colonyEntity.Manager?.Game?.Settings?.Retention?.ColonyPowerHistory);
+                power.Stored_kJ, chargeIn, dischargeOut, MadeByPlant(power), UsedByTier(power, shares)), colonyEntity.Manager?.Game?.Settings?.Retention?.ColonyPowerHistory);
+        }
+
+        /// <summary>What each plant gave in the pass just run, kW, by design id: a fuel plant its average, a solar farm what the sun allowed.</summary>
+        static Dictionary<string, double> MadeByPlant(ColonyPowerDB power)
+        {
+            var made = new Dictionary<string, double>();
+            foreach (var plant in power.Plants)
+                if (plant.Kind != ColonyPowerPlantKind.Battery)
+                    made[plant.DesignId] = Math.Round((made.TryGetValue(plant.DesignId, out double sum) ? sum : 0) + (plant.ActualOutput_kW ?? plant.Output_kW), 3);
+            return made;
+        }
+
+        /// <summary>What each tier got in the pass just run, kW, by the tier's number.</summary>
+        static Dictionary<int, double> UsedByTier(ColonyPowerDB power, Dictionary<PowerTier, double> shares)
+        {
+            var used = new Dictionary<int, double>();
+            foreach (var (tier, demand) in power.DemandByTier)
+                if (demand > 0)
+                    used[(int)tier] = Math.Round(demand * (shares.TryGetValue(tier, out double share) ? share : 1), 3);
+            return used;
         }
 
         /// <summary>Fills the colony's grid batteries to their capacity (a scenario start). No grid or no batteries: nothing.</summary>
@@ -1191,7 +1234,7 @@ namespace Pulsar4X.Energy
     /// Daily colony grid pass: burns fuel and sets tier satisfaction, before research (0.5 h),
     /// mining (1 h) and industry (3 h) read it.
     /// </summary>
-    public class ColonyPowerHotloopProcessor : IHotloopProcessor
+    public class ColonyPowerHotloopProcessor : IFullRateHotloopProcessor
     {
         public TimeSpan RunFrequency => TimeSpan.FromDays(1);
 

@@ -14,6 +14,7 @@ using Pulsar4X.Datablobs;
 using Pulsar4X.Engine;
 using Pulsar4X.Engine.Api;
 using Pulsar4X.Factions;
+using Pulsar4X.Names;
 using Pulsar4X.Technology;
 
 namespace Pulsar4X.Tests.Colonies;
@@ -81,6 +82,22 @@ public class ColonyLayoutTests
 
         var again = Layout();
         Assert.That(again.Lots.Select(l => l.RectM), Is.EqualTo(layout.Lots.Select(l => l.RectM)), "deterministic");
+    }
+
+    [Test]
+    public void Shipyards_AreListedRightAfterTheSpaceport()
+    {
+        // Where a shipyard stands beside the spaceport is the spaceport complex's rule now (ColonyComplexTests); the hard-coded yard lane is
+        // retired. The listing order stays, as ShipBuildScene.YardOf still reads it until slice 5 moves launches to stored positions.
+        var layout = Layout();
+        var spaceport = layout.Lots.SingleOrDefault(l => l.Kind == "spaceport");
+        var yards = layout.Lots.Where(l => l != spaceport && ColonyLayoutBuilder.IsShipyard(l.Design)).ToList();
+        Assert.That(spaceport, Is.Not.Null, "the quickstart colony has a spaceport");
+        Assert.That(yards, Is.Not.Empty, "the quickstart colony has a shipyard");
+
+        int at = layout.Lots.ToList().IndexOf(spaceport!);
+        for (int k = 0; k < yards.Count; k++)
+            Assert.That(layout.Lots[at + 1 + k], Is.SameAs(yards[k]), "shipyards follow the spaceport");
     }
 
     [Test]
@@ -185,7 +202,7 @@ public class ColonyLayoutTests
     {
         var layout = Layout();
         var cut = ColonySideCut.Of(layout);
-        var side = ColonyLayoutViews.Of(layout).Side!;
+        var side = ColonyLayoutViews.Of(layout, _colony.Manager!.Game!.StartingGameData).Side!;
         Assert.That(side.LengthM, Is.EqualTo(cut.LengthM));
         Assert.That((side.TopM, side.BottomM), Is.EqualTo((cut.TopM, cut.BottomM)));
         Assert.That(side.GroundDepthM, Is.EqualTo(ColonySceneBuilder.GroundDepthM(cut)));
@@ -202,7 +219,7 @@ public class ColonyLayoutTests
     public void View_CarriesEveryLotAndItsZones_AndTheSignatureFollowsTheCounts()
     {
         var layout = Layout();
-        var view = ColonyLayoutViews.Of(layout);
+        var view = ColonyLayoutViews.Of(layout, _colony.Manager!.Game!.StartingGameData);
         Assert.That(view.Lots, Has.Count.EqualTo(layout.Lots.Count));
         for (int i = 0; i < layout.Lots.Count; i++)
         {
@@ -243,6 +260,203 @@ public class ColonyLayoutTests
             Assert.That(projector.ProjectEntity(_colony, rival).HasView<ColonyLayoutView>(), Is.False);
     }
 
+    /// <summary>
+    /// Item 64 round 3, slices 8 and 9: the generated colony's stock facilities go into their complexes, and in multiplayer only its owner
+    /// gets the saved layout with its reserved outlines, growth corridors and approach zones; a second player's client gets none of it.
+    /// </summary>
+    [Test]
+    public void TheSavedLayoutsReservedOutlines_GoToTheOwnerOnly()
+    {
+        var second = FactionFactory.CreateBasicFaction(_game, "Second Player", "SP", 0);
+        var layout = ColonyLayouts.Ensure(_colony)!;
+        Assert.That(layout, Is.Not.Null);
+        Assert.That(layout.Plots.Any(p => p.Status == PlotStatus.Reserved && p.InstallationId == null), "the colony has reserved empty ground");
+
+        var projector = new GameProjector(_game);
+        var mine = projector.ProjectEntity(_colony, _faction.Id).GetView<ColonyLayoutView>()!.Saved!;
+        Assert.That(mine.Outlines.Select(o => o.Kind), Has.Member("Complex").And.Member("Corridor"));
+        Assert.That(mine.Plots.Any(p => p.Status == nameof(PlotStatus.Reserved)), "the owner sees its reserved plots");
+
+        var theirs = projector.ProjectEntity(_colony, second.Id);
+        Assert.That(theirs.HasView<ColonyLayoutView>(), Is.False, "no reserved outline, corridor or approach zone reaches the second player");
+        Assert.That(theirs.HasView<ColonyGroundView>(), Is.False, "nor the owner's terrain");
+    }
+
+    Entity EarthHq => _game.Systems.SelectMany(s => s.GetAllEntitiesWithDataBlob<ColonyInfoDB>())
+        .Single(c => c.TryGetDataBlob<NameDB>(out var name) && name.DefaultName == "Earth HQ");
+
+    /// <summary>
+    /// A player's surface colony gets its saved layout at game start. Another faction's gets none until something first uses it, and then
+    /// the same rules make it.
+    /// </summary>
+    [Test]
+    public void GameStart_MakesThePlayersColonyLayouts_AndTheOthersOnFirstUse()
+    {
+        var colonies = _game.Systems.SelectMany(s => s.GetAllEntitiesWithDataBlob<ColonyInfoDB>()).Where(c => !Pulsar4X.Ships.Stations.IsStation(c)).ToList();
+        Assert.That(colonies, Is.Not.Empty);
+        Assert.That(colonies, Has.Member(EarthHq));
+        Assert.That(colonies.Any(c => !_game.IsHumanFaction(c.FactionOwnerID)), "another faction's too");
+        foreach (var colony in colonies)
+        {
+            bool player = _game.IsHumanFaction(colony.FactionOwnerID);
+            Assert.That(colony.HasDataBlob<ColonyLayoutDB>(), Is.EqualTo(player), $"{colony.GetDataBlob<NameDB>().DefaultName}: only a player's colony is laid out at game start");
+            var made = ColonyLayouts.Ensure(colony);
+            Assert.That(made, Is.Not.Null, $"{colony.GetDataBlob<NameDB>().DefaultName} is made on first use");
+            Assert.That(made!.Plots.Any(p => p.Status == PlotStatus.Built), Is.True, "with its installations placed");
+        }
+        Assert.That(ColonyLayouts.Saved(EarthHq)!.Terrain.IsFlat, Is.False, "on its own ground");
+    }
+
+    /// <summary>
+    /// Item 64 round 3, follow-up 1: Earth HQ's site is steeper than a runway is laid on (0.03), so earthworks grade the runway flat (up to
+    /// 0.08 natural slope) in the saved heights. It gets its Spaceport Complex, and its shipyard a plot in it.
+    /// </summary>
+    [Test]
+    public void EarthHq_GetsItsSpaceportComplex_OnGradedGround_WithItsShipyardInIt()
+    {
+        var colony = EarthHq;
+        var layout = ColonyLayouts.Ensure(colony)!;
+        var port = layout.Complexes.SingleOrDefault(c => c.Founding && c.DefinitionId == "spaceport-complex");
+        Assert.That(port, Is.Not.Null, "Earth HQ has its Spaceport Complex");
+        var yards = colony.GetDataBlob<ComponentInstancesDB>().AllComponents.Values.Where(i => i.Design.TemplateID == "shipyard").ToList();
+        Assert.That(yards, Is.Not.Empty, "Earth HQ starts with a shipyard");
+        foreach (var yard in yards)
+        {
+            var plot = layout.Plots.Single(p => p.InstallationId == yard.UniqueID);
+            Assert.That(plot.ComplexId, Is.EqualTo(port!.Id), "the shipyard is in the Spaceport Complex");
+            Assert.That(plot.Role, Is.EqualTo("shipyard"));
+        }
+        var runway = layout.Plots.Single(p => p.ComplexId == port!.Id && p.Role == ColonyComplexes.RunwayRole).Envelope;
+        Assert.That(layout.Terrain.SlopesUnder(runway).Spread, Is.LessThanOrEqualTo(ColonyTerrain.RunwaySlopeLimit), "the runway lies level");
+        // Earth HQ's 50 m cells are rougher than 0.18 nearly everywhere: earthworks grade the complex's pads, recorded for the views.
+        Assert.That(layout.Terrain.Graded, Is.Not.Empty, "Earth HQ needs earthworks");
+        Assert.That(ColonyLayoutViews.Of(layout).Outlines.Count(o => o.Kind == "Graded"), Is.EqualTo(layout.Terrain.Graded.Count), "the Layout tab draws each graded pad");
+        var plots = layout.Plots.Where(p => p.ComplexId == port!.Id).Select(p => p.Envelope).ToList();
+        foreach (var graded in layout.Terrain.Graded.Where(g => plots.Contains(g.Pad)))
+            Assert.That(layout.Terrain.SlopesUnder(graded.Pad).Spread, Is.LessThanOrEqualTo(ColonyTerrain.RunwaySlopeLimit), "a graded pad lies level");
+        if (layout.Terrain.Graded.LastOrDefault(g => g.Pad == runway) is { } level)
+            foreach (int cell in layout.Terrain.CellsUnder(runway.Corners()))
+                Assert.That(layout.Terrain.HeightsM[cell], Is.EqualTo(level.ElevationM).Within(1e-3), "the runway graded to one elevation");
+    }
+
+    /// <summary>
+    /// Item 64 round 3, follow-up 2 (Decision 1): on a small, a medium and a large colony the founding Spaceport Complex stands at the colony's
+    /// edge, past the town core; no town lot enters its approach zones or growth corridor, and the town grows on the other side of it.
+    /// </summary>
+    [TestCase(6)]
+    [TestCase(30)]
+    [TestCase(90)]
+    public void TheSpaceportComplex_StandsAtTheColonysEdge_AndTheTownGrowsOnTheOtherSide(int lots)
+    {
+        var all = Instances.ComponentsByDesign.SelectMany(kv => kv.Value).ToList();
+        var others = all.Where(i => !new[] { "spaceport", "airfield", "shipyard", "planetary-spaceport-crate" }.Contains(i.Design.TemplateID ?? "")).ToList();
+        var layout = new ColonyLayoutDB(ColonyTerrain.Flat());
+        Assert.That(ColonyComplexes.ReserveAtFounding(layout, _game.StartingGameData), Is.Null);
+        ColonyPlacement.RerouteRegionalRoads(layout);
+        for (int i = 0; i < lots; i++)
+            ColonyLayouts.Place(_colony, layout, new ComponentInstance(others[i % others.Count].Design), true, out _);
+
+        var port = layout.Complexes.Single(c => c.Founding);
+        var outward = new Pulsar4X.Ships.Layout.Vec2(-Math.Sin(port.Transform.HeadingRad), Math.Cos(port.Transform.HeadingRad));
+        double Out(Pulsar4X.Ships.Layout.Vec2 p) => p.X * outward.X + p.Y * outward.Y;
+        double anchor = Out(port.Transform.OriginM);
+        Assert.That(anchor, Is.GreaterThanOrEqualTo(ColonyComplexes.TownCoreM - 1e-6), "the complex stands at the edge, past the town core");
+        Assert.That(port.ReservedBoundary.Min(Out), Is.GreaterThanOrEqualTo(anchor - 1e-6), "all of it on the outward side");
+
+        // Mines, factories and houses join their own complexes; the rest are the town's standalone lots.
+        var town = layout.Plots.Where(p => p.ComplexId == null).ToList();
+        if (lots >= 30)
+            Assert.That(town, Is.Not.Empty, "a medium or large colony has town lots");
+        var keepOut = layout.ClearanceZones.Where(z => z.ComplexId == port.Id).Select(z => (IReadOnlyList<Pulsar4X.Ships.Layout.Vec2>)z.Polygon).ToList();
+        if (port.GrowthCorridor is { } corridor)
+            keepOut.Add(corridor.Corners());
+        keepOut.Add(port.ReservedBoundary);
+        foreach (var lot in town)
+            foreach (var zone in keepOut)
+                Assert.That(ColonyGeometry.PolygonsOverlap(lot.Envelope.Corners(), zone), Is.False, "no town lot in the complex, its approaches or its corridor");
+        int behind = town.Count(p => p.Envelope.Corners().All(c => Out(c) <= anchor));
+        Assert.That(behind, Is.GreaterThanOrEqualTo(town.Count * 9 / 10), "the town is on the other side of the complex");
+
+        // Every other complex (mines, industry park, military base, housing, farms) is clear of the spaceport complex, its approaches and its
+        // corridor, and never further out than the corridor's outer edge. On a small or medium colony each is wholly on the town side, behind
+        // the anchor line, with its plots, so the spaceport complex is truly at the colony's edge; a large one fills the town side of this
+        // map and the last few stand beside the spaceport complex.
+        double outer = keepOut.SelectMany(z => z).Max(Out);
+        foreach (var other in layout.Complexes.Where(c => c.Id != port.Id))
+        {
+            foreach (var zone in keepOut)
+                Assert.That(ColonyGeometry.PolygonsOverlap(other.ReservedBoundary, zone), Is.False, $"{other.DefinitionId} is clear of the spaceport complex");
+            Assert.That(other.ReservedBoundary.Max(Out), Is.LessThanOrEqualTo(outer + 1e-6), $"{other.DefinitionId} is not past the spaceport complex");
+            if (lots <= 30)
+                Assert.That(other.ReservedBoundary.Max(Out), Is.LessThanOrEqualTo(anchor + 1e-6), $"{other.DefinitionId} is on the town side");
+        }
+        if (lots <= 30)
+            foreach (var plot in layout.Plots.Where(p => p.ComplexId != null && p.ComplexId != port.Id))
+                Assert.That(plot.Envelope.Corners().Max(Out), Is.LessThanOrEqualTo(anchor + 1e-6), $"{plot.Role} plot is on the town side");
+    }
+
+    /// <summary>
+    /// Item 64 round 3, follow-up C: on flat ground and on the colony's own generated ground, every built plot has a road at its side, and
+    /// that road is joined to the network (a regional road, or the one network where there is none). A further complex's members stand
+    /// together from its gate, each within a lane and two gaps of another, not spread over its reserved ground. No road runs through a
+    /// built plot or a runway except the ways of its own complex.
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void EveryBuiltPlot_IsReachedByTheRoadNetwork_AndNoRoadRunsThroughOne(bool generated)
+    {
+        var layout = new ColonyLayoutDB(generated ? ColonyTerrain.For(_colony)! : ColonyTerrain.Flat());
+        Assert.That(ColonyComplexes.ReserveAtFounding(layout, _game.StartingGameData), Is.Null);
+        ColonyPlacement.RerouteRegionalRoads(layout);
+        foreach (var complex in layout.Complexes)
+            ColonyPlacement.ConnectComplex(layout, complex);
+        var all = Instances.ComponentsByDesign.SelectMany(kv => kv.Value).ToList();
+        foreach (var instance in all.Concat(all).Take(80))
+            ColonyLayouts.Place(_colony, layout, new ComponentInstance(instance.Design), true, out _);
+        var built = layout.Plots.Where(p => p.Status == PlotStatus.Built && p.Footprint != null).ToList();
+        Assert.That(built.Count, Is.GreaterThan(30), "most facilities are placed");
+
+        // The roads that meet, end to side; a complex's own ways meet through its apron.
+        var roads = layout.Roads.Where(r => r.Kind != LayoutRoadKind.Taxiway).ToList();
+        static double ToSegment(Pulsar4X.Ships.Layout.Vec2 p, Pulsar4X.Ships.Layout.Vec2 a, Pulsar4X.Ships.Layout.Vec2 b)
+        {
+            var ab = b - a;
+            double l2 = ab.X * ab.X + ab.Y * ab.Y, t = l2 < 1e-12 ? 0 : Math.Clamp(((p - a).X * ab.X + (p - a).Y * ab.Y) / l2, 0, 1);
+            return (a + ab * t - p).Length;
+        }
+        bool EndOn(ColonyLayoutRoad r, ColonyLayoutRoad s)
+            => new[] { r.Points[0], r.Points[^1] }.Any(e => Enumerable.Range(1, s.Points.Count - 1).Any(i => ToSegment(e, s.Points[i - 1], s.Points[i]) <= (r.WidthM + s.WidthM) / 2 + 2));
+        var group = Enumerable.Range(0, roads.Count).ToArray();
+        int Find(int i) => group[i] == i ? i : group[i] = Find(group[i]);
+        for (int i = 0; i < roads.Count; i++)
+            for (int j = 0; j < roads.Count; j++)
+                if (i != j && (EndOn(roads[i], roads[j]) || roads[i].Id.Split("-way-")[0] is var c && c != roads[i].Id && roads[j].Id.StartsWith(c + "-way-")))
+                    group[Find(i)] = Find(j);
+        bool hasRegional = roads.Any(r => r.Kind == LayoutRoadKind.Regional);
+        var networked = Enumerable.Range(0, roads.Count).Where(i => hasRegional ? roads.Where((r, k) => r.Kind == LayoutRoadKind.Regional && Find(k) == Find(i)).Any() : true).Select(Find).ToHashSet();
+        if (!hasRegional)
+            Assert.That(networked, Has.Count.EqualTo(1), "one network where there is no regional road");
+        foreach (var plot in built)
+        {
+            // A plot on a street has its front on it; its building stands back behind the forecourt.
+            var f = plot.ComplexId == null ? plot.Envelope : plot.Footprint!.Value;
+            var at = Enumerable.Range(0, roads.Count).Where(i => Enumerable.Range(1, roads[i].Points.Count - 1)
+                .Any(k => ColonyGeometry.SegmentHitsPolygon(roads[i].Points[k - 1], roads[i].Points[k], f.Expanded(ColonyPlacement.LotGapM + roads[i].WidthM / 2 + 1.5).Corners()))).ToList();
+            Assert.That(ColonyPlacement.Reached(layout, f), $"{plot.Id} ({plot.Role}) has a road at its side");
+            Assert.That(at.Any(i => networked.Contains(Find(i))), $"{plot.Id} ({plot.Role}): its road is joined to the network");
+        }
+
+        // No road through a built plot or a runway, but its own complex's ways.
+        foreach (var plot in layout.Plots.Where(p => p.Footprint != null && p.Status == PlotStatus.Built || p.Role == ColonyComplexes.RunwayRole))
+        {
+            var rect = plot.Footprint ?? plot.Envelope;
+            var inner = rect with { Length = rect.Length - 1, Width = rect.Width - 1 };
+            foreach (var road in layout.Roads.Where(r => plot.ComplexId == null || !r.Id.StartsWith(plot.ComplexId + "-way-")))
+                for (int i = 1; i < road.Points.Count; i++)
+                    Assert.That(ColonyGeometry.SegmentHitsPolygon(road.Points[i - 1], road.Points[i], inner.Corners()), Is.False, $"{road.Id} through {plot.Id} ({plot.Role})");
+        }
+    }
+
     [Test]
     public void Designer_ShowsAFacilityAtItsGroundArea()
     {
@@ -257,5 +471,80 @@ public class ColonyLayoutTests
         var spec = ComponentDetailPreviewMath.ShapeFor(template, designer, out bool own);
         Assert.That(own, Is.True);
         Assert.That(ComponentDetailPreviewMath.ExposureLabel(spec, own), Does.Contain("industry"));
+    }
+
+    [Test]
+    public void NoRoadSegment_CrossesLakeWater_WithoutABridge()
+    {
+        // 1. Synthetic terrain with a lake directly across a regional road's straight path: rerouting goes around the lake.
+        int cols = 60, rows = 40;
+        double cellM = 50;
+        var origin = new Pulsar4X.Ships.Layout.Vec2(cols * cellM / 2, rows * cellM / 2);
+        var heights = new float[cols * rows];
+        var ground = Enumerable.Repeat(Pulsar4X.Api.Surfaces.SurfaceKind.Lowland, cols * rows).ToArray();
+        var water = new Pulsar4X.GroundCombat.TerrainWater[cols * rows];
+        var ways = new GroundWay[cols * rows];
+        for (int r = 14; r <= 25; r++)
+            for (int c = 25; c <= 34; c++)
+            {
+                water[r * cols + c] = Pulsar4X.GroundCombat.TerrainWater.Lake;
+                ground[r * cols + c] = Pulsar4X.Api.Surfaces.SurfaceKind.Ocean;
+            }
+        var straight = new ColonyRegionalRoad
+        {
+            Id = "regional-lake",
+            OriginM = new(-1400, 0),
+            DestinationM = new(1400, 0),
+            PointsM = new() { new(-1400, 0), new(0, 0), new(1400, 0) },
+            Bridge = new() { false, false, false },
+        };
+        var terrain = new ColonyTerrain(ColonyTerrain.GeneratedSource, new ColonyFrame(0, 0, origin), cellM, cols, rows,
+            heights, ground, water, ways, regionalRoads: new() { straight });
+        var layout = new ColonyLayoutDB(terrain);
+        Assert.That(ColonyPlacement.RerouteRegionalRoads(layout), Is.True);
+        Assert.That(layout.Roads, Has.Count.EqualTo(1));
+        Assert.That(ColonyPlacement.CrossesNonRiverWater(layout, layout.Roads[0]), Is.False, "rerouted road must avoid the lake");
+
+        // 2. Real Earth HQ colony layout: no road segment crosses lake water.
+        var earthLayout = ColonyLayouts.Ensure(EarthHq)!;
+        foreach (var road in earthLayout.Roads)
+            Assert.That(ColonyPlacement.CrossesNonRiverWater(earthLayout, road), Is.False,
+                $"Earth HQ road {road.Id} ({road.Kind}) crosses non-river water");
+    }
+
+    /// <summary>
+    /// The same seed lays out the same colonies: every colony's saved layout, made at start or on first use, is the same from one game to the next.
+    /// Installation ids are new GUIDs each game, so they are left out of the comparison.
+    /// </summary>
+    [Test]
+    public void LayoutsOfASeed_AreTheSameEveryTime()
+    {
+        static string Dump(Game game)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var sys in game.Systems)
+                foreach (var c in sys.GetAllEntitiesWithDataBlob<ColonyInfoDB>().Where(c => !Pulsar4X.Ships.Stations.IsStation(c)).OrderBy(c => c.GetDataBlob<NameDB>().DefaultName, StringComparer.Ordinal))
+                {
+                    var l = ColonyLayouts.Ensure(c)!;
+                    sb.Append(c.GetDataBlob<NameDB>().DefaultName).Append(Newtonsoft.Json.JsonConvert.SerializeObject(new { l.LayoutRevision, l.AllocationCounter, l.Complexes, l.Plots, l.ClearanceZones, l.Roads, l.Terrain }));
+                }
+            return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "guid");
+        }
+
+        static Game Start()
+        {
+            ModsState.RefreshModsList("Data");
+            var mods = ModsState.AvailableMods;
+            var paths = new[] { mods.Single(m => m.Mod.ModName == "Pulsar4x").Path }.ToList();
+            var store = GameLifecycle.LoadModStore(paths, mods.Select(m => m.Path), "Pulsar4x.Scenario.WarpTechStart");
+            return GameLifecycle.CreateGameCore(store, GameLifecycle.BuildQuickstartRequest(paths, GameLifecycle.BuildCatalog(store), 12345))!.Value.game;
+        }
+
+        string first = Dump(Start());
+        string second = Dump(Start());
+        // The extra games become the last made on this thread; put the fixture's game back so later tests still find it.
+        _game.AdoptOnThisThread();
+        Assert.That(second, Is.EqualTo(first), "the same seed lays out the same colonies");
+        Assert.That(first, Does.Contain("Americas Compact"));
     }
 }

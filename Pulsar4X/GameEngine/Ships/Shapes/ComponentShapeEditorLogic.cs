@@ -291,7 +291,7 @@ namespace Pulsar4X.Ships.Shapes
         public static ZoneForm InheritedForm(ComponentShapeSpec spec, ShapeZone? zone, bool thruster)
         {
             if (zone == null)
-                return thruster ? ZoneForm.Cylinder : ZoneForm.Column;
+                return thruster ? ZoneForm.Cylinder : ZoneForm.Cuboid;
             return ComponentShapes.FormOf(spec, new ShapeZone { Op = zone.Op }, thruster);
         }
 
@@ -607,7 +607,8 @@ namespace Pulsar4X.Ships.Shapes
                             continue;
                         if (!string.IsNullOrEmpty(jsonFileName))
                         {
-                            string named = Path.Combine(modDir, jsonFileName);
+                            // Mod data writes relative paths with '/', on every platform.
+                            string named = Path.Combine(modDir, jsonFileName.Replace('/', Path.DirectorySeparatorChar));
                             if (File.Exists(named) && FileDefines(named, templateId))
                                 return named;
                         }

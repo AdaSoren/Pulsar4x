@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Pulsar4X.Colonies;
+using Pulsar4X.Colonies.Layout;
 using Pulsar4X.Components;
 using Pulsar4X.Datablobs;
 using Pulsar4X.DataStructures;
@@ -139,6 +140,8 @@ public static class FacilityUpgrade
             return InProgress;
         if (Pulsar4X.GeoSurveys.GeoSurveyLevels.InstallRefusal(design, colony) is { } layerRefusal)
             return layerRefusal;
+        if (LayoutRefusal(colony, lineId, design) is { } layoutRefusal)
+            return layoutRefusal;
 
         if (LocalConstructionJob.IsCrate(design))
         {
@@ -174,6 +177,11 @@ public static class FacilityUpgrade
             || !industry.ProductionLines.TryGetValue(lineId, out var oldLine))
             return false;
 
+        // The new design must still fit the old one's plot (checked when it was queued, and again now), on the layout made now if the colony has none yet.
+        ColonyLayouts.Ensure(colony);
+        if (LayoutRefusal(colony, lineId, job.Design) != null)
+            return false;
+
         bool returnOld = LocalConstructionJob.IsCrate(old.Design);
         var refund = returnOld ? new List<(ICargoable Item, long Units)>() : SiteRefund(factionInfo, old.Design);
         if (!RoomForReturns(storage, returnOld ? old : null, refund, job.Instance))
@@ -192,8 +200,12 @@ public static class FacilityUpgrade
         }
 
         // Mount first so a shared blob such as the construction queue never drops to empty mid-swap.
-        colony.AddComponent(fresh);
-        colony.RemoveComponent(old);
+        // The plot passes from the old instance to the new one below, so the layout does not see this add and remove.
+        using (ColonyLayouts.Hold())
+        {
+            colony.AddComponent(fresh);
+            colony.RemoveComponent(old);
+        }
 
         var added = new List<(ICargoable Item, long Units)>();
         bool ok = industry.ProductionLines.TryGetValue(fresh.UniqueID, out var newLine);
@@ -213,13 +225,22 @@ public static class FacilityUpgrade
                 added.Add((item, back));
             ok = back == units;
         }
+        // The plot passes to the new instance last, all or nothing, so a failed swap leaves the old mapping.
+        if (ok && ColonyLayouts.Saved(colony) is { } layout)
+        {
+            var upData = colony.Manager?.Game?.StartingGameData;
+            ok = ColonyComplexes.Upgrade(layout, lineId, fresh.UniqueID, fresh.Design.UniqueID, FacilityFootprints.Of(fresh.Design, upData), FacilityFootprints.ShapeOf(fresh.Design, upData)) == null;
+        }
 
         if (!ok)
         {
             foreach (var (item, units) in added)
                 storage.RemoveCargoByUnit(item, units);
-            colony.RemoveComponent(fresh);
-            colony.AddComponent(old);
+            using (ColonyLayouts.Hold())
+            {
+                colony.RemoveComponent(fresh);
+                colony.AddComponent(old);
+            }
             industry.ProductionLines[lineId] = oldLine;
             if (job.Instance != null)
                 storage.AddCargoByUnit(job.Instance, 1);
@@ -229,6 +250,17 @@ public static class FacilityUpgrade
         newLine!.Jobs.AddRange(oldLine.Jobs);
         newLine.Hulls.AddRange(oldLine.Hulls);
         return true;
+    }
+
+    /// <summary>
+    /// Why <paramref name="design"/> does not fit the plot of the facility behind <paramref name="lineId"/> on the colony's saved layout
+    /// (<see cref="ColonyComplexes.CheckUpgrade"/>). Null when it fits, or when the colony has no saved layout.
+    /// </summary>
+    static string? LayoutRefusal(Entity colony, string lineId, ComponentDesign design)
+    {
+        if (ColonyLayouts.Saved(colony) is not { } layout)
+            return null;
+        return ColonyComplexes.CheckUpgrade(layout, lineId, FacilityFootprints.Of(design, colony.Manager?.Game?.StartingGameData));
     }
 
     /// <summary>

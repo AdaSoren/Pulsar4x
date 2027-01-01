@@ -134,7 +134,7 @@ public class ShipSceneBuilderLayoutTests
     }
 
     /// <summary>
-    /// The fit rule on a real ship: no solid stands taller than the hull's diameter; a part with Column zones has its round forms
+    /// The fit rule on a real ship: no solid stands taller than the hull's diameter; a part with Cuboid zones has its round forms
     /// round and holds its design volume unless its columns stop at the hull's diameter; a part of round forms only holds it unless
     /// they all stand at the hull's diameter.
     /// </summary>
@@ -158,7 +158,7 @@ public class ShipSceneBuilderLayoutTests
             var solids = slot.GroupBy(m => m.ZoneId).ToDictionary(g => g.Key!, g => g.First().Solid!);
             bool thruster = component.HasAttribute<Pulsar4X.Movement.NewtonionThrustAtb>();
             var forms = shape.Zones.Select(z => ComponentShapes.FormOf(shape, z, thruster)).ToList();
-            bool hasColumns = forms.Contains(ZoneForm.Column);
+            bool hasCuboids = forms.Contains(ZoneForm.Cuboid);
             foreach (var (zone, i) in shape.Zones.Select((z, i) => (z, i)).Where(p => solids.ContainsKey(p.z.Id)))
             {
                 var solid = solids[zone.Id];
@@ -168,18 +168,18 @@ public class ShipSceneBuilderLayoutTests
                     ZoneForm.Cylinder => SolidForm.Cylinder,
                     ZoneForm.Sphere => SolidForm.Sphere,
                     ZoneForm.Bell => SolidForm.Bell,
-                    _ => SolidForm.Column,
+                    _ => SolidForm.Cuboid,
                 };
                 Assert.That(solid.Form, Is.EqualTo(expected), $"{component.Name} {zone.Id}");
-                if (hasColumns && forms[i] != ZoneForm.Column)
+                if (hasCuboids && forms[i] != ZoneForm.Cuboid)
                     Assert.That(solid.HeightM, Is.EqualTo(Math.Min(cap, solid.WidthM)).Within(1e-9), $"{component.Name} {zone.Id}: round");
             }
             if (solids.Count == shape.Zones.Count)
             {
                 whole++;
                 double sum = solids.Values.Sum(v => v.VolumeM3);
-                var limited = hasColumns
-                    ? shape.Zones.Where((z, i) => forms[i] == ZoneForm.Column).Select(z => solids[z.Id])
+                var limited = hasCuboids
+                    ? shape.Zones.Where((z, i) => forms[i] == ZoneForm.Cuboid).Select(z => solids[z.Id])
                     : solids.Values;
                 bool atCap = limited.All(v => v.HeightM >= cap - 1e-9);
                 var contentsZone = shape.Zones.FirstOrDefault(z => z.Contents != null);
@@ -337,26 +337,8 @@ public class ShipSceneBuilderLayoutTests
         double perimeter = 0;
         for (int i = 0; i < outline.Vertices.Count; i++)
             perimeter += (outline.Vertices[(i + 1) % outline.Vertices.Count] - outline.Vertices[i]).Length;
-        // A shuttlebay's or a cargo hold's doors cut through the armour: no armour over them (job bay-doors-1218: whatever the
-        // edges beside them, each cut over the door's span on its side).
-        var v = outline.Vertices;
-        var data = _game.StartingGameData;
-        var doors = BayDoorSpans.Of(design.Layout!, ShipDesignLayout.SlotInputs(design, data), ShipDesignLayout.StyleFor(design).BulkheadGapM);
-        double doorsM = 0;
-        for (int i = 0; i < v.Count; i++)
-        {
-            var p = v[i];
-            var q = v[(i + 1) % v.Count];
-            if (Math.Abs(q.X - p.X) < 1e-12)
-                continue;
-            foreach (var d in doors.Where(d => d.Side * p.Y >= 0 && d.Side * q.Y >= 0 && (p.Y != 0 || q.Y != 0)))
-            {
-                double lo = Math.Max(Math.Min(p.X, q.X), d.MinX), hi = Math.Min(Math.Max(p.X, q.X), d.MaxX);
-                if (hi > lo)
-                    doorsM += (q - p).Length * (hi - lo) / Math.Abs(q.X - p.X);
-            }
-        }
-        Assert.That(plates.Sum(p => p.MassKg), Is.EqualTo((perimeter - doorsM) * t * slice.DepthM * armour.DensityKgM3).Within(1e-6 * perimeter));
+        // A shuttlebay's or a cargo hold's closed doors are armour too, and no mass beside it (item 75).
+        Assert.That(plates.Sum(p => p.MassKg), Is.EqualTo(perimeter * t * slice.DepthM * armour.DensityKgM3).Within(1e-6 * perimeter));
         Assert.That(scene.Geometry3D!.Plates, Has.Count.GreaterThanOrEqualTo(outline.Vertices.Count), "a 3D plate per outline edge (an edge beside a door in pieces)");
     }
 
@@ -513,7 +495,7 @@ public class ShipSceneBuilderLayoutTests
     public void ContentsProfiles_NeverThrow_ForUnknownGoods()
     {
         var table = new MaterialTable(_game.StartingGameData);
-        Assert.That(table.ContentsProfileOf("xenon-propellant", 2000).Density, Is.EqualTo(2000));
+        Assert.That(table.ContentsProfileOf("xenon-propellant", 0).Density, Is.EqualTo(2000));
         var unknown = table.ContentsProfileOf("no-such-good", 0);
         Assert.That(unknown.Key, Is.EqualTo("contents:no-such-good"));
         Assert.That(unknown.Density, Is.GreaterThan(0));
@@ -600,9 +582,9 @@ public class ShipSceneBuilderLayoutTests
         // Side wings: the Sensor Sat's panels go on the spine by default, so mount them on the sides.
         var sat = _info.ShipDesigns.Values.Single(d => d.Name == "Sensor Sat").Clone(_info);
         var names = ShipDesignLayout.SlotNames(sat);
-        sat.SetSideMountSlots(names.Where(kv => kv.Value.StartsWith("Solar Panel", StringComparison.Ordinal)).Select(kv => kv.Key).ToList(), _game.StartingGameData);
+        sat.SetSideMountSlots(names.Keys.Where(id => id.Contains(":default-design_solarpanel", StringComparison.Ordinal)).ToList(), _game.StartingGameData);
         var scene = ShipSceneBuilder.Build(NewShip(sat));
-        var solar = sat.Layout!.Slots.Where(s => names[s.SlotId].StartsWith("Solar Panel", StringComparison.Ordinal)).ToList();
+        var solar = sat.Layout!.Slots.Where(s => s.ComponentDesignId.StartsWith("default-design_solarpanel", StringComparison.Ordinal)).ToList();
         Assert.That(solar.Select(s => s.RotationDeg), Has.Member(180), "a starboard wing is turned half way");
         foreach (var slot in solar)
         {
@@ -624,7 +606,7 @@ public class ShipSceneBuilderLayoutTests
         }
 
         var gunship = _info.ShipDesigns.Values.Single(d => d.Name == "Sanctum Adroit Gunship").Clone(_info);
-        string laser = ShipDesignLayout.SlotNames(gunship).Single(kv => kv.Value == "Laser Weapon #1").Key;
+        string laser = ShipFactory.SlotId(0, _info.ComponentDesigns["default-design-laser-weapon"]);
         var box = gunship.Layout!.ArmorOutlineM.Bounds;
         ShipDesignLayout.MoveSlot(gunship, laser, ShipDesignLayout.MirrorTwinOf(gunship.Layout, laser), 5, box.MaxY + 1);
         ShipDesignLayout.DropSlot(gunship, laser, _game.StartingGameData, snap: true, twinId: ShipDesignLayout.MirrorTwinOf(gunship.Layout!, laser));
@@ -685,7 +667,9 @@ public class ShipSceneBuilderLayoutTests
         var plates = scene.Geometry3D!.Plates;
         if (plates.Count > 0)
         {
-            Assert.That(plates.Select(p => p.SlotId), Is.All.StartWith(ShipSceneBuilder.ArmorPrefix));
+            // The top and bottom plates have no block in the plan, so no id (item 75).
+            Assert.That(plates.Where(p => p.Zone is not (HullZone.Dorsal or HullZone.Ventral)).Select(p => p.SlotId), Is.All.StartWith(ShipSceneBuilder.ArmorPrefix));
+            Assert.That(plates.Where(p => p.SlotId == null).Select(p => p.Zone), Is.EqualTo(new[] { HullZone.Dorsal, HullZone.Ventral }));
             Assert.That(plates.Select(p => p.Zone), Does.Contain(HullZone.Broadside).And.Contain(HullZone.Stern));
             Assert.That(plates.Select(p => p.Layer), Is.All.EqualTo(0));
         }

@@ -46,27 +46,37 @@ public class BattleTests
     }
 
     [Test]
-    public void D1_AnEvenBattleLasts3To6Clashes_AndD2_LosingTheSupplyRouteLosesBattles()
+    public void D1_AnEvenBattleLasts3To6Clashes_AndD2_AnArmyShortOfSuppliesLosesBattles()
     {
         var field = FullField();
         var even = Each(seed => field.Fight(field.Battle(seed)));
         var clashes = even.Select(b => b.ClashIndex).OrderBy(n => n).ToArray();
         var withFire = even.Select(b => b.Reports.Count(r => r.Events.Any(e => e is GroupFired))).OrderBy(n => n).ToArray();
-        var cut = Each(seed => field.Fight(field.Battle(seed), b => b.Armies[0].RouteOpen = false));
+        // Half the rounds, and nothing on the trucks to fill up from.
+        var shortOf = Each(seed =>
+        {
+            var battle = field.Battle(seed);
+            battle.Armies[0].Groups = battle.Armies[0].Groups.Select(g => g with
+            {
+                Ammo = g.Ammo.ToDictionary(a => a.Key, a => a.Key == ClashRunner.Supplies ? 0 : ClashRunner.IsStock(a.Key) ? a.Value : a.Value / 2),
+            }).ToList();
+            return field.Fight(battle);
+        });
         TestContext.Out.WriteLine(FormattableString.Invariant($"even: clashes {clashes[20]} / {clashes[100]} / {clashes[180]} (tenth, median, nine tenths), with fire {withFire[20]} / {withFire[100]} / {withFire[180]}; Red won {Won(even):0.0} %, Blue {100.0 * even.Count(b => b.Winner == 1) / Seeds:0.0} %"));
-        TestContext.Out.WriteLine(FormattableString.Invariant($"Red cut off from day 1: won {Won(cut):0.0} %"));
+        TestContext.Out.WriteLine(FormattableString.Invariant($"Red short of supplies from day 1: won {Won(shortOf):0.0} %"));
 
         Assert.That(even, Has.All.Property(nameof(GroundBattle.Over)).True);
         Assert.That(clashes[Seeds / 2], Is.InRange(3, 6), "D1");
         Assert.That(Won(even), Is.InRange(40, 60), "neither side has an edge");
-        Assert.That(Won(cut), Is.LessThanOrEqualTo(Won(even) - 15), "D2");
+        Assert.That(Won(shortOf), Is.LessThanOrEqualTo(Won(even) - 15), "D2");
 
         // Of those whose trucks came through the first day: a column that was lost in it has nothing to run down.
-        var longest = cut.Where(b => b.ClashIndex > 3 && Stock(b, field, 0) > 0).MaxBy(b => b.ClashIndex)!;
+        var longest = even.Where(b => b.ClashIndex > 3 && Stock(b, field, 0) > 0).MaxBy(b => b.ClashIndex)!;
         TestContext.Out.WriteLine(BattleLog.Write(longest, field.Data));
-        Assert.That(BattleLog.Write(longest, field.Data), Does.Contain("SUPPLY ROUTE CUT"));
+        Assert.That(BattleLog.Write(longest, field.Data), Does.Contain("on its own supplies"));
         Assert.That(Stock(longest, field, 0), Is.LessThan(9600), "a full column of 4 trucks");
-        Assert.That(Stock(longest, field, 2), Is.LessThan(Stock(longest, field, 0)), "D2, the log shows it running down");
+        Assert.That(Stock(longest, field, 2), Is.LessThan(Stock(longest, field, 0)), "nothing comes from afar, and the log shows it running down");
+        Assert.That(shortOf.Where(b => b.ClashIndex > 1).Select(b => Stock(b, field, 0)), Has.All.Zero);
     }
 
     [Test]
@@ -78,7 +88,7 @@ public class BattleTests
         var relieved = Each(seed => field.Fight(field.Battle(seed), b =>
         {
             if (b.ClashIndex == 1)
-                b.Join(field.Runner, 0, "Red relief", field.Force(1, b.ObjectiveM, true, 0), ArmyPosture.Attack, 90, b.WindowOpens.AddMinutes(61), 300);
+                b.Join(field.Runner, 0, "Red relief", field.Force(1, b.ObjectiveM, true, 0), ArmyPosture.Attack, 90, b.WindowOpens.AddMinutes(61));
         }));
         TestContext.Out.WriteLine(FormattableString.Invariant($"Red won {Won(even):0.0} % alone, {Won(relieved):0.0} % with a second army on the second day"));
         Assert.That(Won(relieved), Is.GreaterThanOrEqualTo(Won(even) + 10));
@@ -96,7 +106,7 @@ public class BattleTests
         var battle = field.Battle(1);
         battle.OpenWindow(field.Runner);
         battle.CloseWindow(field.Runner);
-        battle.Join(field.Runner, 0, "Red relief", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 90, battle.WindowOpens.AddHours(-2), 300);
+        battle.Join(field.Runner, 0, "Red relief", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 90, battle.WindowOpens.AddHours(-2));
         battle.OpenWindow(field.Runner);
         var report = battle.CloseWindow(field.Runner);
         Assert.That(report.Events.OfType<GroupEntered>(), Is.Empty);
@@ -111,7 +121,7 @@ public class BattleTests
         var field = new ClashTestField();
         var battle = field.Battle(2);
         for (int i = 0; i < 10; i++)
-            battle.Join(field.Runner, i % 2, $"Army {i + 3}", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 180 * (1 - i % 2), battle.WindowOpens, 300);
+            battle.Join(field.Runner, i % 2, $"Army {i + 3}", field.Force(1, battle.ObjectiveM, true, 0), ArmyPosture.Attack, 180 * (1 - i % 2), battle.WindowOpens);
         battle.OpenWindow(field.Runner);
         var report = battle.CloseWindow(field.Runner);
         Assert.That(report.Sides[0].Start, Has.Count.EqualTo(72));
@@ -152,6 +162,11 @@ public class BattleTests
             foreach (var morning in battle.Armies.SelectMany(a => a.Groups))
             {
                 var before = evening[morning.Id];
+                if (before.Surrendered)
+                {
+                    Assert.That(morning, Is.EqualTo(before), "those in the enemy's hands stay as they are");
+                    continue;
+                }
                 Assert.That(morning.Suppression, Is.EqualTo(before.Suppression * rules.SuppressionKept));
                 Assert.That(morning.Morale, Is.InRange(before.Morale, before.Morale + rules.MoralePerNight));
                 Assert.That(morning.CountWithAny(GroundCondition.Out), Is.GreaterThanOrEqualTo(before.CountWithAny(GroundCondition.Out)), "nobody rises from the dead");
@@ -195,6 +210,37 @@ public class BattleTests
         Assert.That(pursuit.Sides[1].End, Has.All.Property(nameof(GroupState.Withdrawn)).True);
         Assert.That(battle.Over, Is.True);
         Assert.That(battle.Winner, Is.EqualTo(0));
+    }
+
+    /// <summary>Two tanks and their tanker, as one group. The tanker is behind them in every clash, and in the group again after it.</summary>
+    [Test]
+    public void TheTankerOfAMixedGroup_StaysBehindIt_AndIsInItAgainAfterTheClash()
+    {
+        var field = new ClashTestField();
+        field.Data.GroundGroups["mixed"] = new() { UniqueID = "mixed", Name = "mixed", Members = { ["tank"] = 2, ["fuel-truck"] = 1 } };
+        int clashes = 0;
+        for (int seed = 1; seed <= 5; seed++)
+        {
+            var battle = field.Battle(seed);
+            var groups = battle.Armies[0].Groups;
+            int at = groups.FindIndex(g => g.GroupDesignId == "tank-squad"), mixed = groups[at].Id;
+            groups[at] = GroupState.Fresh(mixed, field.Data.GroundGroups["mixed"], 1, groups[at].PositionM, groups[at].FacingDeg, groups[at].DugIn, field.Runner);
+            field.Fight(battle, most: 2);
+            var after = battle.Armies[0].Groups.Single(g => g.Id == mixed);
+            Assert.That((battle.Armies[0].Groups.Count, after.TrucksOf, after.Members.Sum(m => m.Count)), Is.EqualTo((ClashTestField.GroupsPerForce, (int?)null, 3)));
+            foreach (var report in battle.Reports)
+            {
+                if (report.Sides[0].Start.SingleOrDefault(g => g.TrucksOf == mixed) is not { } tanker)
+                    continue;
+                clashes++;
+                Assert.That(tanker.Members.Select(m => m.DesignId).Distinct(), Is.EqualTo(new[] { "fuel-truck" }));
+                if (report.Sides[0].ObjectiveBeat != null)
+                    continue;
+                foreach (var truck in ClashPlayback.Frames(report, field.Rules.Beats).Select(f => f.Single(g => g.State.Id == tanker.Id)).Where(t => t.OnMap && t.State.Mood == GroupMood.Steady))
+                    Assert.That((truck.State.PositionM - battle.ObjectiveM).Length, Is.GreaterThan(field.Rules.ContactM), "not on to the objective with the tanks");
+            }
+        }
+        Assert.That(clashes, Is.GreaterThanOrEqualTo(5));
     }
 
     [Test]

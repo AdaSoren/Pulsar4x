@@ -52,6 +52,18 @@ public sealed record SetContactPauseCommand(int TargetEntityId, ContactTraits Tr
     : GameCommand(TargetEntityId);
 
 /// <summary>
+/// The commanded faction's own name for a system it knows (others keep theirs). Targets the faction entity. A null or
+/// blank <see cref="Name"/> keeps the current name. Either way it answers that system's naming prompt
+/// (<see cref="FactionSnapshot.SystemsToName"/>). Used for the prompt and for renaming from the galaxy view.
+/// </summary>
+public sealed record NameSystemCommand(int TargetEntityId, string SystemId, string? Name)
+    : GameCommand(TargetEntityId)
+{
+    /// <summary>The longest system name the server accepts (as the rename box).</summary>
+    public const int MaxNameLength = 64;
+}
+
+/// <summary>
 /// Track a ship contact (or its ghost), or stop: a tracked one logs <c>TrackedContactAlert</c> when it changes course, warps,
 /// is found off its predicted track or is lost. Targets the faction entity.
 /// </summary>
@@ -82,6 +94,15 @@ public sealed record AdvanceTutorialCommand(int TargetEntityId, string StepId) :
 
 /// <summary>Stop the tutorial for good and put away its messages. Targets the faction entity.</summary>
 public sealed record SkipTutorialCommand(int TargetEntityId) : GameCommand(TargetEntityId);
+
+/// <summary>
+/// The player did what the running tutorial lesson (<see cref="CommsSnapshot.LessonId"/>) asks: it is done for good.
+/// Refused when that lesson is not the running one. Targets the faction entity.
+/// </summary>
+public sealed record FinishTutorialLessonCommand(int TargetEntityId, string LessonId) : GameCommand(TargetEntityId);
+
+/// <summary>Stop one tutorial lesson for good and put away its message. The first-steps tutorial is left as it is. Targets the faction entity.</summary>
+public sealed record SkipTutorialLessonCommand(int TargetEntityId, string LessonId) : GameCommand(TargetEntityId);
 
 /// <summary>Dev tools: post a sample officer message so its look can be checked in game. Targets the faction entity.</summary>
 public sealed record PostCommsPreviewCommand(int TargetEntityId, CommsPreviewKind Kind) : GameCommand(TargetEntityId);
@@ -662,6 +683,12 @@ public sealed record SetStockRangeCommand(int TargetEntityId, string CargoId, lo
 public sealed record SetAdminManagesWarehouse(int ColonyEntityId, bool Enabled) : GameCommand(ColonyEntityId);
 
 /// <summary>
+/// Hands one item's stock rule at the colony <c>TargetEntityId</c> back to the administrator and applies its recommendation
+/// (<see cref="StockRuleView.Recommended"/>) at once. With no recommendation the rule is removed.
+/// </summary>
+public sealed record ResetStockRuleToAdminCommand(int TargetEntityId, string CargoId) : GameCommand(TargetEntityId);
+
+/// <summary>
 /// Sets the colony <c>TargetEntityId</c>'s power priority order, top first (see <see cref="ColonyPowerView.PriorityOrder"/>).
 /// The list must hold every <see cref="PowerPriorityEntry"/> exactly once; an incomplete or duplicate list is rejected.
 /// </summary>
@@ -1071,7 +1098,9 @@ public sealed record ShipComponentCount(string ComponentDesignId, int Count);
 /// Drydock) and the sectors' workshops (Electronics Fab, Smelter and Foundry and so on), which a ship may not.</para>
 /// <para><see cref="Hull"/>: how a ship built from hull sections goes together; its parts are the ones <see cref="Components"/> counts. Null keeps the
 /// design's while it still fits the parts list, else replaces it; one with no parts takes the design off hull sections, back to a layout worked
-/// out from its list. One that does not hold together (an unknown end, an end used twice) is refused.</para></summary>
+/// out from its list. One that does not hold together (an unknown end, an end used twice) is refused.</para>
+/// <para><see cref="ArmorThickness"/> is the sides' (belt's) armour, mm, bow and stern too; <see cref="ArmorTopBottom"/> the top and bottom's, of the
+/// same material. Null: as thick as the sides.</para></summary>
 public sealed record SaveShipDesignCommand(
     int TargetEntityId,
     string? DesignId,
@@ -1089,7 +1118,8 @@ public sealed record SaveShipDesignCommand(
     IReadOnlyList<ShipSpineMount>? SpineMountSlots = null,
     ShipLiverySpec? Livery = null,
     bool Station = false,
-    ShipHullSpec? Hull = null) : GameCommand(TargetEntityId);
+    ShipHullSpec? Hull = null,
+    float? ArmorTopBottom = null) : GameCommand(TargetEntityId);
 
 /// <summary>Job dorsal-ventral-sensors-1219: a sensor or scanner mounted on the hull's spine, under the hull when <see cref="Ventral"/>, else on top of it.</summary>
 public sealed record ShipSpineMount(string SlotId, bool Ventral);

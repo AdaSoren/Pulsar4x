@@ -58,7 +58,7 @@ public class WarehousePhase2Tests : WarehouseRangeFixture
         Offer();
         Assert.That(Policy.Rows.Values.Where(r => r.AutoPriced), Is.Empty, "no pile rows on the player's market");
         if (!_earth.TryGetDataBlob<LogiBaseDB>(out var logiBaseDB)) throw new KeyNotFoundException(nameof(LogiBaseDB));
-        Assert.That(logiBaseDB.Listings.Values.Where(l => !l.Relocation), Is.Empty, "the player's market starts empty");
+        Assert.That(logiBaseDB.Listings, Is.Empty, "the player's market starts empty");
 
         var npcs = _game.Systems.SelectMany(s => s.GetAllEntitiesWithDataBlob<ColonyInfoDB>())
             .Where(c => c.FactionOwnerID != _player.Id && c.TryGetDataBlob<ColonyStockRulesDB>(out var db) && db.Rules.Count > 0).ToList();
@@ -128,7 +128,7 @@ public class WarehousePhase2Tests : WarehouseRangeFixture
         Assert.That(StorageView().AdminManagesWarehouse, Is.True);
         long reserve = Pulsar4X.Energy.ColonyPowerProcessor.FuelReserveUnits(_earth, "fissile-fuels");
         Assume.That(reserve, Is.GreaterThan(0), "Earth's plants hold a fuel runway");
-        Assert.That(ManageWarehousePlan.Run(_earth, _earth.StarSysDateTime), Is.GreaterThan(0), "turning it on runs it on the next pass");
+        Assert.That(ManageWarehousePlan.Run(_earth, _earth.StarSysDateTime), Is.Zero, "turning it on ran it at once");
         var fuel = StockRules.Get(_earth, "fissile-fuels")!;
         Assert.That(fuel.AdminSet, Is.True);
         Assert.That(fuel.MarketMin, Is.EqualTo(Math.Min(reserve, StockRules.MaxAllowedMin(_earth, "fissile-fuels") ?? reserve)), "the plants' runway");

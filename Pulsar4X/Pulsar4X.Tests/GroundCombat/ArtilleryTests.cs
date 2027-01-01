@@ -179,7 +179,8 @@ public class ArtilleryTests
                     var shooter = now.Single(g => g.State.Id == s.GroupId);
                     var target = now.Single(g => g.State.Id == s.TargetId).State.PositionM;
                     Assert.That(s.RangeM, Is.EqualTo((target - shooter.State.PositionM).Length).Within(1e-6));
-                    foreach (var own in now.Where(g => g.Side == shooter.Side && g.OnMap))
+                    // Those who have surrendered are out of the fight, and shells do nothing to them.
+                    foreach (var own in now.Where(g => g.Side == shooter.Side && g.OnMap && !g.State.Surrendered))
                         Assert.That((own.State.PositionM - target).Length, Is.GreaterThanOrEqualTo(field.Rules.Strike.DangerCloseM));
                     if (s.ObserverId != null)
                         directed++;
@@ -451,8 +452,8 @@ public class ArtilleryTests
                     Seed = SeedTree.Root(seed), AirDensityKgM3 = 1.2, Terrain = terrain, ObjectiveM = terrain.CrestM, SideNames = new[] { "Red", "Blue" }, WindowOpens = ClashTestField.Contact,
                 };
                 var red = field.Force(1, terrain.CrestM, true, 0).Concat(field.Force(21, terrain.CrestM, true, 0)).Append(Group(field, 41, "forward-observer-team", terrain.CrestM, armed: true)).Append(Group(field, 42, "forward-observer-team", terrain.CrestM, armed: true));
-                battle.Join(field.Runner, 0, "Red army", red.ToList(), ArmyPosture.Attack, 180, ClashTestField.Contact, 250);
-                battle.Join(field.Runner, 1, "Blue army", field.Force(1, terrain.CrestM, false, 2), ArmyPosture.Defend, 0, ClashTestField.Contact, 250, dugIn: 2);
+                battle.Join(field.Runner, 0, "Red army", red.ToList(), ArmyPosture.Attack, 180, ClashTestField.Contact);
+                battle.Join(field.Runner, 1, "Blue army", field.Force(1, terrain.CrestM, false, 2), ArmyPosture.Defend, 0, ClashTestField.Contact, dugIn: 2);
                 for (int beat = 0; beat < field.Rules.Beats; beat++)
                     battle.StrikeLedger.Add(new StrikeEntry(battle.WindowOpens.AddMinutes(5 * beat + 1), 0, "100 mm railgun", 1e9, 5000, 80, 8, new Vec2d(beat % 2 == 0 ? 120 : -120, 0), 40));
                 field.Fight(battle, most: 1);

@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Pulsar4X.Colonies.Layout;
+using Pulsar4X.Components;
 using Pulsar4X.Damage;
 using Pulsar4X.Damage.Abstractions;
 using Pulsar4X.Datablobs;
 using Pulsar4X.Engine;
 using Pulsar4X.Modding;
+using Pulsar4X.Ships.Layout;
 using Pulsar4X.Ships.Shapes;
 using Pulsar4X.Storage;
 using MaterialProfile = Pulsar4X.Damage.Abstractions.MaterialProfile;
@@ -51,7 +53,7 @@ public sealed record SitePiece(string SlotId, int Lot, int Zone, string ZoneId, 
 }
 
 /// <summary>Ground dug out for an installation: a pit (benched, its floor narrower), a shaft, or the room a buried piece stands in.</summary>
-public sealed record SiteDig(string SlotId, RiseForm Kind, Vec3d Min, Vec3d Max, double FloorShare = 1)
+public sealed record SiteDig(string SlotId, int Zone, RiseForm Kind, Vec3d Min, Vec3d Max, double FloorShare = 1)
 {
     public double VolumeM3
     {
@@ -128,11 +130,24 @@ public static class ColonySite3DBuilder
             throw new ArgumentException("The colony has no installations.", nameof(colony));
         var data = colony.Manager?.Game?.StartingGameData ?? new ModDataStore();
         colony.TryGetDataBlob<CargoStorageDB>(out var cargo);
-        return Build(ColonyLayoutBuilder.Build(instances, data), data, cargo, ColonySceneBuilder.RegolithAt(colony));
+        Dictionary<string, RotatedRect>? built = null;
+        if (ColonyLayouts.Ensure(colony) is { } saved)
+        {
+            built = new Dictionary<string, RotatedRect>(StringComparer.Ordinal);
+            foreach (var plot in saved.Plots.Where(p => p.Status == PlotStatus.Built && p.Footprint != null && p.InstallationId != null))
+                if (instances.AllComponents.TryGetValue(plot.InstallationId!, out var part))
+                    built[part.SlotId ?? part.UniqueID] = plot.Footprint!.Value;
+        }
+        return Build(ColonyLayoutBuilder.Build(instances, data), data, cargo, ColonySceneBuilder.RegolithAt(colony), built);
     }
 
-    /// <summary>The site of <paramref name="layout"/> on <paramref name="regolithM"/> of regolith (<see cref="ColonySceneBuilder.RegolithAt"/>).</summary>
-    public static ColonySite3D Build(ColonyLayout layout, ModDataStore data, CargoStorageDB? cargo, double regolithM = ColonySceneBuilder.RegolithM)
+    /// <summary>
+    /// The site of <paramref name="layout"/> on <paramref name="regolithM"/> of regolith (<see cref="ColonySceneBuilder.RegolithAt"/>). With
+    /// <paramref name="built"/>, the built footprints of the colony's saved layout by slot id, each cell stands where its first installation's
+    /// footprint was saved, its box round that turned footprint, in the colony frame, and a cell with none is not on the ground.
+    /// </summary>
+    public static ColonySite3D Build(ColonyLayout layout, ModDataStore data, CargoStorageDB? cargo, double regolithM = ColonySceneBuilder.RegolithM,
+        IReadOnlyDictionary<string, RotatedRect>? built = null)
     {
         var table = new MaterialTable(data);
         var regolith = DamageMaterials.FromShape(table.PartMatProfile(ColonySceneBuilder.RegolithMaterial));
@@ -146,10 +161,16 @@ public static class ColonySite3DBuilder
             var lot = layout.Lots[l];
             foreach (var cell in lot.Cells)
             {
+                var c = cell.RectM;
+                if (built != null)
+                {
+                    if (cell.SlotIds.FirstOrDefault(built.ContainsKey) is not { } placed)
+                        continue;
+                    c = built[placed].Bounds();
+                }
                 var pieces = new List<SitePiece>();
                 string slot = cell.SlotIds.Count > 0 ? cell.SlotIds[0] : lot.Design.UniqueID;
-                AddFacility(pieces, digs, materials, table, data, cargo, slot, l, lot, cell.RectM.Centre.X, cell.RectM.Centre.Y, Math.Max(1, cell.SlotIds.Count));
-                var c = cell.RectM;
+                AddFacility(pieces, digs, materials, table, data, cargo, slot, l, lot, c.Centre.X, c.Centre.Y, Math.Max(1, cell.SlotIds.Count));
                 double hi = pieces.Count > 0 ? pieces.Max(p => p.Max.Z) : 0, lo = pieces.Count > 0 ? pieces.Min(p => p.Min.Z) : 0;
                 top = Math.Max(top, hi);
                 bottom = Math.Min(bottom, lo);
@@ -166,8 +187,19 @@ public static class ColonySite3DBuilder
             new(RockSlot, rock.Key, -regolithM, -groundDepth, rock.DensityKgM3),
         };
         double m = ColonySceneBuilder.MarginM;
-        return new ColonySite3D(-layout.LengthM / 2 - m, -layout.WidthM / 2 - m, layout.LengthM / 2 + m, layout.WidthM / 2 + m, top, -groundDepth,
+        double minX = -layout.LengthM / 2, minY = -layout.WidthM / 2, maxX = layout.LengthM / 2, maxY = layout.WidthM / 2;
+        if (built != null && cells.Count > 0)
+            (minX, minY, maxX, maxY) = (cells.Min(c => c.Min.X), cells.Min(c => c.Min.Y), cells.Max(c => c.Max.X), cells.Max(c => c.Max.Y));
+        return new ColonySite3D(minX - m, minY - m, maxX + m, maxY + m, top, -groundDepth,
             cells, digs, ground, materials.Values.ToList(), layout);
+    }
+
+    /// <summary>One facility alone, about the origin, its length along X and its front to the south: the model of it that every view shows.</summary>
+    public static ColonySite3D Facility(ComponentDesign design, ComponentShapeSpec shape, FacilityFootprint footprint, ModDataStore data)
+    {
+        var cell = new ColonyLayoutCell(new RectM(0, 0, footprint.LengthM, footprint.WidthM), new[] { design.UniqueID });
+        var lot = new ColonyLot(design, FacilityFootprints.KindOf(design, shape), 1, 1, footprint, shape, cell.RectM, 1, 1, new[] { cell });
+        return Build(new ColonyLayout(footprint.LengthM, footprint.WidthM, new[] { lot }), data, null);
     }
 
     /// <summary>Volume of solid material in a piece of <paramref name="solid"/> form, its box <paramref name="l"/> x <paramref name="w"/> x <paramref name="h"/>, walls <paramref name="wall"/> thick when hollow.</summary>
@@ -248,7 +280,7 @@ public static class ColonySite3DBuilder
                 case RiseForm.Pit:
                 {
                     double depth = Math.Max(-b, FacilityElevations.MinPieceM);
-                    digs.Add(new SiteDig(slot, RiseForm.Pit, new Vec3d(x0, y0, -depth), new Vec3d(x1, y1, 0), PitFloorShare));
+                    digs.Add(new SiteDig(slot, i, RiseForm.Pit, new Vec3d(x0, y0, -depth), new Vec3d(x1, y1, 0), PitFloorShare));
                     double fx = (x1 - x0) * PitFloorShare / 2, fy = (y1 - y0) * PitFloorShare / 2, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
                     double floor = Math.Min(wall, depth / 8);
                     if (zoneMass > 0)
@@ -258,7 +290,7 @@ public static class ColonySite3DBuilder
                 case RiseForm.Shaft:
                 {
                     double depth = Math.Max(-b, FacilityElevations.MinPieceM);
-                    digs.Add(new SiteDig(slot, RiseForm.Shaft, new Vec3d(x0, y0, -depth), new Vec3d(x1, y1, 0)));
+                    digs.Add(new SiteDig(slot, i, RiseForm.Shaft, new Vec3d(x0, y0, -depth), new Vec3d(x1, y1, 0)));
                     if (zoneMass > 0)
                         pieces.Add(Piece(round ? SiteSolid.Cylinder : SiteSolid.Box, x0, x1, y0, y1, -depth, 0, true, zoneMass));
                     break;
@@ -281,7 +313,7 @@ public static class ColonySite3DBuilder
                     if (zoneMass > 0)
                         pieces.Add(Piece(solid, x0, x1, y0, y1, b, t, hollow, zoneMass));
                     if (b < 0)
-                        digs.Add(new SiteDig(slot, RiseForm.Block, new Vec3d(x0, y0, b), new Vec3d(x1, y1, Math.Min(0, t))));
+                        digs.Add(new SiteDig(slot, i, RiseForm.Block, new Vec3d(x0, y0, b), new Vec3d(x1, y1, Math.Min(0, t))));
                     if (zone.Contents != null && goods != null)
                     {
                         // The goods stacked in the zone, fuel below its oxidiser, each over its volume share of the height.

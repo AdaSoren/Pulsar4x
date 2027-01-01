@@ -50,7 +50,20 @@ public class HullWrapTests
             Assert.That(pokes.Select(p => $"{p.SlotId} {p.DepthM:0.00} m"), Is.Empty, design.Name);
             var outline = design.Layout.ArmorOutlineM.Vertices;
             Assert.That(scene.Hull.Stations[0].XM, Is.EqualTo(outline.Min(v => v.X)).Within(1e-9), design.Name + ": the stern stays where it was");
-            Assert.That(scene.Hull.Stations[^1].XM, Is.EqualTo(outline.Max(v => v.X)).Within(1e-9), design.Name + ": the nose stays where it was");
+            double nose = outline.Max(v => v.X);
+            double actualNose = scene.Hull.Stations[^1].XM;
+            if (Math.Abs(actualNose - nose) > 1e-9)
+            {
+                // Item 47 R5: the hull closes in front of a bridge's lower block, which can reach the old plan's nose.
+                var modules = scene.Geometry3D!.Modules;
+                var decks = modules.Where(m => m.ZoneId == "observation-deck" && m.Solid != null).Select(m => m.SlotId).Distinct().ToList();
+                Assert.That(decks, Is.Not.Empty, design.Name + ": only a bridge may extend the nose");
+                Assert.That(actualNose, Is.GreaterThan(nose), design.Name + ": the nose must not move aft");
+                double farthest = modules.Where(m => decks.Contains(m.SlotId) && m.Solid != null)
+                    .SelectMany(m => HullPokeThrough.Points(m.Solid!)).Max(p => p.X);
+                Assert.That(actualNose, Is.GreaterThan(farthest), design.Name + ": the nose closes in front of the bridge");
+                Assert.That(actualNose - farthest, Is.LessThanOrEqualTo(3.5), design.Name + ": the nose extends only by the bridge's cover");
+            }
         }
     }
 
@@ -58,7 +71,7 @@ public class HullWrapTests
     public void APointBesideAPointedNose_GrowsAStationOfItsOwn_AndTheTipStaysAPoint()
     {
         var hull = new HullBody3D(10, 4, 4, new[] { new HullStation(-5, 2, 2), new HullStation(3, 2, 2), new HullStation(5, 0, 0) });
-        var block = new ZoneSolid3D(SolidForm.Column, new Vec3d(3.5, 0, 0), new Vec3d(1, 0, 0), 1, 2.4, 2.4, 2.88);
+        var block = new ZoneSolid3D(SolidForm.Cuboid, new Vec3d(3.5, 0, 0), new Vec3d(1, 0, 0), 1, 2.4, 2.4, 2.88);
         var wrapped = ShipSceneBuilder.Wrap(hull, new[] { block }, 0.1);
 
         Assert.That(wrapped.Stations[^1], Is.EqualTo(hull.Stations[^1]), "the tip is still a point");
@@ -72,7 +85,7 @@ public class HullWrapTests
     {
         // The diameter is 4 m, but the part's own height has raised the stations to 2.3 m (ShipSceneBuilder.Tops).
         var hull = new HullBody3D(10, 6, 4, new[] { new HullStation(-5, 3, 2.3), new HullStation(5, 3, 2.3) });
-        var block = new ZoneSolid3D(SolidForm.Column, new Vec3d(0, 0, 0), new Vec3d(1, 0, 0), 4, 4, 4.4, 70.4);
+        var block = new ZoneSolid3D(SolidForm.Cuboid, new Vec3d(0, 0, 0), new Vec3d(1, 0, 0), 4, 4, 4.4, 70.4);
         var wrapped = ShipSceneBuilder.Wrap(hull, new[] { block }, 0.1);
         Assert.That(HullPokeThrough.Outside(wrapped, new Vec3d(2, 2, 2.2)), Is.EqualTo(0));
         Assert.That(HullPokeThrough.Outside(wrapped, new Vec3d(-2, -2, -2.2)), Is.EqualTo(0));

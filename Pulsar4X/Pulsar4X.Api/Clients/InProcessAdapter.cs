@@ -143,6 +143,9 @@ public sealed class InProcessAdapter : IGameClient
     public ShipMapModel? GetShipModel(int shipId)
         => IsConnected ? _server.GetShipModel(Session, shipId) : null;
 
+    public ShipMapModel? GetDesignModel(string designId)
+        => IsConnected ? _server.GetDesignModel(Session, designId) : null;
+
     public Task SetSystemFocusAsync(string? systemId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -236,7 +239,8 @@ public sealed class InProcessAdapter : IGameClient
                 // The reveal carries the whole system + its visible entities — apply it directly.
                 if (evt.System != null)
                 {
-                    _galaxy.AddKnownSystem(new SystemSummary(evt.System.SystemId, evt.System.Name));
+                    _galaxy.AddKnownSystem(new SystemSummary(evt.System.SystemId, evt.System.Name)
+                        { GalaxyX = evt.System.GalaxyX, GalaxyY = evt.System.GalaxyY });
                     _galaxy.UpsertSystem(evt.System);
                 }
                 return;

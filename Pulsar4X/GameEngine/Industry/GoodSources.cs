@@ -294,6 +294,23 @@ public static class GoodSources
                 UnlockedBy = rate > 0 ? "" : tech,
             };
         }
+        if (goodId == Spice.MineralId && game.StartingGameData.GroundComponents != null)
+        {
+            var rigs = game.StartingGameData.GroundComponents.Values.Where(p => p.HarvestKgPerDay > 0).ToList();
+            if (rigs.Count > 0)
+            {
+                var tech = info.Data.Techs.TryGetValue(Spice.TechId, out var known) ? known
+                    : info.Data.LockedTechs.TryGetValue(Spice.TechId, out var lockedTech) ? lockedTech : null;
+                bool researched = tech != null && tech.Level > 0;
+                yield return new GoodSourceView(GoodSourceKind.Mining, "Ground harvesting")
+                {
+                    Facilities = string.Join(", ", rigs.Select(p => p.Name).Distinct().OrderBy(n => n, StringComparer.CurrentCulture)),
+                    Where = "A ground army with a harvester gathers it from the deposit, out of battle.",
+                    Locked = !researched,
+                    UnlockedBy = researched ? "" : tech?.Name ?? "",
+                };
+            }
+        }
         var (miners, minersClosed, minersTech) = Facilities(info, t => Attribute(t, typeof(AsteroidMinerAtb)) != null);
         if (miners.Length > 0 && goodId != Spice.MineralId)
             yield return new GoodSourceView(GoodSourceKind.Mining, "Asteroid mining")
@@ -412,7 +429,8 @@ public static class GoodSources
             uses.Add(new GoodUseView(CoreRoles.Id(game, CoreIdKind.CargoGood, ColonyNeeds.WaterId), "Clean water", "Treatment", 0));
         if (goodId == Fertiliser.Id)
             uses.Add(new GoodUseView(CoreRoles.Id(game, CoreIdKind.CargoGood, ColonyNeeds.FoodId), "Food", "Farms", 0));
-        if (ColonyNeeds.NeedIds.Any(role => CoreRoles.Id(game, CoreIdKind.CargoGood, role) == goodId))
+        if (ColonyNeeds.NeedIds.Any(role => CoreRoles.Id(game, CoreIdKind.CargoGood, role) == goodId)
+            || game.StartingGameData.ProcessedMaterials.TryGetValue(goodId, out var tiered) && tiered.CivilianTier != null)
             uses.Add(new GoodUseView("", "A colony's people", "Need", 0));
         string[] order = { "Need", "Treatment", "Farms", "Fuel", "Recipe", "Part", "Ship" };
         return uses.OrderBy(u => u.Locked).ThenBy(u => Array.IndexOf(order, u.Kind)).ThenBy(u => u.Name, StringComparer.CurrentCulture).ToList();

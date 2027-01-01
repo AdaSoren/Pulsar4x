@@ -963,5 +963,268 @@ namespace Pulsar4X.Client.Rendering
             q[3] = new Vector2(x0 - nx, y0 - ny);
             into.Convex(q, colour);
         }
+
+        // ---- Item 62 live: ship builds and hull launches ----
+
+        // The design models asked of the game, by design id (fetched off the frame), and the last build pose made from one.
+        readonly Dictionary<string, System.Threading.Tasks.Task<ShipMapModel?>> _designModels = new();
+        (Mesh3D Model, int Step, Mesh3D Posed)? _posed;
+
+        /// <summary>Builds and launches drawn by the last <see cref="UpdateBuilds"/>: 1 for a cradle, 1 for a launch.</summary>
+        public int BuildsDrawn { get; private set; }
+
+        ShipMapModel? DesignModel(IGameClient client, string designId)
+        {
+            if (!_designModels.TryGetValue(designId, out var task))
+                _designModels[designId] = task = System.Threading.Tasks.Task.Run(() => client.GetDesignModel(designId));
+            return task.IsCompletedSuccessfully ? task.Result : null;
+        }
+
+        /// <summary>
+        /// Item 62 live, after <see cref="Update"/>: at the colony or station the camera is pinned to, the ship building there in its
+        /// cradle (<see cref="ShipAssembly.Pose"/> at <see cref="ShipBuildScene.Build"/>'s progress, the clamps and lights of
+        /// <see cref="ShipAssembly.Clamps"/>) on the shipyard lot next to the Spaceport or in a gantry beside the station, and a hull
+        /// launching from the colony's pad on its boosters (<see cref="HullLaunchFlight"/>, <see cref="ShipBuildScene.LaunchPhase"/>).
+        /// </summary>
+        public void UpdateBuilds(IGameClient client, IClientSystem system, Camera camera, IReadOnlyDictionary<int, Icon> entityIcons,
+            IReadOnlyDictionary<int, Icon> bodyIcons, MapLight? light)
+        {
+            BuildsDrawn = 0;
+            if (!camera.IsPinnedToEntity || system.GetEntity(camera.PinnedEntityGuid) is not { } entity)
+                return;
+            double wall = System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency;
+            var industry = entity.GetView<IndustryView>();
+            if (entityIcons.TryGetValue(entity.Id, out var icon) && icon is ShipIcon station)
+            {
+                if (ShipBuildScene.Build(entity.Id, industry, true, wall) is { } build && DesignModel(client, build.DesignId) is { } model)
+                    DrawStationCradle(camera, station, model.Fine, build.Progress, light);
+                return;
+            }
+            if (entity.GetView<ColonyView>() is not { PlanetEntityId: { } planetId, SiteLatitudeDeg: { } lat, SiteLongitudeDeg: { } lon } site
+                || !bodyIcons.TryGetValue(planetId, out var bodyIcon) || bodyIcon is not SysBodyIcon body)
+                return;
+            var frame = body.Frame(camera);
+            double radiusM = body.WorldRadiusM;
+            if (!(frame.RadiusPx > 0) || !(radiusM > 0))
+                return;
+            ShipBuildScene.Watch(entity.Id, industry, wall);
+            var layout = entity.GetView<ColonyLayoutView>();
+            var pad = ColonyGroundPatchCache.Shared.PadOf(entity.Id, layout, site.SpaceportStyle, entity.GetView<ColonyGroundView>());
+            var yardPose = ShipBuildScene.YardPoseOf(layout, pad);
+            var yard = yardPose.Anchor;
+            var surface = body.SurfaceInWorld(lat, lon);
+            var centre = Flat(body.WorldPosition_m);
+            var ground = new GroundView(camera, frame, centre, radiusM);
+            if (ShipBuildScene.Build(entity.Id, industry, false, wall) is { } job && DesignModel(client, job.DesignId) is { } built)
+            {
+                var (minX, maxX, half) = Extent(built.Fine);
+                var at = centre + surface.OffsetM(yard.EastM, yard.NorthM, yard.UpM + half);
+                double yc = Math.Cos(yardPose.ExitHeadingRad), ys = Math.Sin(yardPose.ExitHeadingRad);
+                var yForward = surface.East * (float)yc + surface.North * (float)ys;
+                var ySide = surface.East * (float)(-ys) + surface.North * (float)yc;
+                DrawCradle(camera, ground, built.Fine, job.Progress, at, yForward, ySide, surface.Up, minX, maxX, half, light);
+            }
+            if (ShipBuildScene.LaunchPhase(entity.Id, wall) is { } launch)
+            {
+                var hull = DesignModel(client, launch.Run.DesignId)?.Fine;
+                // Item 74: the pad the engine launched this hull from, mapped onto the drawn pads (Pad 0 outside the slipway first).
+                if (ShipBuildScene.DrawnPadFor(layout, industry, launch.Run.PadKey) is { } assigned)
+                    pad = new ColonyPadAnchor(assigned.Position.X, assigned.Position.Y, pad.UpM, ColonyPadSource.SpaceportPad);
+                // Downrange is the pad's stored outward heading in the saved complex (over open country, away from town).
+                double heading = ShipBuildScene.DownrangeOf(layout, pad, yard);
+                DrawLaunch(camera, ground, hull, launch.Phase, centre, surface, yardPose, pad, heading,
+                    body.PressureAtm > PlanetaryTraffic.AtmosphereMinAtm, radiusM, wall, light);
+            }
+        }
+
+        /// <summary>A planet's ground as drawn: a world point to the screen and its pixels per metre there.</summary>
+        readonly record struct GroundView(Camera Camera, PlanetFrame Frame, Vector3 CentreM, double RadiusM)
+        {
+            /// <summary>In place of the planet's drawing: a station's, at its own size.</summary>
+            public Func<Vector3, (Vector2 Screen, double Ppm)>? Project { get; init; }
+
+            public (Vector2 Screen, double Ppm) Of(Vector3 atM)
+            {
+                if (Project != null)
+                    return Project(atM);
+                var v = InFrame(Camera, atM - CentreM, RadiusM);
+                return (Frame.ToScreen(v), Frame.RadiusPx / RadiusM * Frame.ScaleAt(v));
+            }
+        }
+
+        static (double MinX, double MaxX, double Half) Extent(Mesh3D model)
+        {
+            float minX = float.MaxValue, maxX = float.MinValue, half = 0;
+            var p = model.Points;
+            for (int i = 0; i + 2 < p.Length; i += 3)
+            {
+                minX = Math.Min(minX, p[i]);
+                maxX = Math.Max(maxX, p[i]);
+                half = Math.Max(half, Math.Max(Math.Abs(p[i + 1]), Math.Abs(p[i + 2])));
+            }
+            return p.Length == 0 ? (0, 1, 0.5) : (minX, maxX, half);
+        }
+
+        Mesh3D Posed(Mesh3D model, double progress)
+        {
+            int step = (int)Math.Round(progress * 1000);
+            if (_posed is not { } kept || kept.Model != model || kept.Step != step)
+                _posed = kept = (model, step, ShipAssembly.Pose(model, step / 1000.0));
+            return kept.Posed;
+        }
+
+        // The ship as built at `progress` lying in its cradle at `atM` (its nose along `forward`), and the cradle round it: rails, three
+        // pairs of clamps closing on the hull, and the ship's lights coming on as the clamps retract.
+        void DrawCradle(Camera camera, GroundView ground, Mesh3D model, double progress, Vector3 atM, Vector3 forward, Vector3 side,
+            Vector3 up, double minX, double maxX, double half, MapLight? light)
+        {
+            var (screen, ppm) = ground.Of(atM);
+            if (!OnScreen(screen, camera, (maxX - minX) * ppm + 50))
+                return;
+            var state = ShipAssembly.At(progress);
+            Vector3 W(double x, double y, double z) => atM + forward * x + side * y + up * z;
+            var steel = TrafficGeometry.Colour(0.55, 0.58, 0.62, 0.95);
+            double width = Math.Max(1.5, 0.08 * half * ppm);
+            double post = half * 1.8;
+            // The rails the clamps run on, and the posts down to the ground.
+            foreach (int s in new[] { 1, -1 })
+            {
+                var a = ground.Of(W(minX, s * post, 0)).Screen;
+                var b = ground.Of(W(maxX, s * post, 0)).Screen;
+                Line(_solid, a.X, a.Y, b.X, b.Y, width, steel);
+                foreach (double x in new[] { minX, maxX })
+                {
+                    var top = ground.Of(W(x, s * post, 0)).Screen;
+                    var foot = ground.Of(W(x, s * post, -half)).Screen;
+                    Line(_solid, top.X, top.Y, foot.X, foot.Y, width, steel);
+                }
+            }
+            if (Posed(model, progress) is { TriangleCount: > 0 } mesh)
+                AddModel(camera, mesh, atM, forward, up, 1, screen, ppm, 1, light);
+            var clamp = TrafficGeometry.Colour(0.95, 0.72, 0.2, 0.95);
+            foreach (var (p, t) in ShipAssembly.Clamps(minX, maxX, half, state))
+            {
+                var a = ground.Of(W(p.X, p.Y, p.Z)).Screen;
+                var b = ground.Of(W(t.X, t.Y, t.Z)).Screen;
+                Line(_solid, a.X, a.Y, b.X, b.Y, width * 1.4, clamp);
+            }
+            if (state.Lights > 0)
+                for (int k = 0; k < 5; k++)
+                {
+                    var l = ground.Of(W(minX + (maxX - minX) * (0.1 + 0.2 * k), 0, half)).Screen;
+                    double r = Math.Max(3, 0.25 * half * ppm);
+                    _light.Glow(l.X, l.Y, r, r, new Vector2(1, 0), TrafficGeometry.Colour(1, 0.95, 0.7, 0.9 * state.Lights),
+                        TrafficGeometry.Colour(1, 0.8, 0.4, 0));
+                }
+            BuildsDrawn++;
+        }
+
+        // A station's yard: the cradle in its gantry beside the station, a truss back to it, all at the station's own drawn size.
+        void DrawStationCradle(Camera camera, ShipIcon station, Mesh3D model, double progress, MapLight? light)
+        {
+            var stationAt = Flat(station.WorldPosition_m);
+            var stationScreen = camera.ViewCoordinateV2_m(stationAt);
+            double ppm = TrueScaleOutline.PixelsPerMetre(camera.ZoomLevel) * camera.PerspectiveScale(stationAt);
+            var (minX, maxX, half) = Extent(model);
+            // Beside the station, square to the map's X, clear of its hull by a ship's half-width.
+            double offset = station.HullLengthM / 2 + half * 2.5 + 20;
+            var (forward, side, up) = ShipBuildScene.StationBasis(station.DrawnHeading);
+            var atM = stationAt + side * offset;
+            (Vector2 Screen, double Ppm) Of(Vector3 m)
+            {
+                var q = InFrame(camera, m - stationAt, 1) * ppm;
+                return (new Vector2(stationScreen.X + q.X, stationScreen.Y - q.Y), ppm);
+            }
+            var truss = TrafficGeometry.Colour(0.5, 0.52, 0.56, 0.9);
+            var a = Of(stationAt + side * (station.HullLengthM / 4)).Screen;
+            var b = Of(atM - side * (half * 1.8)).Screen;
+            Line(_solid, a.X, a.Y, b.X, b.Y, Math.Max(1.5, 0.12 * half * ppm), truss);
+            DrawCradle(camera, new GroundView(camera, default, Vector3.Zero, 0) { Project = Of }, model, progress, atM, forward, side, up, minX, maxX, half, light);
+        }
+
+        // A hull rolling out from its shipyard slipway onto the launchpad, erecting to vertical, and launching on its strap-on boosters:
+        // crawlerway bed during rollout/erect, boosters' bodies and plumes, the hull's own model and plume once they separate, and the pad cloud.
+        void DrawLaunch(Camera camera, GroundView ground, Mesh3D? hull, double phase, Vector3 centre, ColonySurfaceFrame surface,
+            ShipBuildScene.YardPose yardPose, ColonyPadAnchor pad, double downrangeRad, bool atmosphere, double radiusM, double wall, MapLight? light)
+        {
+            var (minX, maxX, half) = hull != null ? Extent(hull) : (-30, 30, 4);
+            double lengthM = maxX - minX;
+            var path = HullLaunchFlight.TransferPath((yardPose.Anchor.EastM, yardPose.Anchor.NorthM), yardPose.ExitHeadingRad, yardPose.ClearDistanceM,
+                (pad.EastM, pad.NorthM), downrangeRad);
+            var seq = HullLaunchFlight.SequencePose(phase, lengthM, half, pad.UpM, path, downrangeRad);
+
+            var padM = centre + surface.OffsetM(pad);
+            var downrange = surface.East * (float)Math.Cos(downrangeRad) + surface.North * (float)Math.Sin(downrangeRad);
+            var up = surface.Up;
+            var side = new Vector3(up.Y * downrange.Z - up.Z * downrange.Y, up.Z * downrange.X - up.X * downrange.Z, up.X * downrange.Y - up.Y * downrange.X);
+            Vector3 WPad((double X, double Y, double Z) p) => padM + downrange * p.X + side * p.Y + up * p.Z;
+            Vector3 DPad((double X, double Y, double Z) p) => downrange * p.X + side * p.Y + up * p.Z;
+            Vector3 WCol((double EastM, double NorthM, double UpM) p) => centre + surface.OffsetM(p.EastM, p.NorthM, p.UpM);
+            Vector3 DCol((double EastM, double NorthM, double UpM) v) => surface.East * (float)v.EastM + surface.North * (float)v.NorthM + up * (float)v.UpM;
+
+            var (padScreen, padPpm) = ground.Of(padM);
+            if (!OnScreen(padScreen, camera, HullLaunchFlight.ClimbLengths * lengthM * padPpm + 300))
+                return;
+
+            // Crawlerway highlight while rolling out or erecting.
+            if (seq.Stage is HullLaunchStage.Rollout or HullLaunchStage.Erect)
+            {
+                var track = TrafficGeometry.Colour(0.92, 0.76, 0.28, 0.45);
+                for (int i = 0; i + 1 < path.Count; i++)
+                {
+                    var a = ground.Of(WCol((path[i].EastM, path[i].NorthM, pad.UpM + 0.5))).Screen;
+                    var b = ground.Of(WCol((path[i + 1].EastM, path[i + 1].NorthM, pad.UpM + 0.5))).Screen;
+                    Line(_solid, a.X, a.Y, b.X, b.Y, Math.Max(1.5, 2.5 * padPpm), track);
+                }
+            }
+
+            if (seq.Stage is HullLaunchStage.Ignition or HullLaunchStage.Climb && seq.FlightPhase < 0.25)
+            {
+                double fp = seq.FlightPhase;
+                double strength = fp < HullLaunchFlight.IgnitionShare ? fp / HullLaunchFlight.IgnitionShare : 1 - (fp - HullLaunchFlight.IgnitionShare) / 0.17;
+                double r = lengthM * padPpm * (0.6 + 1.5 * fp / 0.25);
+                var (cr, cg, cb) = atmosphere ? (0.9, 0.9, 0.88) : (0.62, 0.61, 0.6);
+                _smoke.Glow(padScreen.X, padScreen.Y, r, r * 0.5, new Vector2(1, 0), TrafficGeometry.Colour(cr, cg, cb, 0.6 * Math.Max(0, strength)),
+                    TrafficGeometry.Colour(cr, cg, cb, 0));
+            }
+            double boosterM = HullLaunchFlight.BoosterLengths * lengthM;
+            var bodyColour = TrafficGeometry.Colour(0.86, 0.86, 0.84, 1);
+            foreach (var b in seq.Boosters)
+            {
+                if (b.Alpha <= 0.01)
+                    continue;
+                var at = WPad(b.At);
+                var heading = DPad(b.Heading);
+                var (s, ppm) = ground.Of(at);
+                double height = b.At.Z;
+                if (b.Thrust > 0)
+                    AddPlumeModel(camera, heading, 0.5, HullLaunchFlight.BoosterRadiusLengths / HullLaunchFlight.BoosterLengths, b.Thrust,
+                        AirAt(height, atmosphere, radiusM), height / boosterM - 0.5, boosterM, s, ppm, (float)b.Alpha, wall);
+                var nose = ground.Of(at + heading * (boosterM / 2)).Screen;
+                var tail = ground.Of(at - heading * (boosterM / 2)).Screen;
+                Line(_solid, tail.X, tail.Y, nose.X, nose.Y, Math.Max(2, 2 * HullLaunchFlight.BoosterRadiusLengths * lengthM * ppm),
+                    TrafficGeometry.Colour(0.86, 0.86, 0.84, b.Alpha));
+            }
+            var hullAt = WCol(seq.At);
+            var hullHeading = DCol(seq.Heading);
+            var hullUp = DCol(seq.Up);
+            var (hs, hppm) = ground.Of(hullAt);
+            if (seq.Stage == HullLaunchStage.Separated)
+                AddPlumeModel(camera, hullHeading, 0.5, 0.06, seq.Thrust, AirAt(seq.At.UpM - pad.UpM, atmosphere, radiusM), (seq.At.UpM - pad.UpM) / lengthM - 0.5,
+                    lengthM, hs, hppm, 1, wall);
+            if (hull != null)
+            {
+                var origin = hullAt - hullHeading * ((minX + maxX) / 2);
+                AddModel(camera, hull, origin, hullHeading, hullUp, 1, ground.Of(origin).Screen, hppm, 1, light);
+            }
+            else
+            {
+                var nose = ground.Of(hullAt + hullHeading * (lengthM / 2)).Screen;
+                var tail = ground.Of(hullAt - hullHeading * (lengthM / 2)).Screen;
+                Line(_solid, tail.X, tail.Y, nose.X, nose.Y, Math.Max(3, 2 * half * hppm), bodyColour);
+            }
+            BuildsDrawn++;
+            LastDrawn++;
+        }
     }
 }

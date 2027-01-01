@@ -194,7 +194,7 @@ namespace Pulsar4X.Factions
                 {
                     foreach (var listing in book.Listings.Values)
                     {
-                        if (listing.Relocation || string.IsNullOrEmpty(listing.CargoId))
+                        if (string.IsNullOrEmpty(listing.CargoId))
                             continue;
                         if (listing.BuyQuantity > 0)
                         {
@@ -229,7 +229,7 @@ namespace Pulsar4X.Factions
                 {
                     foreach (var listing in npcBook.Listings.Values)
                     {
-                        if (listing.Relocation || listing.BuyQuantity <= 0 || string.IsNullOrEmpty(listing.CargoId))
+                        if (listing.BuyQuantity <= 0 || string.IsNullOrEmpty(listing.CargoId))
                             continue;
                         decimal seedAsk = EnergyPricing.SeedAsk(game, npcInfo, listing.CargoId);
                         if (seedAsk > 0 && listing.Bid > seedAsk)
@@ -248,7 +248,7 @@ namespace Pulsar4X.Factions
                 {
                     foreach (var listing in playerBook.Listings.Values)
                     {
-                        if (listing.Relocation || listing.BuyQuantity <= 0 || string.IsNullOrEmpty(listing.CargoId))
+                        if (listing.BuyQuantity <= 0 || string.IsNullOrEmpty(listing.CargoId))
                             continue;
                         decimal seedAsk = EnergyPricing.SeedAsk(game, playerInfo, listing.CargoId);
                         if (seedAsk > 0 && listing.Bid >= seedAsk)
@@ -418,6 +418,7 @@ namespace Pulsar4X.Factions
                 Workforce.Ensure(colony);
                 Workforce.Recalc(colony, initial: true);
                 ReserveKitStores(colony, cargo, cargoId);
+                TrimFoundingListings(colony, info);
                 Pulsar4X.Energy.ColonyPowerProcessor.Recalc(colony);
                 Pulsar4X.Energy.ColonyPowerProcessor.FillBatteries(colony);
             }
@@ -917,7 +918,7 @@ namespace Pulsar4X.Factions
             double use = 0;
             foreach (var colony in Colonies(system))
             {
-                if (MarketBook.TryGet(colony, cargoId, out var listing) && !listing.Relocation)
+                if (MarketBook.TryGet(colony, cargoId, out var listing))
                     buy += Math.Max(0, listing.BuyQuantity);
                 if (colony.TryGetDataBlob<ColonyMarketPolicyDB>(out var policy)
                     && policy.Rows.TryGetValue(cargoId, out var row) && row.UsePerDay > 0)
@@ -1099,7 +1100,7 @@ namespace Pulsar4X.Factions
             return points;
         }
 
-        static List<ColonyBlueprint.StartingItemBlueprint> ScaledInstallations(Game game, NpcCompanyKitBlueprint kit, int scale)
+        internal static List<ColonyBlueprint.StartingItemBlueprint> ScaledInstallations(Game game, NpcCompanyKitBlueprint kit, int scale)
         {
             scale = Math.Clamp(scale, 1, MaxKitScale);
             var list = new List<ColonyBlueprint.StartingItemBlueprint>();
@@ -1236,7 +1237,7 @@ namespace Pulsar4X.Factions
             {
                 if (seller.Id == buyer.Id || !FactionStanceRules.CanTrade(game, buyer.FactionOwnerID, seller.FactionOwnerID))
                     continue;
-                if (MarketBook.TryGet(seller, cargoId, out var sell) && !sell.Relocation
+                if (MarketBook.TryGet(seller, cargoId, out var sell)
                     && sell.SellQuantity > 0 && sell.Ask > 0
                     && (lowest <= 0 || sell.Ask < lowest))
                     lowest = sell.Ask;
@@ -1252,7 +1253,7 @@ namespace Pulsar4X.Factions
             return new CommandTranslator(game).Translate(faction, colony, command);
         }
 
-        static void SeedPlantFuel(Entity colony, FactionInfoDB info, string foundingGood)
+        internal static void SeedPlantFuel(Entity colony, FactionInfoDB info, string foundingGood)
         {
             if (!colony.TryGetDataBlob<ColonyPowerDB>(out var power) || power.Plants == null)
                 return;
@@ -1305,6 +1306,41 @@ namespace Pulsar4X.Factions
                     existing?.Min,
                     existing?.IndustryMax,
                     Math.Max(existing?.Max ?? 0, amount));
+            }
+        }
+
+        /// <summary>
+        /// The colony's market posts its first listings while the colony is being created, before the kit's reserve rules are
+        /// written. Bring those listings in line with the rules, so a buyer cannot take the starter stock before the next
+        /// market pass.
+        /// </summary>
+        static void TrimFoundingListings(Entity colony, FactionInfoDB info)
+        {
+            if (!colony.TryGetDataBlob<LogiBaseDB>(out var book))
+                return;
+            bool managed = GameEngine.People.MarketSeat.ManagesMarket(colony);
+            if (!managed)
+                return;
+            foreach (var (id, listing) in book.Listings.ToList())
+            {
+                if (listing.SellQuantity <= 0 || StockRules.Get(colony, id)?.Max is not long max)
+                    continue;
+                if (!info.Data.CargoGoods.Contains(id))
+                    continue;
+                var good = info.Data.CargoGoods.GetAny(id);
+                if (good == null)
+                    continue;
+                long allowed = Math.Max(0, MarketBook.Stock(colony, good) - max - StockRules.PendingRecycle(colony, id));
+                if (listing.SellQuantity <= allowed)
+                    continue;
+                listing.SellQuantity = allowed;
+                if (allowed == 0 && listing.BuyQuantity <= 0)
+                {
+                    MarketBook.RemoveListing(colony, id);
+                    if (colony.TryGetDataBlob<ColonyMarketPolicyDB>(out var policy) && policy.Rows.TryGetValue(id, out var row))
+                        row.ListedSince = null;
+                }
+                StockRules.NoteMarketActivity(colony, id, listing.BuyQuantity, allowed, colony.StarSysDateTime);
             }
         }
 

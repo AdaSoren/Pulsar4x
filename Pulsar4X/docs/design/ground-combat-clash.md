@@ -147,7 +147,7 @@ the other side seeing them:
 | Even battles: clashes, won by Red and Blue, out in all | 3.57, 54 and 43, 34.8 | 3.51, 54 and 45, 34.1 | 3.45, 58 and 40, 34.7 |
 
 On 800 other seeds pin and flank takes the objective in 30.9 % instead of 33.9 %, and C2 is 13.6 points against at most 15.1 (without: 14.6 against 16.4). On seeds 1 to 200 alone C2 is over its limit,
-17.5 against 15.8, so C1 and C2 now go by 1000 seeds.
+17.5 against 15.8, so C1 and C2 now go by 1000 seeds. (C2 has [another limit](#flanking-and-suppression) since 31 December 2026.)
 
 A landing that was sunk by tanks it never saw (a save of Jon's, 200 re-rolls):
 
@@ -326,6 +326,16 @@ before them, and fighting inside buildings have no part in it. Each group decide
   possible, and 0.8 times under fire (`UnderFirePace`). For soldiers 0.88, 1.2, 0.8 and 0.64 m/s. Nobody gets faster than his dash allows.
 - **The log** has a line when a group halts to fire, assaults, breaks off or reorganises, and why, in place of the line that it holds, advances or withdraws: about one line in 15.
 - Data without `Drill`, such as saves from before there was one, fight to the last shot as before.
+
+### Searching and pursuing
+
+For battles [without an objective](ground-combat-battle.md#battle-types) (`ClashSetup.HasObjective` false). Numbers: `Clash.Search`. Code: `ClashState.PlanSearch`, `Quarry`. Tests: `BattleTypeTests`.
+
+- **`Sweep`**: the groups go side by side over the field to its far end and back, `LaneM` (500 m) apart at the most. When they are too few for its width they take it in strips, on later days another one first. They wait for those who are behind. What cannot keep up, such as pushed guns, covers them from where it is.
+- **What they know** is only what their side has spotted, and where it last saw somebody until one of them has looked there. A group turns to such a place within `HuntWithinM` (2,000 m), and does not go far ahead of others who go there too. Then the [drill](#contact-drill) goes as for an attack.
+- **`Pursue`**: each group goes straight for the edge that the enemy runs to, at `FlankPace` and without waiting, and at anybody whom its side sees. It halts to fire only within `PinFromM` of one who runs, and soldiers stay in their transports until then.
+
+Measured on 6 x 6 km, 12 rifle sections (120 people) that run, 3 seeds, before anybody could [surrender](#surrender): 6 tank squads fire after 10 to 15 minutes, put 16 to 33 people out, and 8 to 10 sections get away. 24 rifle sections never fire, and all get away in 50 to 65 minutes. 4 carriers with 8 sections put 8 to 16 out.
 
 ### Faster away from the enemy
 
@@ -519,23 +529,45 @@ people. A group with guns and supplies of its own fills its own magazines from t
 
 ## Supplies in a clash
 
-Groups without guns (supply columns, medics, mechanics, emptied troop trucks) keep out of the fire, and those who are short of ammunition go back to the trucks. The code is
-`ClashState.KeepBack` and `PlanTrips`, the numbers are `Clash.Supply`.
+Support vehicles, and other groups without a part in the fight (medics, mechanics, emptied troop trucks), keep out of the fire, and those who are short of ammunition go back to the trucks. The code is
+`ClashState.KeepBack` and `PlanTrips` and `SupportTrucks`, the numbers are `Clash.Supply`.
+
+**What a support vehicle is** (`SupportTrucks.IsSupport`). A land vehicle with an engine and with supplies or fuel for others. One with seats or a vehicle deck is a transport and stays with those it carries. One with a gun is
+a support vehicle when its load weighs more than its guns and ammunition and is at least `ArmedLoadShare` (15 %) of its weight, and none of the guns fires indirectly; it then fires only to defend itself. A tank with
+spare fuel is a tank. It counts as armoured with plates of at least `ArmouredFromMm` (8 mm) in front, at the sides and behind.
+
+**In a fighting group.** A group moves as one, so for each clash its support vehicles are a group of their own, its *support column* (`GroupState.TrucksOf`), and are back in it when the clash is over. The column
+rides and enters with its group and takes no place of the 60. The group fights at the speed of its fighters. A battery of artillery keeps its trucks with it, and so does a group with a vessel. Before they part, fighters with less than
+`ResupplyBelow` of their fuel fill up from their own tankers.
+
+**Levels.** `GroupState.Formation` says where in the formations of its army a group is ("2.1" is the first formation in the second), to any depth.
+
+| Level | Who | Stays behind |
+|---|---|---|
+| 0 | the support column of a fighting group | that group, by `BehindGroupM` (300 m) |
+| 1 | the lowest formation with such vehicles of its own | the rearmost fighting group of that formation, by `BehindLineM` (600 m) |
+| each one after it | the formation that holds that one, and so on up to the army | those of its own formation, by `LevelM` (400 m) more |
+
+A level without vehicles that carry the same (fuel or supplies) does not count. A formation of nothing but support groups supports the one that holds it. Groups that were raised without a formation, and all in armies from
+older saves, are straight in the army.
+
+**Refills.** Support vehicles with less than `ResupplyBelow` (40 %) of their load go to the nearest ones of the next level up that have the same, or of the level after that when nobody there has enough to get them over it, fill
+up as far as those have it, and return (`RefillsFrom`, `Refill`, the event `GroupRefilled`). They do not leave while somebody is on the way to them, and nobody goes to those who are on such a trip themselves.
 
 **Where trucks stay.** Behind means towards the edge of the map that their army came from.
 
-- `BehindLineM` (600 m) behind the rearmost group of their army's fighting line. Artillery, anti-aircraft guns, groups that are shaken, running or cannot move, and groups away for
+- As far behind the fighting line of whom they support as their level says. Artillery, anti-aircraft guns, groups that are shaken, running or cannot move, and groups away for
   ammunition are not part of the line.
-- `ReachMarginM` (200 m) beyond the range of every known enemy who could see them there. One behind a hill or a wood counts only up to `ContactM` (800 m). If the place straight behind
-  the line is not safe, they look further back and up to 400 m to each side.
-- Never nearer to the objective than 1000 m (`ContactM` and the margin) until an attack has taken it.
+- `ReachMarginM` (200 m) beyond the range of every known enemy who could see them there. One behind a hill or a wood counts only up to `ContactM` (800 m). Armoured support vehicles stay only
+  `ContactM` from every enemy, without the margin; fired on, they go back like the others. Each level after the first adds `LevelM`. If the place straight behind the line is not safe, they look further back and up to 400 m to each side.
+- Never nearer to the objective than 1000 m (`ContactM` and the margin; 800 m when armoured, 400 m more for each level after the first) until an attack has taken it.
 - They go back when the line does, when an enemy comes into reach, and at least `FallBackM` (500 m) when they are fired on, but not off the map. If nowhere is safe, they take the place that is
   least within the enemy's reach.
-- They follow a line that has gone on by `MoveUpM` (400 m), after `MoveUpQuietBeats` (6) beats without fire or falling back, and when nobody is on the way to them. Only those with supplies do.
+- They follow a line that has gone on by `MoveUpM` (400 m; a support column by `BehindGroupM`), after `MoveUpQuietBeats` (6) beats without fire or falling back, and when nobody is on the way to them. Only those with supplies do.
 
 **Who goes back to them.** A group with less than `ResupplyBelow` (40 %) of all its ammunition, by weight, and no supplies of its own. A tank that is only out of one kind of shell stays.
 
-- It goes to the nearest truck with something for it, tops up within `ResupplyWithinM` (100 m), and returns: an attacker to its task, a defender to its post. A trip goes on until it has ammunition,
+- It goes to its own support column, or else to the nearest truck with something for it, tops up within `ResupplyWithinM` (100 m), and returns: an attacker to its task, a defender to its post. A trip goes on until it has ammunition,
   runs, or no truck has any left.
 - A gun in the rear may have the truck in front of it or beside it. It goes there, as that place is safe, and the log says so instead of "falls back".
 - No more than a third of a side's fighting groups (`MostAwayShare`) are away at once, those with least left first. One always may go.
@@ -545,7 +577,7 @@ Groups without guns (supply columns, medics, mechanics, emptied troop trucks) ke
 Trucks and groups with supplies still give to whoever is beside them and has less than 40 % of any one round.
 
 **Fuel** is no part of supplies. A tanker (a vehicle with a tank for others, or with far more fuel than it needs) fills the group within `ResupplyWithinM` that has the smallest share in its tanks, itself included, once that is below
-`ResupplyBelow`. It stays behind like a truck, and nobody goes back to it for fuel alone, so those at the front are filled between the clashes. A hit on a tank lets out what was in it (`MemberHit.FuelLostKg`).
+`ResupplyBelow`. It stays behind like a truck, and nobody goes back to it for fuel alone, so those at the front are filled between the clashes, or by their own tankers as they part. A hit on a tank lets out what was in it (`MemberHit.FuelLostKg`).
 
 ## Transports
 
@@ -637,13 +669,45 @@ What changes it in a beat:
 - **Down:** pinned 4, suppressed 1, all fire from the side 2, all fire from behind 4 (part of the fire, part of it), and 2 for each
   neighbour within 300 m that runs, up to three.
 - **Up:** a steady neighbour 0.3, each dug-in level 0.2, being steady 0.2, a beat without fire 0.5. A routing group gets 6 a beat once
-  nobody has shot at it for two beats.
+  nobody has shot at it for two beats. None of this lifts a group whose rations are gone above 40, the [floor of hunger](ground-combat-battle.md#fuel-food-and-water).
 
 A group that gives up goes back the way it came, but skips the points of its way that lie further from its own edge than it is itself. So no
 group ever retreats towards the enemy's edge, not even one that had marched round behind the enemy (`RetreatTests`).
 
 An army withdraws when the average morale of the groups that came able to fight is below 30. Those that rout, are broken or have left
 count as 0. This replaces slice 2's fixed limit of half the groups.
+
+## Surrender
+
+A group that is overrun lays down its arms when it has no heart left to fight and cannot get away. Numbers: `Clash.Surrender`. Code: `ClashState.Surrender`. Tests: `BattleTypeTests`. It is looked at when each step is over, for both sides alike.
+
+1. **It is ready to.** It routs or is broken; or it is shaken and has been hungry for `HungryDays` (3); or it is shaken and has less than `AmmoShare` (0.1) of all its ammunition, by weight; or it is shaken and cut off: an enemy who still fights stands within `CutOffWithinM` (500 m) in the
+   direction of its own edge (45° to each side). A steady group never surrenders, however it stands with it.
+2. **An enemy is upon it**, within `WithinM` (100 m; 0 switches surrender off). The enemy has spotted and sees it, is in better heart, not pinned, can fight, and is at least as fast. One that is pinned or cannot move gets away from nobody. Boats and aircraft take nobody prisoner.
+3. **No help is as near**: no steady group of its own that can fight and is not pinned.
+
+From then on it neither moves nor fires, and nobody fires at it (`GroupLaidDownArms`, `GroupState.Surrendered`; also `Withdrawn`). Those who ride home in a transport surrender with it. Nobody surrenders afloat, or while a transport still brings
+its soldiers in. What becomes of them is decided when the [battle ends](ground-combat-battle.md#prisoners).
+
+**Support vehicles** ([supplies in a clash](#supplies-in-a-clash)) surrender by the same rules, and a group and its support column each on their own (`SupportTrucks.Parted`):
+
+- When both have, or nobody is left of the other, they are one group again after the clash, in the enemy's hands.
+- When only the group has, its column gets away. For the rest of the battle it is a support group of its own, and it goes home with the army if the group stays a prisoner.
+- When only the column has, the group fights on without its own trucks and goes to others for ammunition. If its side loses, the trucks and their crews are gone.
+- Freed when their side wins, they are one group again. If their army had left without them, they join another as they are.
+- A support vehicle with a gun takes nobody prisoner, cuts nobody off and is no help that keeps others from surrendering: the gun is for its own defence.
+- Those who have surrendered neither give nor fetch supplies.
+
+The staged pursuit, `WhoIsOverrunInAPursuit_Surrenders_AndWhoCanGetAwayDoes`: 12 rifle sections, 120 people, run from 6 tank squads. Seeds 1, 2 and 3:
+
+| Those who run | Out of action | Prisoners | Got away |
+|---|---|---|---|
+| Healthy, morale 100 (they rout under the fire first) | 9, 7, 5 | 41, 24, 105 | 70, 89, 10 |
+| Shaken, morale 45 | 1, 4, 2 | 119, 116, 118 | none |
+| Shaken and the road cut, starving, or routing | 1, 2, 0 | 119, 118, 120 | none |
+| Any, from 16 rifle sections on foot | none | none | all |
+
+200 even battles, with surrender switched off and on: 3.54 and 2.92 clashes on average (the median is 3 both times), Red won 47.0 and 49.5 %, 34.3 and 23.6 out of action, and 36.4 prisoners of the 150 people and vehicles of both sides.
 
 ## The same seed gives the same clash
 
@@ -658,7 +722,7 @@ Seeds 1 to 200, tables from DamageSim3D, forces of 6 rifle sections, 3 tank squa
 | Test | Target | Result |
 |---|---|---|
 | C1 flanking | objective taken at least 1.5 times as often as from in front | 52.0 % against 3.5 % |
-| C2 pinning | without suppression that advantage at least halves | 3.0 % against 0 % |
+| C2 pinning | without suppression that advantage at least halves; since 31 December 2026 it loses at least a third, [with surrender switched off](#flanking-and-suppression) | 3.0 % against 0 % |
 | C3 losses | under 15 % out in the median even fight | 14.0 % |
 | C4 digging | level 2 cuts losses from in front by a third, none from behind | four fifths in the first hour; from behind the same |
 | C5 time | 120 groups in under 50 ms; since there are [steps](#steps-of-a-beat) 150 ms, and 120 ms since the pass over its [speed](#what-a-clash-costs) | 29 ms; 42 ms just before the steps, 76 ms with them, 67 to 82 ms with dashes too, 189 ms with the contact drill (it fights in 79 % of the beats instead of 50 %), 69 ms since the pass |
@@ -699,7 +763,7 @@ How long groups that fight are in each phase of the drill, in per cent (the rest
 These are first values, set by trying them out. What was learnt on the way:
 
 - **Compare on more than 200 seeds when tuning.** One set of slice 2's values passed C2 on seeds 1 to 200 and failed it on 800 others.
-- **With morale, an attack without suppression hardly ever succeeds.** The defenders are never pinned, so they never run. C2 therefore
+- **With morale, an attack without suppression hardly ever succeeds.** The defenders are never pinned, so they never run. (On 31 December 2026 17 % of those that flank do succeed.) C2 therefore
   compares how many attacks more succeed, and how many times as often only when at least 5 % of the frontal ones do.
 - **A frontal attack needs numbers.** At even odds, over 2 km of open ground, shells and machine guns stop nearly all of them (with
   morale but only solid shot 17 % succeeded). At two to one 97 % succeed.
@@ -707,6 +771,21 @@ These are first values, set by trying them out. What was learnt on the way:
 - **C3 is close to its limit.** A change that makes fire deadlier will probably break it.
 - **C4 is about fire from in front.** Two lines 800 m wide and 400 m apart fire aslant at each other, past the edge of the dug-in arc, and
   digging in then helps little. The test uses lines within each other's arc, and no trucks.
+
+### Flanking and suppression
+
+C2 asks how much of what flanking gains over a frontal attack comes from suppression. Since groups that are overrun [surrender](#surrender), flanking gains more by itself: they give up without having been pinned. C2 therefore
+runs with surrender switched off (`Surrender.WithinM` 0), with and without suppression, and wants suppression to make at least a third of the gain. C1 and the rest of that test have surrender on. Objective taken, seeds 1 to 10000,
+31 December 2026:
+
+| | Frontal | Pin and flank | Gain | Without suppression: frontal | Pin and flank | Gain | Share of suppression |
+|---|---|---|---|---|---|---|---|
+| Surrender off (C2) | 0.5 % | 32.7 % | 32.2 points | 0.4 % | 16.8 % | 16.5 points | 48.8 % |
+| Surrender on | 0.5 % | 32.6 % | 32.1 points | 0.4 % | 20.5 % | 20.0 points | 37.5 % |
+
+- **Why a third.** The test has 1000 seeds, for which the share is give or take 4.3 points (standard deviation); ten sets of 1000 gave 43.8 to 56.3 %. The old limit, a half, lies in the middle of that. A third is 3.6 standard deviations
+  below 48.8 %.
+- **The seeds are fixed**, so the result only moves when the rules or the data do; the room is for the luck of the draw that any such change brings.
 
 ## What a clash costs
 
@@ -726,6 +805,9 @@ None of it is an approximation: the reports of 360 mixed clashes, with artillery
 - **Sight comes last** among conditions, after sides, distances and arcs. `_bySide` has the groups of a side.
 - **Smoke** thins only in the cells that have some (`_smokeIn`), so add to it by `AddSmoke`.
 - **What a group can carry** is kept until its members change (`Room`), which `CountMembers` has to be told.
+- **Who surrenders** is asked of everyone who has lost heart, in each step: the distance comes first there, and whether somebody can fight and sees them last.
+
+These times are of optimised code. Without optimisation the same clash of 120 groups takes four times as long, so the tests on GitHub are a Debug build with `-p:Optimize=true`.
 
 In a clash of 120 groups firing takes most now (some 15 ms), then spotting (13) and deciding (10). A report is as long as before, 0.5 MB of plain text for 24 groups and 3 MB for 120, and is saved zipped. Rounding the
 numbers in its events would make it shorter, but fuel is worked out from them after a clash, so a battle could go on differently once it was saved and loaded.
@@ -744,4 +826,5 @@ numbers in its events would make it shorter, but fuel is worked out from them af
 - A group walks straight at its goal and stops at water or lava. There is no way round.
 - Fuel goes down between clashes, by the day and by the distance driven, and not during one.
 - The test site's ground rises to the east by about 13 m, which helps Blue a little in even fights.
+- Nobody surrenders to artillery, aircraft or ships, and nobody offers to: it takes an enemy at close range.
 - The shape of the flank march (how far past the objective, how far apart) is in the code of `ClashState.Plan`, not in the data.

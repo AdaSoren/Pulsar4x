@@ -44,10 +44,53 @@ public class ColonyImpactTests
     [OneTimeSetUp]
     public void Setup() => (_game, _colony) = Quickstart();
 
+    /// <summary>
+    /// The site from the strip layout, as a colony without a saved layout has it: a player's colony has its saved layout from game start
+    /// (item 64 R4), so it is taken off for the build and put back.
+    /// </summary>
+    static ColonySite3D StripSite(Entity colony)
+    {
+        var saved = colony.Blob<ColonyLayoutDB>();
+        colony.RemoveDataBlob<ColonyLayoutDB>();
+        try
+        {
+            return ColonySite3DBuilder.Build(colony);
+        }
+        finally
+        {
+            colony.SetDataBlob(saved);
+        }
+    }
+
+    [Test]
+    public void WithASavedLayout_TheSiteStandsEachCellOnItsSavedFootprint()
+    {
+        var (_, colony) = Quickstart();
+        var before = StripSite(colony);
+        var saved = ColonyLayouts.Saved(colony)!;
+        Assert.That(saved, Is.Not.Null, "a player's colony has its saved layout from game start");
+        var parts = colony.Blob<ComponentInstancesDB>();
+        var footprints = saved.Plots.Where(p => p.Status == PlotStatus.Built && p.Footprint != null)
+            .ToDictionary(p => parts.AllComponents[p.InstallationId!] is var part ? part.SlotId ?? part.UniqueID : "", p => p.Footprint!.Value);
+        var site = ColonySite3DBuilder.Build(colony);
+
+        Assert.That(site.Cells, Has.Count.EqualTo(before.Cells.Count(c => c.SlotIds.Any(footprints.ContainsKey))), "a cell for each that is built");
+        Assert.That(footprints.Values.Any(f => Math.Abs(Math.Sin(2 * f.HeadingRad)) > 1e-3), Is.True, "some are turned");
+        foreach (var cell in site.Cells)
+        {
+            var box = footprints[cell.SlotIds.First(footprints.ContainsKey)].Bounds();
+            Assert.That((cell.Min.X, cell.Min.Y, cell.Max.X, cell.Max.Y), Is.EqualTo((box.MinX, box.MinY, box.MaxX, box.MaxY)), cell.Name);
+            Assert.That(site.MinX <= cell.Min.X && site.MaxX >= cell.Max.X && site.MinY <= cell.Min.Y && site.MaxY >= cell.Max.Y, Is.True, $"{cell.Name} is on the ground");
+        }
+        // An installation that found no room on the ground is not in the site.
+        double placed = before.Cells.Where(c => c.SlotIds.Any(footprints.ContainsKey)).Sum(c => c.Pieces.Sum(p => p.MassKg));
+        Assert.That(site.Pieces.Sum(p => p.MassKg), Is.EqualTo(placed).Within(1e-6 * placed), "the same installations");
+    }
+
     [Test]
     public void Site_StandsEveryCellOnItsPlanPlace_WithTheInstallationsMass_AndPartlyBuried()
     {
-        var site = ColonySite3DBuilder.Build(_colony);
+        var site = StripSite(_colony);
         if (!_colony.TryGetDataBlob<ComponentInstancesDB>(out var instances)) throw new KeyNotFoundException(nameof(ComponentInstancesDB));
         var layout = site.Layout;
         Assert.That(site.Cells.Count, Is.EqualTo(layout.Lots.Sum(l => l.Cells.Count)));
@@ -73,7 +116,7 @@ public class ColonyImpactTests
         Assert.That(site.BottomM, Is.LessThan(site.Digs.Min(d => d.Min.Z)));
         Assert.That(site.Pieces.Select(p => p.Solid).Distinct().Count(), Is.GreaterThanOrEqualTo(4), "boxes, cylinders, domes, frames...");
 
-        var again = ColonySite3DBuilder.Build(_colony);
+        var again = StripSite(_colony);
         Assert.That(again.Pieces.Select(p => (p.SlotId, p.Min, p.Max, p.MassKg)), Is.EqualTo(site.Pieces.Select(p => (p.SlotId, p.Min, p.Max, p.MassKg))));
     }
 
