@@ -202,7 +202,7 @@ public static class DoomAsteroidComms
 
     /// <summary>
     /// From <see cref="PublicSightingFrom"/> on, the first NPC belt miner whose passive sensor picks the rock up (<see cref="SightedBy"/>)
-    /// makes it public (<see cref="MakePublic"/>), naming the ship. The player's ships do not count: the player's own sighting is
+    /// makes it public (<see cref="MakePublic"/>), naming the ship. Players' ships (any human faction) do not count: the player's own sighting is
     /// <see cref="CheckDetection"/>. Runs until the rock is public, by a sighting or by the fallback. Returns the NPC, or null.
     /// </summary>
     public static Entity? CheckBeltSighting(Entity asteroid, DoomsdayAsteroidDB doom, DateTime now)
@@ -213,7 +213,7 @@ public static class DoomAsteroidComms
         foreach (var ship in asteroid.Manager.GetAllEntitiesWithDataBlob<ShipInfoDB>().OrderBy(s => s.Id))
         {
             int owner = ship.FactionOwnerID;
-            if (!ship.IsValid || owner == game.LocalHumanFactionId || owner == game.GameMasterFaction.Id
+            if (!ship.IsValid || game.IsHumanFaction(owner) || owner == game.GameMasterFaction.Id
                 || !game.Factions.TryGetValue(owner, out var npc) || Wrecks.IsWreck(ship))
                 continue;
             if (!SightedBy(ship, asteroid, now))
@@ -249,14 +249,14 @@ public static class DoomAsteroidComms
 
     /// <summary>
     /// The NPC faction that comes across the rock: one with a colony on the target, else anywhere in the rock's system; among those,
-    /// one whose colony there has a sensor first, then the lowest faction id. Not the player's faction (<see cref="Game.LocalHumanFactionId"/>)
+    /// one whose colony there has a sensor first, then the lowest faction id. Not a player's faction (<see cref="Game.IsHumanFaction"/>)
     /// or the game master. Null when there is none.
     /// </summary>
     public static Entity? LateDiscoverer(Entity asteroid, DoomsdayAsteroidDB doom)
     {
         var game = asteroid.Manager.Game;
         return asteroid.Manager.GetAllEntitiesWithDataBlob<ColonyInfoDB>()
-            .Where(c => c.FactionOwnerID != game.LocalHumanFactionId && c.FactionOwnerID != game.GameMasterFaction.Id
+            .Where(c => !game.IsHumanFaction(c.FactionOwnerID) && c.FactionOwnerID != game.GameMasterFaction.Id
                         && game.Factions.ContainsKey(c.FactionOwnerID))
             .OrderByDescending(c => (c.TryGetDataBlob<ColonyInfoDB>(out var colonyInfoDB) ? colonyInfoDB : throw new KeyNotFoundException(nameof(ColonyInfoDB))).PlanetEntity.Id == doom.TargetBodyId)
             .ThenByDescending(c => c.HasDataBlob<SensorAbilityDB>())

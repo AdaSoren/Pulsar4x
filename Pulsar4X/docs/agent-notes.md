@@ -465,6 +465,10 @@ Found on the way: `GroundDesignViewer.Exterior.At` took the wrong level at the v
 
 Nearly all of it was `GroundDesigner.Stats`: `GroundAim.ShownM2` looked at every cell from every corner of the hull, and the scene was hashed though nobody asked for the hash. The cells are counted by the edges of the hull now, `GroundSceneBuilder.Unhashed` leaves the hashes out, and the figures and the painter use their lists again. Turning the camera was 2 to 5 ms and is little faster. The explicit pictures test in `ArmyTests.DesignerTiming.cs` writes pictures and digests to compare two builds; stats, plates, scenes and every pixel of eight units were the same. What is left in a drag Outside is mostly making the figures and painting them.
 
+### Browser ship designer: armour thickness was labelled in metres (fixed)
+
+2026-12-29. The browser ship designer now uses millimetres for its default, input and armour mass, as the desktop designer and the engine do.
+
 ### The 3D playback of a large ground battle was slow while the camera moved (faster)
 
 2026-12-28, job ground-combat-3d-replay-opt, measured in Release on Jon's save of the attack on the Americas (40 groups, 48 beats, 120 x 80 cells) with `GroundReplayTiming` (explicit; `PULSAR_REPLAY_SAVE` names a save, which is only read). Mean milliseconds a picture, before and after:
@@ -672,6 +676,22 @@ Done 2026-12-12 (branch `damage/ui-settings-cleanup`): the test and the `DamageV
 2026-12-28, job ground-combat-unit-designer-overhaul. An engine fits any vehicle now, and a hull grows round its ammunition, so neither test's question is left. `GroundKitEngineTests.AnEngineOfAnySize_FitsAnyVehicle_WhoseHullGrowsRoundIt` and `GroundAmmoLoadTests.EveryStockDesign_KeepsItsAmmunitionAndWeight`.
 
 ## Open
+
+### Browser economy visuals: what they leave to the desktop for now
+
+2026-12-29, branch web-parity-colony-economy-tech. The browser bridge now passes `MigrationView` and `ColonyLayoutView` (without its side cut). The browser's Layout canvas is top-down only (no side cut, no drop-pod animation), and its power tooltip matches a lot to the power view's plant and consumer rows by name. The Migration card shows the passenger ledger as it stands; there is no migration-rate history to chart. The market's cross-office profit hints compare our own books only (Bid at one office minus Ask at another); the per-office engine hints stay under each office. The Shipping panel lists our ships' holds and the passenger routes; the engine sends no freight-route view to the browser yet.
+
+### Browser Logistics & Refit window: planned routes live in the browser
+
+2026-12-29, branch web-p3-logistics. The map's Logistics window (`logistics-refit.js`, sums in `LogisticsAndRefitView.cs` behind `POST /api/logistics/*`) keeps its planned freight routes in the browser's localStorage, because the engine sends no freight-route view. Pause and Remove change only that list; Dispatch gives the fleet a real `FleetHaulContractCommand`, and pausing does not cancel one already given. The balance sheet's use is the head job of each production line at its present rate, minerals only. The retool time is only the lost repeat bonus (`RepeatItemName`/`RepeatBonus`), and the refit points count the target's extra parts. For this, the bridge now keeps the costs of a shipyard's hulls and of each line's head job. The calculators take at most 16 KB of request, so a very large faction's forecast may be refused.
+
+### DoomAsteroidSplitTests.ThePiecesAndTheCloud_ReachTheClient_WithTheirChance fails at DevBranch dc65bac50
+
+2026-12-22, job mp-sync-1222. The test projects with faction id -1; `GameProjector.ContactOf` (sensor rework) calls `EntityManager.GetSensorContacts(-1)`, which throws KeyNotFoundException. The code path is DevBranch's own, unchanged by the multiplayer merge. Either the test should pass a real faction, or `ContactOf` should return null for a faction with no contacts list. Not changed.
+
+### Multiplayer: the remote designer replica is not refreshed after a naming-rule save
+
+2026-12-22, job mp-sync-1222. `GameLifecycle.TryGetDesignData` drops its cached replica only on `ResearchChanged` / `ComponentDesignsChanged`. An accepted `SaveNamingRuleCommand` raises neither, so a joined player's designer keeps the old rule until research or designs change. If we want it live, the server could push an event for it, or the client could drop the cache when the command is accepted.
 
 ### A Ground Training Base trains without power or staff
 
@@ -1216,6 +1236,34 @@ Partly done, job colony-textures-1226: a zone wholly inside another (fuel in its
 ### Two UI tests only pass if an earlier test made a game on their thread
 
 2026-12-26, job ada-industry-tiers-1226. `OrdnanceSelectionListTests.EveryMissileDesign_GetsItsOwnRow_InOrder_WithNoNulls` and `ObsoleteDesignUiTests.ShipDesignerWarning_ReadsTheComponentDesignFlag_AsTheDesignerPassesIt` make a design with no game current, so `Game.RequireCurrent` throws. Run alone they always fail; in a full run they pass or fail by test order. They need a game made in their setup.
+
+### An added player who starts on Mars starves
+
+2026-12-29, seen while building the newcomer spawner. `Server.Host --player "Mars Corp:mars"` (`GameSetup.AddHumanFaction`) puts the Earth start colony on Mars: its infrastructure's gravity window is 8.8 to 10.8 m/s², so it gives no capacity, the water works and farms stand still, the power plant covers 46 % of life support, and people starve from day 50 (8,000 down to 6,794 after 180 days). On Earth the same colony grows. Newcomers avoid it because `SystemBodyFactory.MakeHomeworld` changes their planet. `--player` needs a colony blueprint that suits the body, or should refuse a body the colony cannot live on.
+
+### SmSessionTests.EnterEdit_RefusesAndStaysApproved_WhenTheClockDoesNotStopInTime can fail by chance
+
+2026-12-29. It needs `AdminEnterSm` to meet the clock in the middle of a step, and gives up after 20 tries (`sawRefusal`, line 175). Between steps every time, it fails: once in a shard of 177 tests run beside others, and it passed in the repeats and alone. A clock whose step the test holds open would settle it.
+
+### GroundCustomHullTests.AThickerPlate_AndMovedAmmunition_ChangeWhatAShotDoes sits on its limit
+
+2026-12-29. A 75 mm shell through 40 mm of side puts the tank out in exactly 8.0 % of the shots; line 307 wants more than 8 %. The rest of the test (250 mm: 1.0 %) is not reached. Either the damage of the round or the limit needs a decision.
+
+### Browser UI: what DevBranch's ground and ship additions still lack on the page
+
+2026-12-29, branch browser-merge-updates. The page has the march forecast, reinforcing, flotillas, launch pads, adjustable parts and the new kinds of unit. What we left to the desktop is listed in [browser-ui.md](design/browser-ui.md#what-we-leave-to-the-desktop-for-now): hand placement in the ground unit designer, painted exteriors and posed figures, the 3D battle map, the ground of a colony, the Launch window and the new navigator.
+
+### Browser designers: what the desktop designers have that the page does not yet
+
+2026-12-29, job web-ui-designers. `previewComponentDesign` (`EngineGameServer.ComponentPreview.cs`) sends the choices of text-formula, tech and enum lists only. A `GuiFuelTypeSelection`, `GuiOrdnanceSelectionList` or `GuiTechCategorySelection` property shows its current value as text in `component-designer.js` and cannot be changed (the conventional engine's fuel, for one). The ship designer (`ship-designer.js`) adds up the parts' own numbers on the page: no delta-v, no thermal model, no hull layout, fineness or mounts (the `SaveShipDesignCommand` layout fields are left null, so the server keeps or works out its own). A server `previewShipDesign` built like `TranslateSaveShipDesign`, without registering, would give the real figures and the hull outline. Missile designs are listed but there is no missile assembly on the page; ordnance components are designed in the Ordnance tab. Tests: `BrowserDesignersTests`.
+
+### Star systems have no galactic position for the browser galaxy map
+
+2026-12-29, job web-parity-combat-galaxy-ux. The engine keeps no place in the galaxy for a `StarSystem` (the desktop `GalacticMapRender` lays systems on a made-up spiral), so `SystemSnapshot` carries none. `galaxy.js` (`galacticPosition`) reads an optional `GalacticPosition { X, Y }` in light years from `SystemRevealed`, and `galaxy-map.js` (`placeSystems`) draws systems there and the ruler gives light years and warp time; without one it falls back to rings by jumps and the ruler counts jumps only. Sending real places needs a position on `StarSystem` (set at generation and saved), a `GalacticPosition` on `SystemSnapshot` from `GameProjector.ProjectSystem`, and `BrowserView.Trim` copying it. Tests: `BrowserCombatUxTests`.
+
+### Browser chat reaches browsers only
+
+2026-12-29, job web-p3-multiplayer-ux. `MultiplayerChatHub` (Server.Web) keeps the chat for browser players: in memory, the newest 200 lines, lost on restart. A browser gets its chat key over the game socket (`mp-hello`) after its connect succeeds, and lines are pushed as `mp-chat`. Desktop (TCP) players show in the HUD's player list from the lobby, but cannot read or send chat: that needs a wire op in `NetworkGameHost` and a desktop chat window. The ready marks come from `PauseStatus` (locked in / planning / waiting on), not from the hub. Tests: `BrowserMultiplayerUxTests`.
 
 ### PrefabFacilitiesTests.OutpostsStartOnCrates does not know the fluid tank farms
 

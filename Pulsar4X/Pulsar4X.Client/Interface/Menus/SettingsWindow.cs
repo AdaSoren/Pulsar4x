@@ -1,10 +1,12 @@
 ﻿using ImGuiNET;
+using Pulsar4X.Api;
 using System.Collections.Generic;
 using System.Linq;
 using System;
 using Newtonsoft.Json;
 using Vector3 = System.Numerics.Vector3;
 using Pulsar4X.Client.Interface.Widgets;
+using Pulsar4X.Client.Interface.Menus;
 
 namespace Pulsar4X.Client
 {
@@ -570,6 +572,30 @@ namespace Pulsar4X.Client
             }
             if (ImGui.IsItemHovered())
                 SetTooltipUnformatted("On (default): every fight simulates gas and fire.\nOff: fights with no player ship skip it, which is faster.");
+
+            ImGui.Spacing();
+            ImGui.Text("Autosave");
+            ImGui.Separator();
+            if (_uiState.Lifecycle?.IsRemote == true)
+            {
+                ImGui.TextWrapped("Autosave for a hosted game is set on the server; it cannot be changed from this client.");
+            }
+            else if (_uiState.Lifecycle?.GetAutosaveSettings() is { } autosave)
+            {
+                bool enabled = autosave.Enabled;
+                int days = autosave.IntervalDays;
+                int count = autosave.Count;
+                if (AutosaveSettingsPanel.Draw(ref enabled, ref days, ref count, "game-autosave") == null
+                    && (enabled != autosave.Enabled || days != autosave.IntervalDays || count != autosave.Count))
+                {
+                    _uiState.Lifecycle.ApplyAutosaveSettings(new AutosaveSettings
+                    {
+                        Enabled = enabled,
+                        IntervalDays = days,
+                        Count = count,
+                    });
+                }
+            }
         }
 
         private void DisplayMapSettings()
