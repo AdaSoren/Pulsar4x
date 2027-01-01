@@ -13,6 +13,7 @@ public static class RefitDesignDiff
     {
         var wanted = new Dictionary<string, int>();
         var names = new Dictionary<string, string>();
+        var costs = new Dictionary<string, long>();
         foreach (var part in target.Parts)
         {
             if (part.Count <= 0 || string.IsNullOrEmpty(part.DesignId))
@@ -20,6 +21,7 @@ public static class RefitDesignDiff
             wanted.TryGetValue(part.DesignId, out var count);
             wanted[part.DesignId] = count + part.Count;
             names[part.DesignId] = part.Name;
+            costs[part.DesignId] = part.Cost;
         }
 
         var aboard = Group(onShip);
@@ -62,12 +64,27 @@ public static class RefitDesignDiff
             if (still > 0)
             {
                 names.TryGetValue(designId, out var name);
+                costs.TryGetValue(designId, out var cost);
                 missing.Add(new RefitMissingPartView(
-                    designId, string.IsNullOrEmpty(name) ? designId : name, still));
+                    designId, string.IsNullOrEmpty(name) ? designId : name, still) { Cost = cost });
             }
         }
 
         return new RefitDesignDiffResult(remove, mount, missing);
+    }
+
+    /// <summary>
+    /// Batches to queue for a missing part: the missing count less what queued jobs will already make
+    /// (<see cref="IndustryView.QueuedOutput"/>), in batches of <paramref name="outputAmount"/> (0 counts as 1),
+    /// rounded up. 0 when queued jobs cover it. Same rule as the industry head's refit-part queueing.
+    /// </summary>
+    public static int BatchesToQueue(int missing, long queuedUnits, int outputAmount)
+    {
+        long toMake = missing - Math.Max(0, queuedUnits);
+        if (toMake <= 0)
+            return 0;
+        long perBatch = Math.Max(1, outputAmount);
+        return (int)Math.Min((toMake + perBatch - 1) / perBatch, ushort.MaxValue);
     }
 
     static Dictionary<string, List<RefitPartView>> Group(IReadOnlyList<RefitPartView> parts)

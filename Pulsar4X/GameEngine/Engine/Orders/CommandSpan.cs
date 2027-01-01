@@ -12,18 +12,24 @@ using Pulsar4X.Ships;
 namespace GameEngine.Engine.Orders;
 
 /// <summary>
-/// How far an issued goal may fan out from <c>TargetEntityID</c>.
-/// <see cref="Of"/> is the bridge. <see cref="Effective"/> is the narrower of that and the seated officer's rank.
+/// How far an issued goal may reach from <c>TargetEntityID</c> (docs/plans/bridge-levels-review.md). Survey reach is Body, Well,
+/// System or Neighbor (Sector level); trade reach is one step wider, up to <see cref="Sector"/>.
 /// </summary>
 public enum CommandSpanKind
 {
     Body,
     Well,
     System,
-    /// <summary>This star system and systems one known jump away. Trade, freight, and supply only.</summary>
+    /// <summary>This star system and systems one known jump away: System-level trade, Sector-level survey.</summary>
     Neighbor,
+    /// <summary>This star system and systems up to two known jumps away: Sector-level trade only.</summary>
+    Sector,
 }
 
+/// <summary>
+/// Reach read from <see cref="CommandGate"/>: a ship or fleet's survey reach is its command level's (Ship this body, Well this well,
+/// System this system, Sector one jump beyond). A colony keeps its admin office's reading.
+/// </summary>
 public static class CommandSpan
 {
     public static CommandSpanKind FromAdminLevel(AdminLevel level) => level switch
@@ -34,11 +40,21 @@ public static class CommandSpan
     };
 
     /// <summary>
-    /// Fleet → flagship bridge; ship → own bridge. No seats → Body.
+    /// The hardware: a ship or fleet reads the Flag Bridge that runs it (its own, the flagship's or the HQ's), as a survey reach; Body
+    /// without one. A colony reads its widest admin seat.
     /// </summary>
     public static CommandSpanKind Of(Entity unit)
     {
-        if (!TryGetCommandBridge(unit, out var admin))
+        if (unit == null)
+            return CommandSpanKind.Body;
+        if (unit.HasDataBlob<ShipInfoDB>() || unit.HasDataBlob<FleetDB>())
+        {
+            Entity? holder = unit.HasDataBlob<FleetDB>() ? CommandGate.FlagshipOf(unit) ?? CommandGate.HeadquartersOf(unit) : unit;
+            if (holder == null)
+                return CommandSpanKind.Body;
+            return CommandGate.SurveyReach(CommandGate.LevelOf(CommandGate.FlagBridgeOf(holder).mounted));
+        }
+        if (!unit.TryGetDataBlob<AdminSpaceDB>(out var admin))
             return CommandSpanKind.Body;
         var max = AdminLevel.Ship;
         bool any = false;
@@ -51,104 +67,63 @@ public static class CommandSpan
         return any ? FromAdminLevel(max) : CommandSpanKind.Body;
     }
 
-    /// <summary>Ranks 1–3 are Body, 4–5 are Well, 6 and above are System.</summary>
-    public static CommandSpanKind RankSpan(int rank)
-    {
-        if (rank >= 6)
-            return CommandSpanKind.System;
-        if (rank >= 4)
-            return CommandSpanKind.Well;
-        return CommandSpanKind.Body;
-    }
-
     /// <summary>
-    /// Ships and fleets use the narrower of the bridge and the seated rank.
-    /// No seated officer is Body. A colony keeps the hardware reading.
+    /// Survey reach of a ship or fleet: its command level (<see cref="CommandGate.LevelOf"/>), with every fleet above as a ceiling.
+    /// A colony keeps the hardware reading.
     /// </summary>
     public static CommandSpanKind Effective(Entity unit)
     {
-        var hardware = Of(unit);
         if (unit == null)
             return CommandSpanKind.Body;
-        if (!unit.HasDataBlob<ShipInfoDB>() && !unit.HasDataBlob<FleetDB>())
-            return hardware;
-        if (!CommanderSkills.TryGetCommander(unit, out _, out var commander))
-            return CommandSpanKind.Body;
-        return Narrower(hardware, RankSpan(commander.Rank));
+        if (!unit.HasDataBlob<ShipInfoDB>() && !unit.HasDataBlob<FleetDB>() && !CommandGate.IsCreature(unit))
+            return Of(unit);
+        return CommandGate.SurveyReach(CommandGate.LevelOf(unit));
     }
 
-    public static CommandSpanKind Narrower(CommandSpanKind hardware, CommandSpanKind rank)
-    {
-        if (hardware == CommandSpanKind.Body || rank == CommandSpanKind.Body)
-            return CommandSpanKind.Body;
-        if (hardware == CommandSpanKind.Well || rank == CommandSpanKind.Well)
-            return CommandSpanKind.Well;
-        return CommandSpanKind.System;
-    }
+    /// <summary>True for a reach that crosses jump points (Neighbor and Sector).</summary>
+    public static bool CrossesJumps(CommandSpanKind span) => span >= CommandSpanKind.Neighbor;
 
     /// <summary>
-    /// One line. "Body. This bridge can cover a system. Ensign Kim covers this ship."
+    /// One line: the level, who runs the unit and what limits it. "Ship. The captain runs this ship."
+    /// "Well. Flag Officer Lieutenant Ito runs the fleet. Fleet reach: Well, limited by Flag Officer rank 3; needs rank 6 for System."
     /// </summary>
     public static string Describe(Entity unit)
     {
-        var hardware = unit == null ? CommandSpanKind.Body : Of(unit);
-        var effective = unit == null ? CommandSpanKind.Body : Effective(unit);
-        return Word(effective) + ". " + BridgeClause(hardware) + " " + OfficerClause(unit, effective);
+        if (unit == null)
+            return "";
+        if (CommandGate.IsAutomated(unit))
+            return Pulsar4X.Api.CrewText.AutomatedSpan;
+        var state = CommandGate.StateOf(unit);
+        return state.Limit.Length == 0 ? state.Line : state.Line + " " + state.Limit;
     }
 
-    static string Word(CommandSpanKind span) => span switch
+    /// <summary>What to change so survey reach grows to <paramref name="wanted"/>. Null when it already does.</summary>
+    public static string? Fix(Entity unit, CommandSpanKind wanted)
+    {
+        if (unit == null)
+            return null;
+        if (CommandGate.IsAutomated(unit))
+            return wanted > CommandSpanKind.Body ? Pulsar4X.Api.CrewText.AutomatedSpan : null;
+        if (Effective(unit) >= wanted)
+            return null;
+        var level = CommandGate.LevelOf(unit);
+        if (level < CommandLevel.Ship)
+            return "Seat a captain first; wider reach needs a fleet run by a Flag Bridge with a Flag Officer.";
+        var state = CommandGate.StateOf(unit);
+        if (level >= CommandLevel.Well && state.Limit.Length > 0)
+            return state.Limit;
+        return "Wider reach needs a fleet goal: fit a Command Room with a Flag Deck rated " + WantedFlagWord(wanted)
+            + " on the flagship (or name an HQ with one) and seat a Flag Officer"
+            + (wanted >= CommandSpanKind.System ? " of rank " + (wanted >= CommandSpanKind.Neighbor ? CommandGate.SectorFlagRank : CommandGate.SystemFlagRank) + "+" : "")
+            + ".";
+    }
+
+    static string WantedFlagWord(CommandSpanKind wanted) => wanted switch
     {
         CommandSpanKind.Well => "Well",
         CommandSpanKind.System => "System",
-        CommandSpanKind.Neighbor => "Neighbor",
-        _ => "Body",
+        _ => "Sector",
     };
-
-    static string BridgeClause(CommandSpanKind hardware) => hardware switch
-    {
-        CommandSpanKind.Well => "This bridge can cover a well.",
-        CommandSpanKind.System => "This bridge can cover a system.",
-        _ => "This bridge covers this ship.",
-    };
-
-    static string OfficerClause(Entity? unit, CommandSpanKind effective)
-    {
-        if (unit == null || !CommanderSkills.TryGetCommander(unit, out var commander, out var db))
-            return "No officer is seated.";
-        string name = string.IsNullOrWhiteSpace(db.Name) ? "the officer" : db.Name;
-        string rank = RankTitle(commander, db);
-        string reach = effective switch
-        {
-            CommandSpanKind.Well => "covers this well.",
-            CommandSpanKind.System => "covers this system.",
-            _ => "covers this ship.",
-        };
-        return rank + " " + name + " " + reach;
-    }
-
-    static string RankTitle(Entity commander, CommanderDB db)
-    {
-        if (db.Type == CommanderTypes.Navy
-            && commander.Manager?.Game is Game game
-            && game.Themes != null
-            && game.Themes.TryGetValue(game.Settings.CurrentTheme, out var theme)
-            && theme.NavyRanks != null
-            && theme.NavyRanks.TryGetValue(db.Rank, out var title)
-            && !string.IsNullOrWhiteSpace(title))
-            return title;
-        return "Rank " + db.Rank;
-    }
-
-    public static bool TryGetCommandBridge(Entity unit, out AdminSpaceDB admin)
-    {
-        admin = null!;
-        Entity bridge = unit;
-        if (unit.TryGetDataBlob<FleetDB>(out var fleet) && fleet.FlagShipID >= 0
-            && unit.Manager != null
-            && unit.Manager.TryGetEntityById(fleet.FlagShipID, out var flag))
-            bridge = flag;
-        return bridge.TryGetDataBlob(out admin);
-    }
 
     /// <summary>
     /// Root first, then children of <paramref name="root"/> allowed by <paramref name="span"/>.
@@ -164,9 +139,9 @@ public static class CommandSpan
 
         int maxDepth = span switch
         {
+            CommandSpanKind.Body => 0,
             CommandSpanKind.Well => 1,
-            CommandSpanKind.System => int.MaxValue,
-            _ => 0,
+            _ => int.MaxValue, // System; Neighbor and Sector fan out over the target's system only
         };
         if (maxDepth == 0 || !root.TryGetDataBlob<PositionDB>(out var rootPos))
             return list;

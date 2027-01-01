@@ -12,6 +12,7 @@ internal sealed class ClientGalaxy : IClientGalaxy
     private readonly List<ShipSnapshot> _unattachedShips = new();
     private readonly List<CommanderSnapshot> _commanders = new();
     private readonly List<FactionStanceRow> _stances = new();
+    private readonly List<FreeAgentSnapshot> _freeAgents = new();
     private readonly List<LogEvent> _eventLog = new();
 
     public TimeState Time { get; internal set; } = new(default, false, false, TimeSpan.FromHours(1), TimeSpan.FromSeconds(1));
@@ -32,7 +33,11 @@ internal sealed class ClientGalaxy : IClientGalaxy
 
     public IReadOnlyList<FactionStanceRow> Stances => _stances;
 
+    public IReadOnlyList<FreeAgentSnapshot> FreeAgents => _freeAgents;
+
     public IReadOnlyList<LogEvent> EventLog => _eventLog;
+
+    public CommsSnapshot Comms { get; internal set; } = CommsSnapshot.Empty;
 
     public IClientSystem? GetSystem(string systemId)
         => _systems.TryGetValue(systemId, out var system) ? system : null;
@@ -49,6 +54,12 @@ internal sealed class ClientGalaxy : IClientGalaxy
     {
         _commanders.Clear();
         _commanders.AddRange(commanders);
+    }
+
+    internal void SetFreeAgents(IEnumerable<FreeAgentSnapshot> freeAgents)
+    {
+        _freeAgents.Clear();
+        _freeAgents.AddRange(freeAgents);
     }
 
     internal void SetStances(IEnumerable<FactionStanceRow> stances)
@@ -68,8 +79,12 @@ internal sealed class ClientGalaxy : IClientGalaxy
 
     internal void AddKnownSystem(SystemSummary summary)
     {
-        if (!_knownSystems.Any(s => s.SystemId == summary.SystemId))
+        // A system sent again (renamed by us) keeps its place in the list with its new name.
+        int index = _knownSystems.FindIndex(s => s.SystemId == summary.SystemId);
+        if (index < 0)
             _knownSystems.Add(summary);
+        else
+            _knownSystems[index] = summary;
     }
 
     internal void UpsertSystem(SystemSnapshot snapshot)
@@ -115,6 +130,17 @@ internal sealed class ClientSystem : IClientSystem
     public EntitySnapshot? GetEntity(int entityId)
         => _entities.TryGetValue(entityId, out var entity) ? entity : null;
 
-    internal void Remove(int entityId) => _entities.Remove(entityId);
-    internal void Upsert(EntitySnapshot entity) => _entities[entity.Id] = entity;
+    public int Version { get; private set; }
+
+    internal void Remove(int entityId)
+    {
+        if (_entities.Remove(entityId))
+            Version++;
+    }
+
+    internal void Upsert(EntitySnapshot entity)
+    {
+        _entities[entity.Id] = entity;
+        Version++;
+    }
 }

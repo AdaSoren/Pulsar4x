@@ -20,13 +20,14 @@ namespace Pulsar4X.Tests
     public class AgentWakeTests
     {
         private static readonly Game Game = InitializeGame();
-        private StarSystem _sys;
+        private StarSystem _sys = null!;
 
         static Game InitializeGame()
         {
             var modLoader = new ModLoader();
             var modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
             var game = new Game(new NewGameSettings(), modDataStore);
             game.Settings.EnforceSingleThread = true;
             game.Settings.EnableMultiThreading = false;
@@ -37,10 +38,10 @@ namespace Pulsar4X.Tests
         public void SetUp()
         {
             foreach (var sys in Game.Systems)
-                sys.SetActivityState(SystemActivityState.Stasis);
+                sys.SetActivityStateInternal(SystemActivityState.Stasis);
             _sys = new StarSystem();
             _sys.Initialize(Game, "Wake System", -1);
-            _sys.SetActivityState(SystemActivityState.Foreground);
+            _sys.SetActivityStateInternal(SystemActivityState.Foreground);
             Game.TimePulse.EntityDictionary.Clear();
         }
 
@@ -90,7 +91,8 @@ namespace Pulsar4X.Tests
             var now = _sys.StarSysDateTime;
             var goal = new Goal(GoalType.MoveTo) { Status = GoalStatus.Active };
             ship.SetDataBlob(new GoalsDB { ActiveGoal = goal, GivenGoal = goal });
-            ship.GetDataBlob<ActionQueueDB>().Enqueue(new HoldAction(ship, finished: false)
+            if (!ship.TryGetDataBlob<ActionQueueDB>(out var actionQueueDB)) throw new KeyNotFoundException(nameof(ActionQueueDB));
+            actionQueueDB.Enqueue(new HoldAction(ship, finished: false)
             {
                 ParentGoalId = goal.Id,
             });
@@ -126,7 +128,7 @@ namespace Pulsar4X.Tests
 
             // The finished action is the wake. The one still running makes the
             // replan continue, which is the ScheduleAgent that must replace the pile.
-            var queue = ship.GetDataBlob<ActionQueueDB>();
+            if (!ship.TryGetDataBlob<ActionQueueDB>(out var queue)) throw new KeyNotFoundException(nameof(ActionQueueDB));
             queue.Enqueue(new HoldAction(ship, finished: true) { ParentGoalId = goal.Id });
             queue.Enqueue(new HoldAction(ship, finished: false, running: true) { ParentGoalId = goal.Id });
 
@@ -209,7 +211,6 @@ namespace Pulsar4X.Tests
             {
                 _entity = entity;
                 _finished = finished;
-                IsRunning = running;
                 if (running)
                     Status = ActionStatus.Running;
                 EntityCommandingGuid = entity.Id;
@@ -224,7 +225,11 @@ namespace Pulsar4X.Tests
             internal override Entity EntityCommanding => _entity;
             internal override bool IsValidCommand(Game game) => true;
             internal override void Execute(DateTime atDateTime) { }
-            internal override bool IsFinished() => _finished;
+            protected override void CheckProgress()
+            {
+                if (_finished)
+                    Succeed();
+            }
             public override EntityAction Clone() => new HoldAction(_entity, _finished, IsRunning);
         }
     }

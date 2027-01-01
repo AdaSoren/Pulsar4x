@@ -18,6 +18,7 @@ namespace Pulsar4X.Tests
             var _modDataStore = new ModDataStore();
 
             _modLoader.LoadModManifest("Data/basemod/modInfo.json", _modDataStore);
+            _modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", _modDataStore);
 
             var _settings = new NewGameSettings() {
                 MaxSystems = 1
@@ -54,10 +55,10 @@ namespace Pulsar4X.Tests
         [TearDown]
         public void Cleanup()
         {
-            _game = null;
-            _entityManager = null;
-            _gasDictionary = null;
-            _humans = null;
+            _game = null!;
+            _entityManager = null!;
+            _gasDictionary = null!;
+            _humans = null!;
         }
 
         [Test]

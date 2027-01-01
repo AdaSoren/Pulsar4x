@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using GameEngine.People;
 using NUnit.Framework;
@@ -142,6 +143,36 @@ namespace Pulsar4X.Tests
             Assert.That(view.ExchangeOpen, Is.True);
             Assert.That(view.Addable.Any(c => c.CargoId == "iron"), Is.False);
             Assert.That(view.Addable.Any(c => c.CargoId == "copper"), Is.True);
+        }
+
+        [Test]
+        public void Spice_IsAddableOnceUnlocked_AndListsAsAMarketRow()
+        {
+            // Spice (item 17) needs no market code: like any mineral it can be listed once it is unlocked cargo.
+            var session = Connect();
+            var colony = MakeColony(session.FactionId);
+            ListIron(colony, session.FactionId, stock: 10, sell: 4, ask: 3m, buy: 2, bid: 1m, reserve: 1);
+            var seated = new AdminSpaceDB();
+            seated.CommanderSeats.Add(new AdminSpaceAbilityState(AdminLevel.Colony, "City Hall") { CommanderID = 4 });
+            colony.SetDataBlob(seated);
+            var info = FactionOf(session.FactionId);
+
+            var locked = _projector.ProjectEntity(colony, session.FactionId).GetView<MarketView>();
+            Assert.That(locked!.Addable.Any(c => c.CargoId == "spice"), Is.False, "locked until Spice Harvesting is researched");
+
+            info.Data.Unlock("spice");
+            var open = _projector.ProjectEntity(colony, session.FactionId).GetView<MarketView>();
+            Assert.That(open!.Addable.Single(c => c.CargoId == "spice").Name, Is.EqualTo("Spice"));
+
+            Assert.That(colony.TryGetDataBlob<CargoStorageDB>(out var store), Is.True);
+            Assert.That(store!.AddCargoByUnit(info.Data.CargoGoods.GetAny("spice")!, 30), Is.EqualTo(30));
+            Assert.That(MarketBook.SetListing(colony, new MarketListing { CargoId = "spice", SellQuantity = 20, Ask = 50m, Reserve = 10 }), Is.True);
+
+            var row = _projector.ProjectEntity(colony, session.FactionId).GetView<MarketView>()!.Goods.Single(g => g.CargoId == "spice");
+            Assert.That(row.Name, Is.EqualTo("Spice"));
+            Assert.That(row.Stock, Is.EqualTo(30));
+            Assert.That(row.SellQuantity, Is.EqualTo(20));
+            Assert.That(row.Ask, Is.EqualTo(50m));
         }
 
         [Test]
@@ -295,7 +326,8 @@ namespace Pulsar4X.Tests
             Assert.That(noOffice.RejectionReason, Is.EqualTo("The colony has no logistics office."));
 
             OfficeWithIron(colony, session.FactionId, stock: 10);
-            colony.GetDataBlob<LogiBaseDB>().Capacity = 1;
+            if (!colony.TryGetDataBlob<LogiBaseDB>(out var logiBaseDB)) throw new KeyNotFoundException(nameof(LogiBaseDB));
+            logiBaseDB.Capacity = 1;
             Assert.That(commands.Translate(faction, colony,
                 new SetMarketListingCommand(colony.Id, "iron", 1, 2m, 0, 1m, 0)).Accepted, Is.True);
             FactionOf(session.FactionId).Data.Unlock("copper");
