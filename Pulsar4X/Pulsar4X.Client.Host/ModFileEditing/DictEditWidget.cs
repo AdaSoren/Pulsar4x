@@ -13,18 +13,15 @@ public static class DictEditWidget
 {
     private static string? _editingID;
     private static int _editInt;
-    private static string _editStr;
-    private static long _editLong;
+    private static string _editStr = null!;
     private static double _editDouble;
-    private static uint _buffSize = 128;
     private static byte[] _strInputBuffer = new byte[128];
     private static int _techIndex = 0;
     private static int _addKey = -1;
-    private static int _addVal = -1;
     public static bool Display(string label, ref Dictionary<int, List<string>> dict, string[] techs)
     {
-        ImGui.BeginChild("##dic");
-        ImGui.Columns(2);
+        ImGui.BeginChild("##dic" + label);
+        ImGui.Columns(2, "##dict-intlist-" + label, true);
         ImGui.SetColumnWidth(0, 150);
         ImGui.SetColumnWidth(1, 500);
         bool isChanged = false;
@@ -93,6 +90,7 @@ public static class DictEditWidget
             }
         }
 
+        ImGui.Columns(1);
         ImGui.EndChild();
         return isChanged;
     }
@@ -100,7 +98,7 @@ public static class DictEditWidget
     public static bool Display(string label, ref Dictionary<string, string> dict)
     {
         ImGui.BeginChild("##dic" + label, new Vector2(800,160), ImGuiChildFlags.Borders);
-        ImGui.Columns(2);
+        ImGui.Columns(2, "##dict-strstr-" + label, true);
         ImGui.SetColumnWidth(0, 150);
         ImGui.SetColumnWidth(1, 500);
         bool isChanged = false;
@@ -142,7 +140,7 @@ public static class DictEditWidget
         for(int i = 0; i < selectedItem.Properties.Count; i++)
             propertyNames[i] = selectedItem.Properties[i].Name;
         ImGui.BeginChild("##dic" + label, new Vector2(800,160), ImGuiChildFlags.Borders);
-        ImGui.Columns(2);
+        ImGui.Columns(2, "##dict-fn-" + label, true);
         ImGui.SetColumnWidth(0, 150);
         ImGui.SetColumnWidth(1, 500);
         bool isChanged = false;
@@ -186,7 +184,7 @@ public static class DictEditWidget
     public static bool Display(string label, ref Dictionary<string, long> dict)
     {
         ImGui.BeginChild("##dic" + label, new Vector2(800,160), ImGuiChildFlags.Borders);
-        ImGui.Columns(2);
+        ImGui.Columns(2, "##dict-strlong-" + label, true);
         ImGui.SetColumnWidth(0, 150);
         ImGui.SetColumnWidth(1, 500);
         bool isChanged = false;
@@ -229,7 +227,7 @@ public static class DictEditWidget
     public static bool Display(string label, ref Dictionary<BodyType, double> dict)
     {
         ImGui.BeginChild("##dic" + label, new Vector2(400,160), ImGuiChildFlags.Borders);
-        ImGui.Columns(2);
+        ImGui.Columns(2, "##dict-bodytype-" + label, true);
         ImGui.SetColumnWidth(0, 150);
         ImGui.SetColumnWidth(1, 500);
         bool isChanged = false;
@@ -244,7 +242,7 @@ public static class DictEditWidget
         _addKey = -1;
         foreach (var kvp in dict)
         {
-            _editStr = Enum.GetName(kvp.Key);
+            _editStr = Enum.GetName(kvp.Key) ?? kvp.Key.ToString();
             _editDouble = kvp.Value;
 
             ImGui.Text(_editStr);
@@ -258,6 +256,7 @@ public static class DictEditWidget
 
         }
 
+        ImGui.Columns(1);
         ImGui.EndChild();
         return isChanged;
     }

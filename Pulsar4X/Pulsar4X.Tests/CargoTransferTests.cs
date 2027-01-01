@@ -21,14 +21,14 @@ namespace Pulsar4X.Tests
     [TestFixture, Description("Cargo Transfer Processor Tests")]
     public class CargoTransferTests
     {
-        private Game _game;
-        private EntityManager _manager;
-        private Entity _station;
-        private Entity _ship;
-        private Entity _parentStar;
-        private TestCargoItem _lightCargo;
-        private TestCargoItem _heavyCargo;
-        private Entity _faction;
+        private Game _game = null!;
+        private EntityManager _manager = null!;
+        private Entity _station = null!;
+        private Entity _ship = null!;
+        private Entity _parentStar = null!;
+        private TestCargoItem _lightCargo = null!;
+        private TestCargoItem _heavyCargo = null!;
+        private Entity _faction = null!;
         private const string CARGO_TYPE_ID = "test-cargo-type";
 
         [SetUp]
@@ -37,6 +37,7 @@ namespace Pulsar4X.Tests
             var modLoader = new ModLoader();
             var modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
 
             var settings = new NewGameSettings() { MaxSystems = 1 };
             _game = new Game(settings, modDataStore);
@@ -115,7 +116,7 @@ namespace Pulsar4X.Tests
             _manager.AddEntity(_ship, shipBlobs);
 
             // Add some initial cargo to the station
-            var stationCargoDb = _station.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargoDb)) throw new KeyNotFoundException(nameof(CargoStorageDB));
             stationCargoDb.AddCargoByUnit(_lightCargo, 100);
             stationCargoDb.AddCargoByUnit(_heavyCargo, 20);
         }
@@ -123,10 +124,21 @@ namespace Pulsar4X.Tests
         [TearDown]
         public void Cleanup()
         {
-            _game = null;
-            _manager = null;
-            _station = null;
-            _ship = null;
+            _game = null!;
+            _manager = null!;
+            _station = null!;
+            _ship = null!;
+        }
+
+        /// <summary>
+        /// One hotloop pass of <paramref name="seconds"/>, as the engine runs it: the pass, then the clock moves on to it.
+        /// Cargo transfer rate 1219: a pass pays each transfer for the time since its own last pass, so a pass with the clock
+        /// still where the last one left it moves nothing.
+        /// </summary>
+        private void Pass(CargoTransferProcessor processor, int seconds)
+        {
+            processor.ProcessManager(_manager, seconds);
+            _manager.ManagerSubpulses.FastForwardTo(_manager.StarSysDateTime + TimeSpan.FromSeconds(seconds));
         }
 
         private void ExecuteOrders(params Entity[] entities)
@@ -148,8 +160,8 @@ namespace Pulsar4X.Tests
         [Description("Test basic cargo transfer with light items (MassPerUnit = 1)")]
         public void CargoTransfer_LightItems_TransfersCorrectly()
         {
-            var stationCargo = _station.GetDataBlob<CargoStorageDB>();
-            var shipCargo = _ship.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            if (!_ship.TryGetDataBlob<CargoStorageDB>(out var shipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
 
             // Initial state
             Assert.AreEqual(100, stationCargo.GetUnitsStored(_lightCargo, true), "Station should have 100 light cargo initially");
@@ -170,7 +182,7 @@ namespace Pulsar4X.Tests
 
             // Process the transfer (simulate 1 second at 150 kg/s total = can transfer 150 kg)
             var processor = new CargoTransferProcessor();
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
 
             // After 1 second, should transfer all 50 units (50 kg total, well under 150 kg/s capacity)
             var stationUnits = stationCargo.GetUnitsStored(_lightCargo, false);  // false = don't include escrow
@@ -184,8 +196,8 @@ namespace Pulsar4X.Tests
         [Description("Test cargo transfer with heavy items (MassPerUnit = 50) - validates math bug fix")]
         public void CargoTransfer_HeavyItems_TransfersCorrectly()
         {
-            var stationCargo = _station.GetDataBlob<CargoStorageDB>();
-            var shipCargo = _ship.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            if (!_ship.TryGetDataBlob<CargoStorageDB>(out var shipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
 
             // Initial state
             Assert.AreEqual(20, stationCargo.GetUnitsStored(_heavyCargo, true), "Station should have 20 heavy cargo initially");
@@ -209,23 +221,23 @@ namespace Pulsar4X.Tests
             // First tick: 1 second
             // Both ship and station will process, each with their own transfer rate
             // Ship: 50 kg/s, Station: 100 kg/s, so total 150 kg/s = 3 units (150/50)
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
             var shipUnits1 = shipCargo.GetUnitsStored(_heavyCargo, false);  // false = don't include escrow
             Assert.AreEqual(3, shipUnits1, "Ship should have 3 heavy cargo after 1 second (150 kg = 50+100 from both entities)");
 
             // Second tick: another 150 kg = 3 more units
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
             var shipUnits2 = shipCargo.GetUnitsStored(_heavyCargo, false);
             Assert.AreEqual(6, shipUnits2, "Ship should have 6 heavy cargo after 2 seconds (300 kg)");
 
             // Third tick: another 150 kg transfers 3 more units = 9 total, leaving 50 kg (1 unit) in escrow
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
             var shipUnits3 = shipCargo.GetUnitsStored(_heavyCargo, false);
             Assert.AreEqual(9, shipUnits3, "Ship should have 9 units after 3 seconds (450 kg)");
 
             // Fourth tick: final 50 kg = 1 unit (completes the transfer)
             // Total time needed: 500 kg / 150 kg/s = 3.33 seconds
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
             var shipUnitsFinal = shipCargo.GetUnitsStored(_heavyCargo, false);
             Assert.AreEqual(10, shipUnitsFinal, "Ship should have all 10 units after 4 seconds");
 
@@ -237,8 +249,8 @@ namespace Pulsar4X.Tests
         [Description("Test that transfer data escrow lists are properly processed")]
         public void CargoTransfer_EscrowSystem_WorksCorrectly()
         {
-            var stationCargo = _station.GetDataBlob<CargoStorageDB>();
-            var shipCargo = _ship.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            if (!_ship.TryGetDataBlob<CargoStorageDB>(out var shipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
 
             // Initial state
             Assert.AreEqual(100, stationCargo.GetUnitsStored(_lightCargo, false), "Station should have 100 light cargo initially");
@@ -265,7 +277,7 @@ namespace Pulsar4X.Tests
             var processor = new CargoTransferProcessor();
             for (int i = 0; i < 10; i++)
             {
-                processor.ProcessManager(_manager, 1);
+                Pass(processor, 1);
             }
 
             // After transfer completes, cargo should have moved
@@ -280,8 +292,8 @@ namespace Pulsar4X.Tests
         [Description("Test transfer rate calculation based on both entities' capabilities")]
         public void CargoTransfer_TransferRate_CalculatesCorrectly()
         {
-            var stationCargo = _station.GetDataBlob<CargoStorageDB>();
-            var shipCargo = _ship.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            if (!_ship.TryGetDataBlob<CargoStorageDB>(out var shipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
 
             // Station has 100 kg/s, Ship has 50 kg/s
             // Expected transfer rate at best range: 100 + 50 = 150 kg/s
@@ -295,11 +307,55 @@ namespace Pulsar4X.Tests
         }
 
         [Test]
+        [Description("A unit heavier than one pass of transfer budget (rate x pass length) still arrives. " +
+                     "Playtest: a 3 kg/s ship never loaded 2000 kg and 681 kg prefabs, because each 60 s pass " +
+                     "only had 180 kg and whole units only moved when one pass could pay for the whole unit.")]
+        public void CargoTransfer_UnitHeavierThanOnePassBudget_ArrivesAfterEnoughPasses()
+        {
+            var prefab = new TestCargoItem
+            {
+                ID = 3,
+                UniqueID = Guid.NewGuid().ToString(),
+                Name = "Prefab",
+                CargoTypeID = CARGO_TYPE_ID,
+                MassPerUnit = 2000,
+                VolumePerUnit = 200.0
+            };
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            if (!_ship.TryGetDataBlob<CargoStorageDB>(out var shipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            stationCargo.AddCargoByUnit(prefab, 2);
+            shipCargo.TransferRate = 3; // kg/s, a small ship: 180 kg per 60 s pass
+
+            var transferData = new CargoTransferDataDB(_ship, _station, new List<(ICargoable, long)> { (prefab, 2) });
+            // Only the ship's side runs, as in the playtest where the colony's one transfer slot was busy.
+            var shipTransferDB = new CargoTransferDB(transferData);
+            shipTransferDB.ParentStorageDB = shipCargo;
+            _ship.SetDataBlob(shipTransferDB);
+
+            var processor = new CargoTransferProcessor();
+            // 10 passes = 1800 kg of budget in total: not yet enough for the first 2000 kg unit.
+            for (int i = 0; i < 10; i++)
+                Pass(processor, 60);
+            Assert.AreEqual(0, shipCargo.GetUnitsStored(prefab, false), "1800 kg of work cannot yet have moved a 2000 kg unit");
+
+            // 12 passes = 2160 kg: one unit is done, and not two.
+            for (int i = 0; i < 2; i++)
+                Pass(processor, 60);
+            Assert.AreEqual(1, shipCargo.GetUnitsStored(prefab, false), "the first unit must arrive once 2000 kg of work has been done");
+
+            // 4000 kg needs 1334 s = 23 passes. Leave the rest of the 30 for slack.
+            for (int i = 0; i < 18; i++)
+                Pass(processor, 60);
+            Assert.AreEqual(2, shipCargo.GetUnitsStored(prefab, false), "both units must arrive eventually");
+            Assert.AreEqual(0, transferData.EscroHeldInSecondary[0].count, "nothing may be left in escrow");
+        }
+
+        [Test]
         [Description("Test that fractional mass transfers correctly calculate remaining items")]
         public void CargoTransfer_FractionalMass_CalculatesItemsCorrectly()
         {
-            var stationCargo = _station.GetDataBlob<CargoStorageDB>();
-            var shipCargo = _ship.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            if (!_ship.TryGetDataBlob<CargoStorageDB>(out var shipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
 
             // Heavy cargo: 50 kg per unit
             // Transfer rate: 100 kg/s
@@ -323,13 +379,13 @@ namespace Pulsar4X.Tests
             // Items transferred should be floor(150/50) = 3 units
             // Remaining mass in escrow: 350 kg
             // Remaining items: ceiling(350/50) = 7 units
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
 
             var shipUnits = shipCargo.GetUnitsStored(_heavyCargo, false);  // false = don't include escrow
             Assert.AreEqual(3, shipUnits, "Should transfer exactly 3 units (150 kg / 50 kg per unit)");
 
             // After another second: 150 more kg = 3 more units
-            processor.ProcessManager(_manager, 1);
+            Pass(processor, 1);
             shipUnits = shipCargo.GetUnitsStored(_heavyCargo, false);
             Assert.AreEqual(6, shipUnits, "Should have 6 units total after 300 kg transferred");
         }
@@ -360,7 +416,7 @@ namespace Pulsar4X.Tests
             var itemsToMove = new List<(ICargoable, long)> { (_lightCargo, 150) };
             var transferData = new CargoTransferDataDB(smallShip, _station, itemsToMove);
 
-            var stationCargo = _station.GetDataBlob<CargoStorageDB>();
+            if (!_station.TryGetDataBlob<CargoStorageDB>(out var stationCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
 
             // Create CargoTransferDB on both entities
             var smallShipTransferDB = new CargoTransferDB(transferData);
@@ -375,10 +431,10 @@ namespace Pulsar4X.Tests
             var processor = new CargoTransferProcessor();
             for (int i = 0; i < 10; i++)
             {
-                processor.ProcessManager(_manager, 1);
+                Pass(processor, 1);
             }
 
-            var smallShipCargo = smallShip.GetDataBlob<CargoStorageDB>();
+            if (!smallShip.TryGetDataBlob<CargoStorageDB>(out var smallShipCargo)) throw new KeyNotFoundException(nameof(CargoStorageDB));
             var transferred = smallShipCargo.GetUnitsStored(_lightCargo, false);  // false = don't include escrow
 
             // Should only transfer what fits (100 units max for 100 volume)
@@ -392,9 +448,9 @@ namespace Pulsar4X.Tests
     public class TestCargoItem : ICargoable
     {
         public int ID { get; set; }
-        public string UniqueID { get; set; }
-        public string Name { get; set; }
-        public string CargoTypeID { get; set; }
+        public string UniqueID { get; set; } = null!;
+        public string Name { get; set; } = null!;
+        public string CargoTypeID { get; set; } = null!;
         public long MassPerUnit { get; set; }
         public double VolumePerUnit { get; set; }
     }

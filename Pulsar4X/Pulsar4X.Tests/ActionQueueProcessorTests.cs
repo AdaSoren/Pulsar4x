@@ -16,8 +16,8 @@ namespace Pulsar4X.Tests
     /// </summary>
     public class ActionQueueProcessorTests
     {
-        private Game _game;
-        private StarSystem _starSys;
+        private Game _game = null!;
+        private StarSystem _starSys = null!;
 
         [SetUp]
         public void SetUp()
@@ -25,6 +25,7 @@ namespace Pulsar4X.Tests
             var modLoader = new ModLoader();
             var modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
             _game = new Game(new NewGameSettings(), modDataStore);
             _starSys = new StarSystem();
             _starSys.Initialize(_game, "Sol", -1);
@@ -142,6 +143,36 @@ namespace Pulsar4X.Tests
             Assert.AreEqual(0, queue.ActionList.Count);
         }
 
+        /// <summary>
+        /// ADA-347: the captain drops a goal's unstarted lines at a step boundary and plans again.
+        /// A Pause box ticked on a dropped line still pauses: here the goal ends at the re-plan.
+        /// </summary>
+        [Test]
+        public void PauseBoxOnADroppedGoalLine_PausesWhenTheGoalEndsAtTheReplan()
+        {
+            var entity = Entity.Create();
+            var queue = new ActionQueueDB();
+            var goals = new GoalsDB();
+            var goal = new Goal(GoalType.MoveTo) { Status = GoalStatus.Active };
+            goals.ActiveGoal = goal;
+            goals.GivenGoal = goal;
+            _starSys.AddEntity(entity, new BaseDataBlob[] { queue, goals, new ShipInfoDB() });
+
+            var first = new StubMoveAction(entity) { Finished = true, ParentGoalId = goal.Id };
+            var second = new StubMoveAction(entity) { ParentGoalId = goal.Id, PauseOnAction = true };
+            queue.Enqueue(first);
+            queue.Enqueue(second);
+
+            _game.ProcessorManager.GetInstanceProcessor(nameof(ActionQueueProcessor))
+                .ProcessEntity(entity, _starSys.StarSysDateTime);
+
+            Assert.IsFalse(second.Executed);
+            Assert.IsFalse(queue.ActionList.Contains(second), "the re-plan dropped the unstarted line");
+            Assert.That(goal.Status, Is.AnyOf(GoalStatus.Completed, GoalStatus.Failed));
+            Assert.That(_game.TimePulse.GetPauseReason(second.RequestingFactionGuid)?.OrderName, Is.EqualTo("stub"));
+            Assert.IsFalse(second.PauseOnAction);
+        }
+
         class StubMoveAction : EntityAction
         {
             readonly Entity _entity;
@@ -167,16 +198,19 @@ namespace Pulsar4X.Tests
             internal override void Execute(DateTime atDateTime)
             {
                 Executed = true;
-                IsRunning = true;
+                MarkRunning();
                 Running = true;
             }
 
-            internal override bool IsFinished()
+            protected override void CheckProgress()
             {
                 if (!FailOnFinish)
-                    return Finished;
+                {
+                    if (Finished)
+                        Succeed();
+                    return;
+                }
                 Fail("not enough ΔV");
-                return true;
             }
 
             public override EntityAction Clone() => throw new NotImplementedException();

@@ -1,5 +1,6 @@
 ﻿using ImGuiNET;
 using Pulsar4X.Api;
+using Pulsar4X.Client.Feedback;
 using Pulsar4X.Client.Rendering;
 using Pulsar4X.Input;
 using Pulsar4X.Orbital;
@@ -30,16 +31,17 @@ namespace Pulsar4X.Client
         internal string? SimulationFaultReport { get; set; }
         //internal PulsarGuiWindow distanceRulerWindow { get; set; }
         internal static readonly Dictionary<Type, string> NamesForMenus = new() {
+            {typeof(ZoomToThisBlankMenuHelper), "Zoom to this"},
             {typeof(PinCameraBlankMenuHelper), "Pin camera"},
             {typeof(WarpOrderWindow), "Warp to a new orbit"},
-            {typeof(ChangeCurrentOrbitWindow), "Change current orbit"},
-            {typeof(FireControl), "Fire Control" },
+            {typeof(ChangeCurrentOrbitWindow), "Burn now..."},
+            {typeof(FireControlBlankMenuHelper), "Fire Control" },
             {typeof(RenameWindow), "Rename"},
             {typeof(CreateTransferWindow), "Cargo"},
             {typeof(GotoSystemBlankMenuHelper), "Go to system"},
             {typeof(SelectPrimaryBlankMenuHelper), "Select as primary"},
-            {typeof(NavWindow), "Nav Window"},
-            {typeof(OrdersListWindow), "Orders Window"}
+            {typeof(NavWindow), "Burn planner..."},
+            {typeof(OrdersListWindow), "Orders"}
         };
         internal bool IsGameLoaded => GameClient != null;
 
@@ -78,22 +80,36 @@ namespace Pulsar4X.Client
         /// an engine <c>Game</c> itself.</summary>
         public IGameLifecycle? Lifecycle { get; set; }
 
+        /// <summary>The scenario-creator seam, implemented and assigned by the composition root.</summary>
+        public IScenarioStore? Scenarios { get; set; }
+
         /// <summary>The UI half of bringing a game on screen, after <see cref="Lifecycle"/> has
         /// bound the faction and built the client: select the system, point the camera, open the
         /// default windows.</summary>
         internal void ActivateGameUI(GameActivation activation)
         {
+            Rendering.MapDisplayClock.Shared.Reset();
+            // The last game's colony patches and their baked grounds (and those textures) are let go.
+            Rendering.ColonyGroundPatchCache.Shared.Clear();
+            Rendering.ColonyGroundTextures.Shared.Clear();
             SetActiveSystem(activation.SystemId);
             if (activation.CameraPositionM is { } cameraPos)
                 Camera.CenterOnPosition(cameraPos.X, cameraPos.Y, cameraPos.Z);
             if (activation.CameraZoom is { } zoom)
                 Camera.ZoomLevel = zoom;
 
+            // The first asking takes the longest: now, behind the loading picture, and not when the first planet is zoomed to.
+            if (GameClient != null)
+                GroundForcesSource.Get(GameClient);
+
             RaiseGameLoaded();
-            TimeControl.GetInstance().SetActive();
+            TimeControl.GetInstance().SetActive(false);
+            StatusStrip.GetInstance().SetActive();
+            FunctionBar.GetInstance().SetActive();
             ToolBarWindow.GetInstance().SetActive();
-            Selector.GetInstance().SetActive();
-            EntityFilterBar.GetInstance().SetActive();
+            Navigator.GetInstance().SetActive();
+            // Draws itself when a newly entered system waits to be named.
+            SystemNamingWindow.GetInstance();
         }
 
         internal bool ShowMetrixWindow;
@@ -108,7 +124,11 @@ namespace Pulsar4X.Client
         internal SystemMapRendering? SelectedSysMapRender => GalacticMap == null ? null : GalacticMap.SelectedSysMapRender;
         internal DateTime PrimarySystemDateTime;
         internal EntityContextMenu? ContextMenu { get; set; }
+        private int? _mapContextMenuEntityId;
+        private bool _openMapContextMenu;
         internal Camera Camera;
+        /// <summary>Camera follow 1222: rides the map camera on a drop pod, launch or cargo shuttle (the map's follow bar, Escape).</summary>
+        internal readonly Rendering.TrafficFollowController TrafficFollow = new();
         internal SDL3Window ViewPort { get; private set; }
 
         internal WindowManager WindowManager { get; init; } = new();
@@ -132,6 +152,10 @@ namespace Pulsar4X.Client
         internal EntityState? PrimaryEntity { get; private set; }
         //internal SpaceMasterVM SpaceMasterVM;
         internal bool SMenabled = false;
+        /// <summary>False when no audio device could be opened: the game is silent (Settings, Audio says so).</summary>
+        internal bool AudioDeviceOpen { get; set; }
+        /// <summary>The live lazy galaxy for the SM galaxy browser, set by the host. Read-only.</summary>
+        internal ISmGalaxySource? SmGalaxySource { get; set; }
         private string _previousSystemIdBeforeSM = "";
 
         internal Stack<IHotKeyHandler> HotKeys { get; private set; } = new();
@@ -144,6 +168,9 @@ namespace Pulsar4X.Client
         private float _mouseDownX;
         private float _mouseDownY;
         private const float DragThreshold = 5f;
+        // Right button (map-zoom item 1): a drag turns the 3D view; a click (no drag) opens the object menu.
+        bool _rightDown, _rightDragging;
+        float _rightDownX, _rightDownY, _rightLastX, _rightLastY;
 
         // Maneuver node dragging
         private bool _isDraggingNode = false;
@@ -164,6 +191,7 @@ namespace Pulsar4X.Client
 
             // Load game settings
             GameSettings = GameSettings.Load();
+            Interface.Widgets.PowerRingStyleState.SyncFrom(GameSettings);
 
             DrawNameZoomLvl.Add(UserOrbitSettings.OrbitBodyType.Star, 2f);
             DrawNameZoomLvl.Add(UserOrbitSettings.OrbitBodyType.Planet, 32f);
@@ -248,6 +276,7 @@ namespace Pulsar4X.Client
             this.Img_Cargo();
             this.Img_DesComponent();
             this.Img_DesignOrdnance();
+            this.Img_DesignMissile();
             this.Img_DesignShip();
             this.Img_Discord();
             this.Img_Down();
@@ -259,6 +288,7 @@ namespace Pulsar4X.Client
             this.Img_OneStep();
             this.Img_Pause();
             this.Img_Pin();
+            this.Img_ZoomToThis();
             this.Img_Play();
             this.Img_Power();
             this.Img_Rename();
@@ -273,8 +303,16 @@ namespace Pulsar4X.Client
             this.Img_Up();
 
             var mainWin = (PulsarMainWindow)ViewPort;
-            mainWin.MouseButtonDownOccured += (object sender, SDL.Event e) =>
+            mainWin.MouseButtonDownOccured += (object? sender, SDL.Event e) =>
             {
+                if (e.Button.Button == 3 && !mainWin.PlatformBackend.WantsMouseCapture())
+                {
+                    _rightDown = true;
+                    _rightDragging = false;
+                    _rightDownX = _rightLastX = e.Motion.X;
+                    _rightDownY = _rightLastY = e.Motion.Y;
+                    Camera.RightDragTurned = false;
+                }
                 if (e.Button.Button == 1)
                 {
                     _mouseDownX = e.Motion.X;
@@ -293,8 +331,15 @@ namespace Pulsar4X.Client
                     }
                 }
             };
-            mainWin.MouseButtonUpOccured += (object sender, SDL.Event e) =>
+            mainWin.MouseButtonUpOccured += (object? sender, SDL.Event e) =>
             {
+                if (e.Button.Button == 3)
+                {
+                    // The map's object menu opens on the release only when this was a click, not a turn of the view.
+                    Camera.LastRightWasDrag = _rightDragging && Camera.RightDragTurned;
+                    _rightDown = false;
+                    _rightDragging = false;
+                }
                 if (e.Button.Button == 1)
                 {
                     Camera.IsGrabbingMap = false;
@@ -319,15 +364,28 @@ namespace Pulsar4X.Client
                     }
                 }
             };
-            mainWin.MouseWheelOccured += (object sender, SDL.Event e) =>
+            mainWin.MouseWheelOccured += (object? sender, SDL.Event e) =>
             {
                 if (e.Wheel.Y > 0)
                     Camera.ZoomIn((int)e.Wheel.MouseX, (int)e.Wheel.MouseY);
                 else if (e.Wheel.Y < 0)
                     Camera.ZoomOut((int)e.Wheel.MouseX, (int)e.Wheel.MouseY);
             };
-            mainWin.MouseMoveOccured += (object sender, SDL.Event e) =>
+            mainWin.MouseMoveOccured += (object? sender, SDL.Event e) =>
             {
+                if (_rightDown)
+                {
+                    float rx = e.Motion.X - _rightDownX, ry = e.Motion.Y - _rightDownY;
+                    if (!_rightDragging && rx * rx + ry * ry > DragThreshold * DragThreshold)
+                        _rightDragging = true;
+                    if (_rightDragging && Camera.Orbit(e.Motion.X - _rightLastX, e.Motion.Y - _rightLastY))
+                        Camera.RightDragTurned = true;
+                    if (_rightDragging)
+                    {
+                        _rightLastX = e.Motion.X;
+                        _rightLastY = e.Motion.Y;
+                    }
+                }
                 if (_isDraggingNode)
                 {
                     // Reposition the node along the orbit as the mouse moves
@@ -345,11 +403,11 @@ namespace Pulsar4X.Client
         }
 
         [Obsolete("Use WindowManager directly", DiagnosticId = "P4X0001")]
-        internal NamedPulsarGuiWindow? GetNamedWindow(string name) => GetNamedWindow(name);
+        internal NamedPulsarGuiWindow? GetNamedWindow(string name) => WindowManager.GetNamedWindow(name);
         [Obsolete("Use WindowManager directly", DiagnosticId = "P4X0001")]
-        internal bool TryGetNamedWindow(string name, [NotNullWhen(true)] out NamedPulsarGuiWindow? window) => TryGetNamedWindow(name, out window);
+        internal bool TryGetNamedWindow(string name, [NotNullWhen(true)] out NamedPulsarGuiWindow? window) => WindowManager.TryGetNamedWindow(name, out window);
         [Obsolete("Use WindowManager directly", DiagnosticId = "P4X0001")]
-        internal bool TryGetNamedWindow<T>(string name, [NotNullWhen(true)] out T? window) where T : NamedPulsarGuiWindow => TryGetNamedWindow(name, out window);
+        internal bool TryGetNamedWindow<T>(string name, [NotNullWhen(true)] out T? window) where T : NamedPulsarGuiWindow => WindowManager.TryGetNamedWindow(name, out window);
 
         /// <summary>
         /// Gets a unique window of type T. Only one instance of a unique window can exist at a time. 
@@ -377,10 +435,13 @@ namespace Pulsar4X.Client
             GameInfo = null;
             WindowManager.UnloadAllWindows();
             _savedCameraStates.Clear();
+            TrafficFollow.Release();
             LastClickedEntity = null;
             PrimaryEntity = null;
             SelectedStarSystemId = "";
             ContextMenu = null;
+            _mapContextMenuEntityId = null;
+            _openMapContextMenu = false;
             ActiveWindow = null;
             SMenabled = false;
         }
@@ -423,15 +484,15 @@ namespace Pulsar4X.Client
         {
             // A rebind may reuse the same client (reconnected to another faction) — only a
             // different instance means there's an old connection to tear down.
-            if (!ReferenceEquals(GameClient, gameClient))
+            if (!ReferenceEquals(FeedbackWindowCommands.Unwrap(GameClient), gameClient))
             {
                 if (GameClient != null)
                 {
-                    GameClient.EventReceived -= OnGameEvent;
+                    FeedbackWindowCommands.Unwrap(GameClient).EventReceived -= OnGameEvent;
                     GameClient.DisconnectAsync();
                 }
 
-                GameClient = gameClient;
+                GameClient = FeedbackWindowCommands.Wrap(gameClient);
                 gameClient.EventReceived += OnGameEvent;
             }
 
@@ -456,6 +517,7 @@ namespace Pulsar4X.Client
                     _savedCameraStates[SelectedStarSystemId] = Camera.SaveState();
 
                 SelectedStarSystemId = activeSysID;
+                Camera.ForgetView();
 
                 // Tell the server we're watching this system so the engine prioritises it.
                 GameClient?.SetSystemFocusAsync(activeSysID);
@@ -805,6 +867,39 @@ namespace Pulsar4X.Client
 
             PrimaryEntity = new EntityState(snapshot, starSys);
             ActiveWindow?.EntitySelectedAsPrimary(PrimaryEntity);
+        }
+
+        /// <summary>
+        /// Open the map entity context menu (rename / pin / primary) on the next ImGui frame.
+        /// Used for both nametag and body-disc right clicks; OpenPopup must run during ImGui.
+        /// </summary>
+        internal void RequestMapContextMenu(int entityId)
+        {
+            ContextMenu = new EntityContextMenu(this, entityId);
+            _mapContextMenuEntityId = entityId;
+            _openMapContextMenu = true;
+        }
+
+        internal void DisplayMapContextMenu()
+        {
+            if (_mapContextMenuEntityId is not int id)
+                return;
+            string name = "MapEntityContext##" + id;
+            if (_openMapContextMenu)
+            {
+                ImGui.OpenPopup(name);
+                _openMapContextMenu = false;
+            }
+            if (ImGui.BeginPopup(name))
+            {
+                ContextMenu?.Display();
+                ImGui.EndPopup();
+            }
+            else
+            {
+                _mapContextMenuEntityId = null;
+                ContextMenu = null;
+            }
         }
 
         internal void EntityClicked(int entityGuid, string starSys, MouseButtons button)

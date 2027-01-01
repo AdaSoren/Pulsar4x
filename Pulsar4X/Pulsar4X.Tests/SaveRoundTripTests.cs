@@ -27,6 +27,11 @@ public class SaveRoundTripTests
         var game = BuildEarth();
         var sol = game.Systems.Single(s => s.ID == "system-sol");
         sol.UpdateActivityState();
+        // The player's colony refines nothing by itself: ask for steel.
+        var colony = sol.GetAllEntitiesWithDataBlob<ColonyInfoDB>().First();
+        var steel = new IndustryJob(colony.GetFactionOwner.Blob<FactionInfoDB>().IndustryDesigns["stainless-steel"]);
+        steel.InitialiseJob(1000, false);
+        Assert.That(IndustryTools.SetJobToFastest(colony.Blob<IndustryAbilityDB>(), steel), Is.True);
         game.TimePulse.TimeStep();
 
         var saved = TakeSnapshot(game);
@@ -36,8 +41,6 @@ public class SaveRoundTripTests
         Assert.That(steelType, Is.Not.Empty);
 
         string json = Game.Save(game);
-        EntityIDGenerator.NextId = 0;
-        Game.EntityIDCounter = 0;
 
         var loaded = Game.Load(json);
         var after = TakeSnapshot(loaded);
@@ -74,6 +77,91 @@ public class SaveRoundTripTests
     }
 
     [Test]
+    public void ColonyPowerHistory_RoundTripsTheSavedGame()
+    {
+        var game = BuildEarth();
+        var sol = game.Systems.Single(s => s.ID == "system-sol");
+        var colony = sol.GetAllEntitiesWithDataBlob<Pulsar4X.Energy.ColonyPowerDB>().First();
+        if (!colony.TryGetDataBlob<Pulsar4X.Energy.ColonyPowerDB>(out var power)) throw new KeyNotFoundException(nameof(Pulsar4X.Energy.ColonyPowerDB));
+        var day0 = new DateTime(2100, 1, 1);
+        power.RecordDay(new Pulsar4X.Energy.ColonyPowerSample(day0, 300, 400, 250, 0));
+        power.RecordDay(new Pulsar4X.Energy.ColonyPowerSample(day0.AddDays(1), 320, 400, 320, 0));
+        var saved = power.History.ToList();
+        int colonyId = colony.Id;
+
+        string json = Game.Save(game);
+        var loaded = Game.Load(json);
+
+        var loadedSol = loaded.Systems.Single(s => s.ID == "system-sol");
+        Assert.That(loadedSol.TryGetEntityById(colonyId, out var loadedColony), Is.True);
+        if (!loadedColony!.TryGetDataBlob<Pulsar4X.Energy.ColonyPowerDB>(out var colonyPowerDB)) throw new KeyNotFoundException(nameof(Pulsar4X.Energy.ColonyPowerDB));
+        Assert.That(colonyPowerDB.History, Is.EqualTo(saved));
+    }
+
+    [Test]
+    public void PowerByPlantAndLoad_RoundTrips()
+    {
+        var game = BuildEarth();
+        var sol = game.Systems.Single(s => s.ID == "system-sol");
+        var colony = sol.GetAllEntitiesWithDataBlob<Pulsar4X.Energy.ColonyPowerDB>().First();
+        Assert.That(colony.TryGetDataBlob<Pulsar4X.Energy.ColonyPowerDB>(out var power), Is.True);
+        var day0 = new DateTime(2100, 1, 1);
+        power!.RecordDay(new Pulsar4X.Energy.ColonyPowerSample(day0, 300, 400, 250, 0,
+            Made_kW: new Dictionary<string, double> { ["plant"] = 200 }, Used_kW: new Dictionary<int, double> { [1] = 50, [4] = 150 }));
+        // Two days on: the day between is filled in half way.
+        power.RecordDay(new Pulsar4X.Energy.ColonyPowerSample(day0.AddDays(2), 300, 400, 250, 0,
+            Made_kW: new Dictionary<string, double> { ["plant"] = 300, ["new"] = 10 }, Used_kW: new Dictionary<int, double> { [1] = 60 }));
+        var ship = sol.GetAllEntitiesWithDataBlob<Pulsar4X.Energy.EnergyGenAbilityDB>().First();
+        Assert.That(ship.TryGetDataBlob<Pulsar4X.Energy.EnergyGenAbilityDB>(out var plant), Is.True);
+        plant!.PowerLog.Clear();
+        plant.PowerLog.Add(new(day0, day0.AddHours(5), new(1, 2, 3, 4, 5, 6, 7, 8, 9)));
+
+        var loadedSol = Game.Load(Game.Save(game)).Systems.Single(s => s.ID == "system-sol");
+        Assert.That(loadedSol.TryGetEntityById(colony.Id, out var loadedColony) & loadedSol.TryGetEntityById(ship.Id, out var loadedShip), Is.True);
+        Assert.That(loadedColony!.TryGetDataBlob<Pulsar4X.Energy.ColonyPowerDB>(out var loaded), Is.True);
+        Assert.That(loaded!.History[^2].Made_kW, Is.EquivalentTo(new Dictionary<string, double> { ["plant"] = 250, ["new"] = 5 }));
+        Assert.That(loaded.History[^2].Used_kW, Is.EquivalentTo(new Dictionary<int, double> { [1] = 55, [4] = 75 }));
+        Assert.That(loadedShip!.TryGetDataBlob<Pulsar4X.Energy.EnergyGenAbilityDB>(out var loadedPlant), Is.True);
+        Assert.That(loadedPlant!.PowerLog, Is.EqualTo(plant.PowerLog));
+    }
+
+    [Test]
+    public void LaunchPadFuel_RoundTrips()
+    {
+        var game = BuildEarth();
+        var sol = game.Systems.Single(s => s.ID == "system-sol");
+        // Earth's Spaceport pads (one per Spaceport launch pad).
+        var colony = sol.GetAllEntitiesWithDataBlob<Pulsar4X.Ships.LaunchComplexDB>()
+            .First(c => (c.TryGetDataBlob<Pulsar4X.Ships.LaunchComplexDB>(out var launchComplexDB) ? launchComplexDB : throw new KeyNotFoundException(nameof(Pulsar4X.Ships.LaunchComplexDB))).LaunchQueue.Count > 0);
+        int colonyId = colony.Id;
+        if (!colony.TryGetDataBlob<Pulsar4X.Ships.LaunchComplexDB>(out var colonyLaunchComplexDB)) throw new KeyNotFoundException(nameof(Pulsar4X.Ships.LaunchComplexDB));
+        var pads = colonyLaunchComplexDB.Pads;
+        Assert.That(pads.Count, Is.EqualTo(4), "the default Spaceport's 4 launch pads");
+        foreach (var pad in pads.Values)
+            pad.LaunchFuelId = "methalox";
+        string picked = pads.Keys.Last();
+        pads[picked].PickedFuelId = "hydrolox";
+
+        string json = Game.Save(game);
+        Assert.That(json, Does.Contain("\"LaunchFuelId\""));
+        Assert.That(json, Does.Contain("\"PadCount\""), "the Spaceport design's pad count is saved");
+        var loaded = Game.Load(json);
+        var loadedColony = SolEntity(loaded, colonyId);
+        if (!loadedColony.TryGetDataBlob<Pulsar4X.Ships.LaunchComplexDB>(out var loadedColonyLaunchComplexDB)) throw new KeyNotFoundException(nameof(Pulsar4X.Ships.LaunchComplexDB));
+        var loadedPads = loadedColonyLaunchComplexDB.Pads;
+        Assert.That(loadedPads.Keys, Is.EquivalentTo(pads.Keys));
+        Assert.That(loadedPads.Where(p => p.Key != picked).Select(p => p.Value.LaunchFuel), Is.All.EqualTo("methalox"));
+        Assert.That(loadedPads[picked].LaunchFuel, Is.EqualTo("hydrolox"), "picked for that pad alone");
+    }
+
+    static Entity SolEntity(Game game, int id)
+    {
+        var sol = game.Systems.Single(s => s.ID == "system-sol");
+        Assert.That(sol.TryGetEntityById(id, out var entity), Is.True);
+        return entity!;
+    }
+
+    [Test]
     public void EarthColony_LoadAcceptReadsTheHumanFaction()
     {
         var game = BuildEarth();
@@ -101,15 +189,16 @@ public class SaveRoundTripTests
     {
         var game = BuildEarth();
         string json = Game.Save(game);
-        Game.EntityIDCounter = 7;
-        EntityIDGenerator.NextId = 11;
+        game.EntityIDCounter = 7;
+        game.NextEntityID = 11;
 
         var ex = Assert.Throws<InvalidOperationException>(() =>
             Game.Load(json, _ => throw new InvalidOperationException("rejected")));
 
         Assert.That(ex!.Message, Is.EqualTo("rejected"));
-        Assert.That(Game.EntityIDCounter, Is.EqualTo(7));
-        Assert.That(EntityIDGenerator.NextId, Is.EqualTo(11));
+        Assert.That(game.EntityIDCounter, Is.EqualTo(7), "a rejected load leaves the held game's counters alone");
+        Assert.That(game.NextEntityID, Is.EqualTo(11));
+        Assert.That(Game.Current, Is.SameAs(game), "and the held game stays the current one on this thread");
     }
 
     [Test]
@@ -133,7 +222,9 @@ public class SaveRoundTripTests
             Weight = 0.8f,
             PlayerCancelled = true,
         };
-        fleet.SetDataBlob(new GoalsDB { ActiveGoal = goal, GivenGoal = goal });
+        var savedGoals = new GoalsDB { ActiveGoal = goal, GivenGoal = goal };
+        var remembered = savedGoals.Remember(MemoryKind.RouteClosed, new DateTime(2100, 1, 1), 5, 9, "methalox");
+        fleet.SetDataBlob(savedGoals);
 
         string json = Game.Save(game);
         var loaded = Game.Load(json);
@@ -142,6 +233,10 @@ public class SaveRoundTripTests
         Assert.That(loadedSol.TryGetEntityById(fleet.Id, out var loadedFleet), Is.True);
         Assert.That(loadedFleet.TryGetDataBlob<GoalsDB>(out var goals), Is.True);
         Assert.That(goals!.ActiveGoal, Is.SameAs(goals.GivenGoal));
+        var entry = goals.Memory!.Find(MemoryKind.RouteClosed, 5, 9, "methalox")!;
+        Assert.That(entry.Strength, Is.EqualTo(remembered.Strength));
+        Assert.That(entry.At, Is.EqualTo(remembered.At));
+        Assert.That(entry.Times, Is.EqualTo(1));
         var back = goals.GivenGoal!;
         Assert.That(back.Id, Is.EqualTo(goal.Id));
         Assert.That(back.ParentGoalId, Is.EqualTo("parent-goal"));
@@ -180,8 +275,8 @@ public class SaveRoundTripTests
         {
             GlobalDate = game.TimePulse.GameGlobalDateTime,
             LocalHumanFactionId = game.LocalHumanFactionId,
-            EntityIdCounter = Game.EntityIDCounter,
-            NextEntityId = EntityIDGenerator.NextId,
+            EntityIdCounter = game.EntityIDCounter,
+            NextEntityId = game.NextEntityID,
             MinerUnitsPerDay = MinerUnits(game),
         };
 
@@ -204,12 +299,14 @@ public class SaveRoundTripTests
             }
             shot.Entities[manager.ManagerID] = string.Join("|", rows);
 
+            // The queue is time-ordered, and equal times keep their saved order across a load
+            // (TimeQueue rebuilds with a stable sort). Compare the sequence exactly.
             var names = new List<string>();
             var entities = new List<Entity>();
             foreach (var entry in manager.ManagerSubpulses.InstanceProcessorsQueue)
             {
                 var (processor, entity) = entry.Item;
-                names.Add(processor + ":" + entity.Id);
+                names.Add(entry.Time.ToString("O") + " " + processor + ":" + entity.Id);
                 entities.Add(entity);
             }
             shot.Queues[manager.ManagerID] = names;
@@ -251,6 +348,7 @@ public class SaveRoundTripTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
 
         var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;

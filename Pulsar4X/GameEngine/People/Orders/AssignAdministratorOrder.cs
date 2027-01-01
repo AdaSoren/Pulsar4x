@@ -68,6 +68,10 @@ public class AssignAdministratorOrder : EntityAction
         if(!administrator.TryGetDataBlob<CommanderDB>(out var commanderDB))
             return;
 
+        // An industry head cannot also hold the city-hall chair.
+        if (IndustrySeat.ChairRefusal(administrator) != null)
+            return;
+
         int previousId = post.CommanderID;
 
         // Need to find the current assignment and unassign them
@@ -96,7 +100,7 @@ public class AssignAdministratorOrder : EntityAction
         }
 
         // From the colony/post perspective
-        EventManager.Instance.Publish(
+        _adminEntity.Manager.Game.Events.Publish(
             Event.Create(
                     EventType.ColonyAdministratorAssigned,
                     atDateTime,
@@ -106,7 +110,7 @@ public class AssignAdministratorOrder : EntityAction
                     _adminEntity.Id));
 
         // From the administrator perspective
-        EventManager.Instance.Publish(
+        _adminEntity.Manager.Game.Events.Publish(
             Event.Create(
                     EventType.AdministratorAssignedToColony,
                     atDateTime,
@@ -116,10 +120,6 @@ public class AssignAdministratorOrder : EntityAction
                     _administratorId));
     }
 
-    internal override bool IsFinished()
-    {
-        return true;
-    }
 
     internal override bool IsValidCommand(Game game)
     {

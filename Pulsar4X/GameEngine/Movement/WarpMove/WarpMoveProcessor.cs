@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using Pulsar4X.Orbital;
 using Pulsar4X.Datablobs;
@@ -7,6 +8,8 @@ using Pulsar4X.Extensions;
 using Pulsar4X.Energy;
 using Pulsar4X.Orbits;
 using Pulsar4X.Galaxy;
+using Pulsar4X.Events;
+using Pulsar4X.Names;
 using Pulsar4X.Engine;
 
 namespace Pulsar4X.Movement
@@ -169,7 +172,7 @@ namespace Pulsar4X.Movement
         /// <param name="deltaSeconds">Unused</param>
         public void ProcessEntity(Entity entity, int deltaSeconds)
         {
-            var db = entity.GetDataBlob<WarpMovingDB>();
+            if (!entity.TryGetDataBlob<WarpMovingDB>(out var db)) throw new KeyNotFoundException(nameof(WarpMovingDB));
             DateTime toDateTime = entity.StarSysDateTime + TimeSpan.FromSeconds(deltaSeconds);
             WarpMove(entity, db, toDateTime);
             MoveStateProcessor.ProcessForType(db, toDateTime);
@@ -230,16 +233,23 @@ namespace Pulsar4X.Movement
 
         public static bool TryStartWarp(Entity entity, WarpMovingDB moveDB, DateTime toDateTime)
         {
-            var powerDB = entity.GetDataBlob<EnergyGenAbilityDB>();
-            var warpDB = entity.GetDataBlob<WarpAbilityDB>();
+            if (!entity.TryGetDataBlob<EnergyGenAbilityDB>(out var powerDB)) throw new KeyNotFoundException(nameof(EnergyGenAbilityDB));
+            if (!entity.TryGetDataBlob<WarpAbilityDB>(out var warpDB)) throw new KeyNotFoundException(nameof(WarpAbilityDB));
             
             double estored = powerDB.EnergyStored[warpDB.EnergyType];
             bool canStart = false;
             var creationCost = warpDB.BubbleCreationCost;
             if (creationCost <= estored)
             {
-                var positionDB = entity.GetDataBlob<PositionDB>();
-                var maxSpeedMS = warpDB.MaxSpeed;
+                if (!entity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+
+                // Intercept from the same inertial start the bubble will fly from.
+                // GetInterceptPosition(entity, ...) uses GetAbsoluteFuturePosition, which
+                // is the origin once OnSetToEntity has stripped OrbitDB.
+                // Priced before anything changes: a refused bubble leaves the ship as it was.
+                var cruise = WarpMath.PriceCruise(entity, moveDB.TargetEntity!, toDateTime, moveDB.ExitPointrelative);
+                if (!string.IsNullOrEmpty(cruise.refusal))
+                    return false;
 
                 EnergyGenProcessor.EnergyGen(entity, toDateTime);
 
@@ -247,30 +257,34 @@ namespace Pulsar4X.Movement
                 if(positionDB.Parent != positionDB.Root)
                     positionDB.SetParent(positionDB.Root);
 
-                // Intercept from the same inertial start the bubble will fly from.
-                // GetInterceptPosition(entity, ...) uses GetAbsoluteFuturePosition, which
-                // is the origin once OnSetToEntity has stripped OrbitDB.
                 Vector3 currentPositionMt = positionDB.AbsolutePosition;
-                var intercept = WarpMath.GetInterceptPosition(
-                    currentPositionMt, maxSpeedMS, moveDB.TargetEntity, toDateTime, moveDB.ExitPointrelative);
-                moveDB.ExitPointAbsolute = intercept.position;
-                moveDB.PredictedExitTime = intercept.etiDateTime;
+                moveDB.ExitPointAbsolute = cruise.exit;
+                moveDB.PredictedExitTime = cruise.exitTime;
                 moveDB.EntryPointAbsolute = currentPositionMt;
                 moveDB.EntryDateTime = toDateTime;
+                moveDB.SustainDemandKW = cruise.demandKW;
+                moveDB.ChargedSustain = true;
+                moveDB.LimitLine = cruise.limitLine;
 
                 moveDB._position = (Vector2)currentPositionMt;
                 Vector3 targetPosMt = moveDB.ExitPointAbsolute;
 
-                var currentVelocityMS = Vector3.Normalise(targetPosMt - currentPositionMt) * maxSpeedMS;
+                var warpDelta = targetPosMt - currentPositionMt;
+                var currentVelocityMS = Vector3.Normalise(warpDelta) * cruise.speed;
+                if (warpDelta.X * warpDelta.X + warpDelta.Y * warpDelta.Y > 0)
+                {
+                    moveDB.Heading_Radians = (float)Math.Atan2(warpDelta.Y, warpDelta.X);
+                    Pulsar4X.Damage.ShipFacing.SetHeading(entity, warpDelta);
+                }
 
                 moveDB.CurrentNonNewtonionVectorMS = currentVelocityMS;
                 moveDB.LastProcessDateTime = toDateTime;
                 
                 EnergyGenProcessor.EnergyGen(entity, toDateTime - TimeSpan.FromSeconds(1));
                 powerDB.AddDemand(creationCost, toDateTime - TimeSpan.FromSeconds(1));
-                EnergyGenProcessor.EnergyGen(entity, toDateTime);
+                EnergyGenProcessor.EnergyGenPulse(entity, toDateTime);
                 powerDB.AddDemand(-creationCost, toDateTime);
-                powerDB.AddDemand(warpDB.BubbleSustainCost, toDateTime);
+                powerDB.AddDemand(cruise.demandKW, toDateTime);
 
                 moveDB.HasStarted = true;
                 canStart = true;
@@ -305,9 +319,10 @@ namespace Pulsar4X.Movement
             if (moveDB.TargetEntity == null)
                 return;
 
-            var warpDB = entity.GetDataBlob<WarpAbilityDB>();
+            if (!entity.TryGetDataBlob<WarpAbilityDB>(out var warpDB)) throw new KeyNotFoundException(nameof(WarpAbilityDB));
             SnapBubbleToExit(moveDB);
-            var destinationMoveType = moveDB.TargetEntity.GetDataBlob<PositionDB>().MoveType;
+            if (!moveDB.TargetEntity.TryGetDataBlob<PositionDB>(out var targetEntityPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            var destinationMoveType = targetEntityPositionDB.MoveType;
             moveDB.IsAtTarget = true;
             if (!entity.HasDataBlob<WarpMovingDB>())
                 return;
@@ -318,11 +333,12 @@ namespace Pulsar4X.Movement
             {
                 EnergyGenProcessor.EnergyGen(entity, toDateTime - TimeSpan.FromSeconds(1));
                 powerDB.AddDemand(warpDB.BubbleCollapseCost, toDateTime - TimeSpan.FromSeconds(1));
-                EnergyGenProcessor.EnergyGen(entity, toDateTime);
-                powerDB.AddDemand(-warpDB.BubbleSustainCost, toDateTime);
+                EnergyGenProcessor.EnergyGenPulse(entity, toDateTime);
+                powerDB.AddDemand(-SustainToRemove(moveDB, warpDB), toDateTime);
                 powerDB.AddDemand(-warpDB.BubbleCollapseCost, toDateTime);
             }
 
+            bool wakeQueue = false;
             switch (destinationMoveType)
             {
                 case PositionDB.MoveTypes.Orbit:
@@ -332,12 +348,13 @@ namespace Pulsar4X.Movement
                         SetOrbitHereSimpleNewt(entity, moveDB, toDateTime);
                     else
                         SetOrbitHereNoNewt(entity, moveDB, toDateTime);
-                    WakeActionQueue(entity, toDateTime);
+                    wakeQueue = true;
                     break;
                 }
                 case PositionDB.MoveTypes.Warp:
                 {
-                    var targetSpeed = moveDB.TargetEntity.GetDataBlob<WarpMovingDB>().CurrentNonNewtonionVectorMS;
+                    if (!moveDB.TargetEntity.TryGetDataBlob<WarpMovingDB>(out var warpMovingDB)) throw new KeyNotFoundException(nameof(WarpMovingDB));
+                    var targetSpeed = warpMovingDB.CurrentNonNewtonionVectorMS;
                     var newspeed = Math.Min(targetSpeed.Length(), warpDB.MaxSpeed);
                     moveDB.CurrentNonNewtonionVectorMS = Vector3.Normalise(targetSpeed) * newspeed;
                     break;
@@ -350,10 +367,35 @@ namespace Pulsar4X.Movement
                 default:
                 {
                     ParkOnTarget(entity, moveDB);
-                    WakeActionQueue(entity, toDateTime);
+                    wakeQueue = true;
                     break;
                 }
             }
+
+            // Drop-in is already applied. Publish at this exact instant so a standing
+            // WarpExited halt (or a one-shot on this warp) can PauseTime before the
+            // queue is woken — the queue then yields and does not start a follower here.
+            PublishWarpExited(entity, moveDB.TargetEntity, toDateTime);
+            if (wakeQueue)
+                WakeActionQueue(entity, toDateTime);
+        }
+
+        static void PublishWarpExited(Entity entity, Entity? target, DateTime atDateTime)
+        {
+            string name = entity.TryGetDataBlob<NameDB>(out var names)
+                ? names.GetName(entity.FactionOwnerID)
+                : "Ship";
+            string message = target != null && target.TryGetDataBlob<NameDB>(out var targetNames)
+                ? $"{name} arrived at {targetNames.GetName(entity.FactionOwnerID)}"
+                : $"{name} exited warp";
+            var ev = Event.Create(
+                EventType.WarpExited,
+                atDateTime,
+                message,
+                entity.FactionOwnerID,
+                entity.Manager?.ManagerID,
+                entity.Id);
+            entity.Manager?.Game.Events.Publish(ev);
         }
 
         /// <summary>
@@ -361,7 +403,7 @@ namespace Pulsar4X.Movement
         /// </summary>
         static void ParkOnTarget(Entity entity, WarpMovingDB moveDB)
         {
-            var pos = entity.GetDataBlob<PositionDB>();
+            if (!entity.TryGetDataBlob<PositionDB>(out var pos)) throw new KeyNotFoundException(nameof(PositionDB));
             pos.SetParent(moveDB.TargetEntity);
             pos.RelativePosition = moveDB.ExitPointrelative;
             pos.MoveType = PositionDB.MoveTypes.None;
@@ -385,15 +427,19 @@ namespace Pulsar4X.Movement
         {
             if(moveDB.TargetEntity == null) throw new NullReferenceException("moveDB.TargetEntity cannot be null");
 
-            PositionDB moveStatedb = entity.GetDataBlob<PositionDB>();
+            if (!entity.TryGetDataBlob<PositionDB>(out var moveStatedb)) throw new KeyNotFoundException(nameof(PositionDB));
 
             double targetSOI = moveDB.TargetEntity.GetSOI_m();
 
             Entity? targetEntity;
 
-            if (moveDB.TargetEntity.GetDataBlob<PositionDB>().GetDistanceTo_m(moveStatedb) > targetSOI)
+            // A sphere too small to hold an orbit (Phobos, Deimos) is never the drop-in parent.
+            if (!moveDB.TargetEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            if (positionDB.GetDistanceTo_m(moveStatedb) > targetSOI
+                || !moveDB.TargetEntity.HasExteriorSoi())
             {
-                targetEntity = moveDB.TargetEntity.GetDataBlob<OrbitDB>().Parent; //TODO: it's concevable we could be in another SOI not the parent (ie we could be in a target's moon's SOI)
+                if (!moveDB.TargetEntity.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+                targetEntity = orbitDB.Parent; //TODO: it's concevable we could be in another SOI not the parent (ie we could be in a target's moon's SOI)
             }
             else
             {
@@ -417,9 +463,12 @@ namespace Pulsar4X.Movement
             TestDropIn?.Invoke(entity, atDateTime);
 
             var (orbitalParent, leftover) = LeftoverKeplerAtExit(entity, moveDB, atDateTime);
-            double combinedMass = entity.GetDataBlob<MassVolumeDB>().MassTotal
-                                  + orbitalParent.GetDataBlob<MassVolumeDB>().MassTotal;
-            entity.SetDataBlob(OrbitDB.FromKeplerElements(orbitalParent, combinedMass, leftover, atDateTime));
+            // FromKeplerElements takes the ship's mass, not the combined parent+ship
+            // mass. Passing combined doubled SGP and made circular leftover look
+            // like escape velocity to CirculariseAction.TryCompute.
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            double myMass = massVolumeDB.MassTotal;
+            entity.SetDataBlob(OrbitDB.FromKeplerElements(orbitalParent, myMass, leftover, atDateTime));
             OrbitProcessor.ProcessEntity(entity, atDateTime);
         }
 
@@ -438,7 +487,11 @@ namespace Pulsar4X.Movement
             while (true)
             {
                 var candidateAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(orbitalParent, atDateTime);
-                if ((exitAbs - candidateAbs).Length() < orbitalParent.GetSOI_m())
+                double candidateSoi = orbitalParent.GetSOI_m();
+                // The star's sphere is infinite. A finite one counts only when it is a usable
+                // frame; Deimos's 8 km sphere hands the drop-in to Mars, as Phobos's does.
+                if ((exitAbs - candidateAbs).Length() < candidateSoi
+                    && (!double.IsFinite(candidateSoi) || orbitalParent.HasExteriorSoi()))
                     break;
                 var next = orbitalParent.GetSOIParentEntity();
                 if (next == null || next == orbitalParent)
@@ -448,8 +501,10 @@ namespace Pulsar4X.Movement
 
             var parentAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(orbitalParent, atDateTime);
             var rParent = exitAbs - parentAbs;
-            double combinedMass = entity.GetDataBlob<MassVolumeDB>().MassTotal
-                                  + orbitalParent.GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var entityMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            if (!orbitalParent.TryGetDataBlob<MassVolumeDB>(out var orbitalParentMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            double combinedMass = entityMassVolumeDB.MassTotal
+                                  + orbitalParentMassVolumeDB.MassTotal;
             var leftover = OrbitMath.KeplerFromPositionAndVelocity(
                 GeneralMath.StandardGravitationalParameter(combinedMass),
                 rParent,
@@ -470,14 +525,18 @@ namespace Pulsar4X.Movement
         {
             if(moveDB.TargetEntity == null) throw new NullReferenceException("moveDB.TargetEntity cannot be null");
             //propulsionDB.CurrentVectorMS = new Vector3(0, 0, 0);
-            var moveStatedb = entity.GetDataBlob<PositionDB>();
+            if (!entity.TryGetDataBlob<PositionDB>(out var moveStatedb)) throw new KeyNotFoundException(nameof(PositionDB));
             double targetSOI = moveDB.TargetEntity.GetSOI_m();
 
             Entity? targetEntity;
 
-            if (moveDB.TargetEntity.GetDataBlob<PositionDB>().GetDistanceTo_m(moveStatedb) > targetSOI)
+            // A sphere too small to hold an orbit (Phobos, Deimos) is never the drop-in parent.
+            if (!moveDB.TargetEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            if (positionDB.GetDistanceTo_m(moveStatedb) > targetSOI
+                || !moveDB.TargetEntity.HasExteriorSoi())
             {
-                targetEntity = moveDB.TargetEntity.GetDataBlob<OrbitDB>().Parent; //TODO: it's concevable we could be in another SOI not the parent (ie we could be in a target's moon's SOI)
+                if (!moveDB.TargetEntity.TryGetDataBlob<OrbitDB>(out var targetEntityOrbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+                targetEntity = targetEntityOrbitDB.Parent; //TODO: it's concevable we could be in another SOI not the parent (ie we could be in a target's moon's SOI)
             }
             else
             {
@@ -485,7 +544,7 @@ namespace Pulsar4X.Movement
             }
 
             if(targetEntity == null) throw new NullReferenceException("targetEntity cannot be null");
-            OrbitDB targetPlanetsOrbit = targetEntity.GetDataBlob<OrbitDB>();
+            if (!targetEntity.TryGetDataBlob<OrbitDB>(out var targetPlanetsOrbit)) throw new KeyNotFoundException(nameof(OrbitDB));
             Vector3 insertionVector_m = OrbitProcessor.GetOrbitalInsertionVector(moveDB.SavedNewtonionVector, targetPlanetsOrbit, atDateTime);
             moveStatedb.SetParent(targetEntity);
             moveDB.IsAtTarget = true;
@@ -493,9 +552,12 @@ namespace Pulsar4X.Movement
             OrbitDB newOrbit = OrbitDB.FromVelocity(targetEntity, entity, insertionVector_m, atDateTime);
             entity.SetDataBlob(newOrbit);
 
-            var burnRate = entity.GetDataBlob<NewtonThrustAbilityDB>().FuelBurnRate;
-            var exhaustVelocity = entity.GetDataBlob<NewtonThrustAbilityDB>().ExhaustVelocity;
-            var mass = entity.GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var newtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var burnRate = newtonThrustAbilityDB.FuelBurnRate;
+            if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var entityNewtonThrustAbilityDB)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+            var exhaustVelocity = entityNewtonThrustAbilityDB.ExhaustVelocity;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var mass = massVolumeDB.MassTotal;
 
             /*
             if (moveDB.EndpointTargetExpendDeltaV.Length() != 0)
@@ -540,7 +602,16 @@ namespace Pulsar4X.Movement
             var here = new Vector3(moveDB._position.X, moveDB._position.Y, 0);
             var saved = moveDB.SavedNewtonionVector;
             PayCollapse(entity, at);
+            moveDB.IsAtTarget = true;
+            DropFromBubble(entity, here, saved, at);
+        }
 
+        /// <summary>
+        /// Leaves <paramref name="entity"/> at <paramref name="here"/> with the velocity it took into the bubble, round whichever
+        /// body holds that point: the ship whose bubble drops (<see cref="Abort"/>), or a hull its tug lost in warp.
+        /// </summary>
+        internal static void DropFromBubble(Entity entity, Vector3 here, Vector3 saved, DateTime at)
+        {
             if (entity.Manager is not StarSystem)
             {
                 ParkHere(entity);
@@ -569,7 +640,6 @@ namespace Pulsar4X.Movement
 
             try
             {
-                moveDB.IsAtTarget = true;
                 entity.SetDataBlob(OrbitDB.FromKeplerElements(soi, myMass, ke, at));
             }
             catch
@@ -591,9 +661,15 @@ namespace Pulsar4X.Movement
 
             EnergyGenProcessor.EnergyGen(entity, at - TimeSpan.FromSeconds(1));
             powerDB.AddDemand(warpDB.BubbleCollapseCost, at - TimeSpan.FromSeconds(1));
-            EnergyGenProcessor.EnergyGen(entity, at);
-            powerDB.AddDemand(-warpDB.BubbleSustainCost, at);
+            EnergyGenProcessor.EnergyGenPulse(entity, at);
+            if (!entity.TryGetDataBlob<WarpMovingDB>(out var bubble)) throw new KeyNotFoundException(nameof(WarpMovingDB));
+            powerDB.AddDemand(-SustainToRemove(bubble, warpDB), at);
             powerDB.AddDemand(-warpDB.BubbleCollapseCost, at);
+        }
+
+        static double SustainToRemove(WarpMovingDB moveDB, WarpAbilityDB warpDB)
+        {
+            return moveDB != null && moveDB.ChargedSustain ? moveDB.SustainDemandKW : warpDB.BubbleSustainCost;
         }
 
         /// <summary>
@@ -612,6 +688,8 @@ namespace Pulsar4X.Movement
                     continue;
                 double soi = body.GetSOI_m();
                 if (!double.IsFinite(soi) || soi <= 0 || soi >= bestRadius)
+                    continue;
+                if (!body.HasExteriorSoi())
                     continue;
                 if ((here - pos.AbsolutePosition).Length() < soi)
                 {

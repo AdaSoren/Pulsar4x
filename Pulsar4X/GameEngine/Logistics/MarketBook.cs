@@ -1,4 +1,7 @@
+using System;
+using Pulsar4X.Components;
 using Pulsar4X.Engine;
+using Pulsar4X.Industry;
 using Pulsar4X.Storage;
 
 namespace Pulsar4X.Logistics;
@@ -59,11 +62,12 @@ public static class MarketBook
         if (!entity.TryGetDataBlob<LogiBaseDB>(out var book))
             return false;
 
-        bool exists = book.Listings.ContainsKey(listing.CargoId);
-        if (!exists && book.Listings.Count >= book.Capacity)
+        if (!book.Listings.ContainsKey(listing.CargoId) && book.Listings.Count >= book.Capacity)
             return false;
 
-        book.Listings[listing.CargoId] = listing.Copy();
+        var stored = listing.Copy();
+        book.Listings[listing.CargoId] = stored;
+        MarketHistory.RecordQuote(entity, stored);
         return true;
     }
 
@@ -76,19 +80,58 @@ public static class MarketBook
             book.Listings.Remove(cargoId);
     }
 
+    /// <summary>
+    /// Units of the item the entity holds for trade. A component design counts both storage forms
+    /// (<see cref="CargoMath.GetUnitsStoredByDesign"/>: the design stack and loose instances), less instances a refit
+    /// job has claimed (<see cref="ShipRefitJob.Reserved"/>), which are never sellable.
+    /// </summary>
     public static long Stock(Entity entity, ICargoable cargo)
     {
         if (cargo == null || !entity.TryGetDataBlob<CargoStorageDB>(out var storage))
             return 0;
-        return storage.GetUnitsStored(cargo, includeEscro: false);
+        long units = storage.GetUnitsStoredByDesign(cargo, includeEscro: false);
+        if (cargo is ComponentDesign design)
+        {
+            foreach (var (instance, count) in CargoMath.InstancesOf(storage, design))
+                if (ShipRefitJob.Reserved(entity, instance.ID))
+                    units -= count;
+        }
+        return Math.Max(0, units);
+    }
+
+    /// <summary>
+    /// Removes up to <paramref name="units"/> of the item as <see cref="Stock"/> counts it: a component design from its
+    /// stack first, then loose instances no refit has claimed (lowest id first). Returns the number removed.
+    /// </summary>
+    internal static long Take(Entity entity, CargoStorageDB storage, ICargoable cargo, long units)
+    {
+        if (units <= 0)
+            return 0;
+        long removed = storage.RemoveCargoByUnit(cargo, units);
+        if (cargo is not ComponentDesign design)
+            return removed;
+        foreach (var (instance, count) in CargoMath.InstancesOf(storage, design))
+        {
+            if (removed >= units)
+                break;
+            if (!ShipRefitJob.Reserved(entity, instance.ID))
+                removed += storage.RemoveCargoByUnit(instance, Math.Min(count, units - removed));
+        }
+        return removed;
     }
 
     public static long Sellable(Entity entity, MarketListing listing, ICargoable cargo)
     {
-        if (listing == null)
+        if (listing == null || cargo == null)
             return 0;
         long stock = Stock(entity, cargo);
-        long sellable = stock - listing.Reserve;
+        long hold = listing.Reserve;
+        // With a market head seated, a sale never takes what the colony's queued jobs still need for their whole order
+        // (RunMarketPlan.Needed), even when the listing was sized before the job was queued. Without one, only the
+        // listing's reserve is held here (Jon, 7 Dec 2026).
+        if (GameEngine.People.MarketSeat.HasHead(entity))
+            hold = Math.Max(hold, RunMarketPlan.Needed(entity, cargo.UniqueID));
+        long sellable = stock - hold;
         return sellable > 0 ? sellable : 0;
     }
 }

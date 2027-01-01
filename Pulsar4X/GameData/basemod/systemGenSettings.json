@@ -1,0 +1,843 @@
+[
+  {
+    "Type": "SystemGenSettings",
+    "Payload": {
+      "UniqueID": "default-system-gen-settings",
+      "RealStarSystems": false,
+      "NPRGenerationChance": 0.3333,
+      "PlanetGenerationChance": 0.8,
+      "MaxNoOfPlanets": 25,
+      "MaxNoOfAsteroidsPerBelt": 150,
+      "MaxNoOfAsteroidBelts": 3,
+      "NumberOfAsteroidsPerDwarfPlanet": 20,
+      "MiniumCometsPerSystem": 0,
+      "MaxNoOfComets": 25,
+      "MaxAsteroidOrbitDeviation": 0.03,
+      "MaxBodyInclination": 45.0,
+      "MaxMoonMassRelativeToParentBody": 0.4,
+      "OrbitGravityFactor": 20.0,
+      "TerrestrialBodyTectonicActivityChance": 0.5,
+      "MiniumPossibleDayLength": 6,
+      "MinMoonOrbitMultiplier": 2.5,
+      "RunawayGreenhouseEffectChance": 0.25,
+      "RunawayGreenhouseEffectMultiplyer": 10.0,
+      "J2000": "2000-01-01T12:00:00",
+      "RuinsGenerationChance": 0.5,
+      "MinMineralAccessibility": 0.1,
+      "MinHomeworldMineralAccessibility": 0.5,
+      "MinHomeworldMineralAmmount": 60000000.0,
+      "HomeworldMineralAmmount": 120000000.0,
+      "MinMaxAtmosphericPressure": {
+        "Min": 1E-09,
+        "Max": 200.0
+      },
+      "StarTypeDistributionForRealStars": [
+        {
+          "Weight": 3E-05,
+          "Value": "O"
+        },
+        {
+          "Weight": 0.13,
+          "Value": "B"
+        },
+        {
+          "Weight": 0.6,
+          "Value": "A"
+        },
+        {
+          "Weight": 3.0,
+          "Value": "F"
+        },
+        {
+          "Weight": 7.6,
+          "Value": "G"
+        },
+        {
+          "Weight": 12.1,
+          "Value": "K"
+        },
+        {
+          "Weight": 53.87,
+          "Value": "M"
+        },
+        { "Weight": 6.0, "Value": "D" },
+        { "Weight": 4.0, "Value": "L" },
+        { "Weight": 8.0, "Value": "T" },
+        { "Weight": 4.0, "Value": "Y" },
+        { "Weight": 0.05, "Value": "W" },
+        { "Weight": 0.1, "Value": "C" },
+        { "Weight": 0.4, "Value": "NS" },
+        { "Weight": 0.15, "Value": "BH" }
+      ],
+      "StarTypeDistributionForFakeStars": [
+        {
+          "Weight": 0.0,
+          "Value": "O"
+        },
+        {
+          "Weight": 0.0,
+          "Value": "B"
+        },
+        {
+          "Weight": 5.0,
+          "Value": "A"
+        },
+        {
+          "Weight": 14.0,
+          "Value": "F"
+        },
+        {
+          "Weight": 46.0,
+          "Value": "G"
+        },
+        {
+          "Weight": 14.0,
+          "Value": "K"
+        },
+        {
+          "Weight": 13.7,
+          "Value": "M"
+        },
+        { "Weight": 3.5, "Value": "D" },
+        { "Weight": 1.5, "Value": "L" },
+        { "Weight": 1.0, "Value": "T" },
+        { "Weight": 0.5, "Value": "Y" },
+        { "Weight": 0.1, "Value": "W" },
+        { "Weight": 0.15, "Value": "C" },
+        { "Weight": 0.4, "Value": "NS" },
+        { "Weight": 0.15, "Value": "BH" }
+      ],
+      "EvolvedStars": [
+        {
+          "SpectralType": "B",
+          "LuminosityClass": "Ia",
+          "RealChance": 0.005,
+          "FakeChance": 0.05,
+          "Mass_kg": { "Min": 2.98271E+31, "Max": 5.96541E+31 },
+          "Radius_AU": { "Min": 0.0697571, "Max": 0.209271 },
+          "Temperature_C": { "Min": 10727.0, "Max": 24727.0 },
+          "Age_yr": { "Min": 3E+06, "Max": 1.2E+07 },
+          "OrbitalDistance_AU": { "Min": 2.0, "Max": 400.0 },
+          "PlanetGenerationRatio": 0.3
+        },
+        {
+          "SpectralType": "A",
+          "LuminosityClass": "Ia",
+          "RealChance": 0.001,
+          "FakeChance": 0.01,
+          "Mass_kg": { "Min": 1.98847E+31, "Max": 3.97694E+31 },
+          "Radius_AU": { "Min": 0.279028, "Max": 0.930094 },
+          "Temperature_C": { "Min": 7227.0, "Max": 9227.0 },
+          "Age_yr": { "Min": 8E+06, "Max": 2E+07 },
+          "OrbitalDistance_AU": { "Min": 4.0, "Max": 400.0 },
+          "PlanetGenerationRatio": 0.3
+        },
+        {
+          "SpectralType": "F",
+          "LuminosityClass": "IV",
+          "RealChance": 0.02,
+          "FakeChance": 0.04,
+          "Mass_kg": { "Min": 2.38616E+30, "Max": 3.97694E+30 },
+          "Radius_AU": { "Min": 0.00837085, "Max": 0.0139514 },
+          "Temperature_C": { "Min": 5727.0, "Max": 6927.0 },
+          "Age_yr": { "Min": 1E+09, "Max": 4E+09 },
+          "OrbitalDistance_AU": { "Min": 0.2, "Max": 50.0 },
+          "PlanetGenerationRatio": 0.9
+        },
+        {
+          "SpectralType": "G",
+          "LuminosityClass": "III",
+          "RealChance": 0.01,
+          "FakeChance": 0.03,
+          "Mass_kg": { "Min": 2.98271E+30, "Max": 6.95965E+30 },
+          "Radius_AU": { "Min": 0.0232524, "Max": 0.0697571 },
+          "Temperature_C": { "Min": 4627.0, "Max": 5627.0 },
+          "Age_yr": { "Min": 3E+08, "Max": 3E+09 },
+          "OrbitalDistance_AU": { "Min": 0.4, "Max": 50.0 },
+          "PlanetGenerationRatio": 1.0
+        },
+        {
+          "SpectralType": "G",
+          "LuminosityClass": "IV",
+          "RealChance": 0.02,
+          "FakeChance": 0.05,
+          "Mass_kg": { "Min": 1.98847E+30, "Max": 3.57925E+30 },
+          "Radius_AU": { "Min": 0.00837085, "Max": 0.0186019 },
+          "Temperature_C": { "Min": 4827.0, "Max": 5627.0 },
+          "Age_yr": { "Min": 3E+09, "Max": 1E+10 },
+          "OrbitalDistance_AU": { "Min": 0.2, "Max": 50.0 },
+          "PlanetGenerationRatio": 1.8
+        },
+        {
+          "SpectralType": "K",
+          "LuminosityClass": "Ib",
+          "RealChance": 0.0001,
+          "FakeChance": 0.01,
+          "Mass_kg": { "Min": 1.19308E+31, "Max": 2.38616E+31 },
+          "Radius_AU": { "Min": 0.465047, "Max": 1.39514 },
+          "Temperature_C": { "Min": 3427.0, "Max": 4227.0 },
+          "Age_yr": { "Min": 2E+07, "Max": 6E+07 },
+          "OrbitalDistance_AU": { "Min": 4.0, "Max": 200.0 },
+          "PlanetGenerationRatio": 0.4
+        },
+        {
+          "SpectralType": "K",
+          "LuminosityClass": "III",
+          "RealChance": 0.03,
+          "FakeChance": 0.12,
+          "Mass_kg": { "Min": 1.78962E+30, "Max": 4.97118E+30 },
+          "Radius_AU": { "Min": 0.0465047, "Max": 0.186019 },
+          "Temperature_C": { "Min": 3527.0, "Max": 4627.0 },
+          "Age_yr": { "Min": 1E+09, "Max": 1E+10 },
+          "OrbitalDistance_AU": { "Min": 0.6, "Max": 60.0 },
+          "PlanetGenerationRatio": 1.0
+        },
+        {
+          "SpectralType": "K",
+          "LuminosityClass": "IV",
+          "RealChance": 0.01,
+          "FakeChance": 0.04,
+          "Mass_kg": { "Min": 1.78962E+30, "Max": 3.18155E+30 },
+          "Radius_AU": { "Min": 0.0116262, "Max": 0.0232524 },
+          "Temperature_C": { "Min": 4227.0, "Max": 4827.0 },
+          "Age_yr": { "Min": 3E+09, "Max": 1.2E+10 },
+          "OrbitalDistance_AU": { "Min": 0.2, "Max": 50.0 },
+          "PlanetGenerationRatio": 1.8
+        },
+        {
+          "SpectralType": "M",
+          "LuminosityClass": "Ia",
+          "RealChance": 1E-05,
+          "FakeChance": 0.01,
+          "Mass_kg": { "Min": 1.98847E+31, "Max": 4.97118E+31 },
+          "Radius_AU": { "Min": 2.325235, "Max": 4.65047 },
+          "Temperature_C": { "Min": 3027.0, "Max": 3527.0 },
+          "Age_yr": { "Min": 8E+06, "Max": 2.5E+07 },
+          "OrbitalDistance_AU": { "Min": 12.0, "Max": 400.0 },
+          "PlanetGenerationRatio": 0.3
+        },
+        {
+          "SpectralType": "M",
+          "LuminosityClass": "III",
+          "RealChance": 0.001,
+          "FakeChance": 0.08,
+          "Mass_kg": { "Min": 1.59078E+30, "Max": 5.96541E+30 },
+          "Radius_AU": { "Min": 0.186019, "Max": 0.930094 },
+          "Temperature_C": { "Min": 2627.0, "Max": 3427.0 },
+          "Age_yr": { "Min": 1E+09, "Max": 1.2E+10 },
+          "OrbitalDistance_AU": { "Min": 2.5, "Max": 100.0 },
+          "PlanetGenerationRatio": 0.8
+        }
+      ],
+      "PulsarChance": 0.6,
+      "BlackHoleAccretionChance": 0.1,
+      "StarRadiusBySpectralType": {
+        "O": {
+          "Min": 0.030721407854904716,
+          "Max": 1.1636896914736636
+        },
+        "B": {
+          "Min": 0.0083785657786103786,
+          "Max": 0.030721407854904716
+        },
+        "A": {
+          "Min": 0.006516662272252516,
+          "Max": 0.0083785657786103786
+        },
+        "F": {
+          "Min": 0.0053529725807788522,
+          "Max": 0.006516662272252516
+        },
+        "G": {
+          "Min": 0.0044685684152588681,
+          "Max": 0.0053529725807788522
+        },
+        "K": {
+          "Min": 0.003258331136126258,
+          "Max": 0.0044685684152588681
+        },
+        "M": {
+          "Min": 0.00055857105190735851,
+          "Max": 0.003258331136126258
+        },
+        "D": { "Min": 3.72038E-05, "Max": 9.30094E-05 },
+        "C": { "Min": 0.930094, "Max": 2.325235 },
+        "L": { "Min": 0.000372038, "Max": 0.000511552 },
+        "T": { "Min": 0.000372038, "Max": 0.000465047 },
+        "Y": { "Min": 0.000418542, "Max": 0.000511552 },
+        "W": { "Min": 0.0069757, "Max": 0.0139514 },
+        "NS": { "Min": 6.68459E-08, "Max": 1.00269E-07 },
+        "BH": { "Min": 5.92238E-08, "Max": 3.94825E-07 }
+      },
+      "StarTemperatureBySpectralType": {
+        "O": {
+          "Min": 30000.0,
+          "Max": 60000.0
+        },
+        "B": {
+          "Min": 10000.0,
+          "Max": 30000.0
+        },
+        "A": {
+          "Min": 7500.0,
+          "Max": 10000.0
+        },
+        "F": {
+          "Min": 6000.0,
+          "Max": 7500.0
+        },
+        "G": {
+          "Min": 5200.0,
+          "Max": 6000.0
+        },
+        "K": {
+          "Min": 3700.0,
+          "Max": 5200.0
+        },
+        "M": {
+          "Min": 2400.0,
+          "Max": 3700.0
+        },
+        "D": { "Min": 7727.0, "Max": 39727.0 },
+        "C": { "Min": 2127.0, "Max": 3127.0 },
+        "L": { "Min": 1027.0, "Max": 2127.0 },
+        "T": { "Min": 227.0, "Max": 1027.0 },
+        "Y": { "Min": 27.0, "Max": 227.0 },
+        "W": { "Min": 49727.0, "Max": 99727.0 },
+        "NS": { "Min": 599727.0, "Max": 1199727.0 },
+        "BH": { "Min": -273.15, "Max": -273.15 }
+      },
+      "StarLuminosityBySpectralType": {
+        "O": {
+          "Min": 30000.0,
+          "Max": 1000000.0
+        },
+        "B": {
+          "Min": 25.0,
+          "Max": 30000.0
+        },
+        "A": {
+          "Min": 5.0,
+          "Max": 25.0
+        },
+        "F": {
+          "Min": 1.5,
+          "Max": 5.0
+        },
+        "G": {
+          "Min": 0.6,
+          "Max": 1.5
+        },
+        "K": {
+          "Min": 0.08,
+          "Max": 0.6
+        },
+        "M": {
+          "Min": 0.0001,
+          "Max": 0.08
+        }
+      },
+      "StarMassBySpectralType": {
+        "O": {
+          "Min": 3.18168E+31,
+          "Max": 5.2696575E+32
+        },
+        "B": {
+          "Min": 4.175955E+30,
+          "Max": 3.18168E+31
+        },
+        "A": {
+          "Min": 2.78397E+30,
+          "Max": 4.175955E+30
+        },
+        "F": {
+          "Min": 2.068092E+30,
+          "Max": 2.78397E+30
+        },
+        "G": {
+          "Min": 1.59084E+30,
+          "Max": 2.068092E+30
+        },
+        "K": {
+          "Min": 8.948475E+29,
+          "Max": 1.59084E+30
+        },
+        "M": {
+          "Min": 1.59084E+29,
+          "Max": 8.948475E+29
+        },
+        "D": { "Min": 9.94235E+29, "Max": 2.58501E+30 },
+        "C": { "Min": 1.98847E+30, "Max": 7.95388E+30 },
+        "L": { "Min": 1.09366E+29, "Max": 1.49135E+29 },
+        "T": { "Min": 5.96541E+28, "Max": 1.09366E+29 },
+        "Y": { "Min": 2.58501E+28, "Max": 5.96541E+28 },
+        "W": { "Min": 1.98847E+31, "Max": 4.97118E+31 },
+        "NS": { "Min": 2.78386E+30, "Max": 4.17579E+30 },
+        "BH": { "Min": 5.96541E+30, "Max": 3.97694E+31 }
+      },
+      "StarAgeBySpectralType": {
+        "O": {
+          "Min": 0.0,
+          "Max": 6000000.0
+        },
+        "B": {
+          "Min": 0.0,
+          "Max": 100000000.0
+        },
+        "A": {
+          "Min": 0.0,
+          "Max": 350000000.0
+        },
+        "F": {
+          "Min": 0.0,
+          "Max": 3000000000.0
+        },
+        "G": {
+          "Min": 0.0,
+          "Max": 10000000000.0
+        },
+        "K": {
+          "Min": 0.0,
+          "Max": 13200000000.0
+        },
+        "M": {
+          "Min": 0.0,
+          "Max": 13200000000.0
+        },
+        "D": { "Min": 5E+08, "Max": 1.2E+10 },
+        "C": { "Min": 1E+09, "Max": 6E+09 },
+        "L": { "Min": 1E+08, "Max": 1.2E+10 },
+        "T": { "Min": 5E+08, "Max": 1.2E+10 },
+        "Y": { "Min": 1E+09, "Max": 1.3E+10 },
+        "W": { "Min": 2E+06, "Max": 6E+06 },
+        "NS": { "Min": 1E+06, "Max": 1E+10 },
+        "BH": { "Min": 1E+07, "Max": 1.3E+10 }
+      },
+      "StarSpectralTypePlanetGenerationRatio": {
+        "O": 0.6,
+        "B": 0.7,
+        "A": 0.9,
+        "F": 0.9,
+        "G": 2.1,
+        "K": 2.4,
+        "M": 1.8,
+        "D": 0.35,
+        "C": 0.5,
+        "L": 0.4,
+        "T": 0.3,
+        "Y": 0.2,
+        "W": 0.2,
+        "NS": 0.15,
+        "BH": 0.15
+      },
+      "SystemBodyMassByType": {
+        "GasGiant": {
+          "Min": 8.958285E+25,
+          "Max": 2.9860950000000004E+27
+        },
+        "IceGiant": {
+          "Min": 2.9860950000000003E+25,
+          "Max": 1.791657E+26
+        },
+        "GasDwarf": {
+          "Min": 5.97219E+24,
+          "Max": 8.958285E+25
+        },
+        "Terrestrial": {
+          "Min": 2.9860950000000002E+23,
+          "Max": 2.9860950000000003E+25
+        },
+        "Moon": {
+          "Min": 1E+16,
+          "Max": 5.97219E+24
+        },
+        "DwarfPlanet": {
+          "Min": 2E+20,
+          "Max": 5E+23
+        },
+        "Asteroid": {
+          "Min": 1E+15,
+          "Max": 9E+19
+        },
+        "Comet": {
+          "Min": 10000000000000.0,
+          "Max": 900000000000000.0
+        }
+      },
+      "SystemBodyDensityByType": {
+        "GasGiant": {
+          "Min": 0.5,
+          "Max": 10.0
+        },
+        "IceGiant": {
+          "Min": 1.0,
+          "Max": 5.0
+        },
+        "GasDwarf": {
+          "Min": 1.0,
+          "Max": 8.0
+        },
+        "Terrestrial": {
+          "Min": 3.0,
+          "Max": 8.0
+        },
+        "Moon": {
+          "Min": 1.4,
+          "Max": 5.0
+        },
+        "DwarfPlanet": {
+          "Min": 1.0,
+          "Max": 6.0
+        },
+        "Asteroid": {
+          "Min": 1.0,
+          "Max": 6.0
+        },
+        "Comet": {
+          "Min": 0.25,
+          "Max": 0.7
+        }
+      },
+      "OrbitalDistanceByStarSpectralType": {
+        "O": {
+          "Min": 1.0,
+          "Max": 200.0
+        },
+        "B": {
+          "Min": 0.5,
+          "Max": 100.0
+        },
+        "A": {
+          "Min": 0.3,
+          "Max": 90.0
+        },
+        "F": {
+          "Min": 0.2,
+          "Max": 60.0
+        },
+        "G": {
+          "Min": 0.1,
+          "Max": 40.0
+        },
+        "K": {
+          "Min": 0.01,
+          "Max": 18.0
+        },
+        "M": {
+          "Min": 0.005,
+          "Max": 9.0
+        },
+        "D": { "Min": 0.005, "Max": 5.0 },
+        "C": { "Min": 5.0, "Max": 100.0 },
+        "L": { "Min": 0.003, "Max": 2.0 },
+        "T": { "Min": 0.002, "Max": 1.0 },
+        "Y": { "Min": 0.002, "Max": 0.6 },
+        "W": { "Min": 2.0, "Max": 200.0 },
+        "NS": { "Min": 0.05, "Max": 5.0 },
+        "BH": { "Min": 0.05, "Max": 10.0 }
+      },
+      "BodyEccentricityByType": {
+        "Asteroid": {
+          "Min": 0.0,
+          "Max": 0.5
+        },
+        "Comet": {
+          "Min": 0.6,
+          "Max": 0.8
+        },
+        "DwarfPlanet": {
+          "Min": 0.0,
+          "Max": 0.5
+        },
+        "GasDwarf": {
+          "Min": 0.0,
+          "Max": 0.5
+        },
+        "GasGiant": {
+          "Min": 0.0,
+          "Max": 0.5
+        },
+        "IceGiant": {
+          "Min": 0.0,
+          "Max": 0.5
+        },
+        "Moon": {
+          "Min": 0.0,
+          "Max": 0.5
+        },
+        "Terrestrial": {
+          "Min": 0.0,
+          "Max": 0.5
+        }
+      },
+      "PlanetAlbedoByType": {
+        "GasGiant": {
+          "Min": 0.5,
+          "Max": 0.7
+        },
+        "IceGiant": {
+          "Min": 0.5,
+          "Max": 0.7
+        },
+        "GasDwarf": {
+          "Min": 0.3,
+          "Max": 0.7
+        },
+        "Terrestrial": {
+          "Min": 0.05,
+          "Max": 0.5
+        },
+        "Moon": {
+          "Min": 0.05,
+          "Max": 0.5
+        },
+        "DwarfPlanet": {
+          "Min": 0.05,
+          "Max": 0.95
+        },
+        "Asteroid": {
+          "Min": 0.05,
+          "Max": 0.15
+        },
+        "Comet": {
+          "Min": 0.95,
+          "Max": 0.99
+        }
+      },
+      "PlanetMagneticFieldByType": {
+        "GasGiant": {
+          "Min": 10.0,
+          "Max": 2000.0
+        },
+        "IceGiant": {
+          "Min": 5.0,
+          "Max": 50.0
+        },
+        "GasDwarf": {
+          "Min": 0.1,
+          "Max": 20.0
+        },
+        "Terrestrial": {
+          "Min": 0.0001,
+          "Max": 45.0
+        },
+        "Moon": {
+          "Min": 0.0001,
+          "Max": 1.0
+        },
+        "DwarfPlanet": {
+          "Min": 1E-05,
+          "Max": 0.0001
+        },
+        "Asteroid": {
+          "Min": 1E-06,
+          "Max": 1E-05
+        },
+        "Comet": {
+          "Min": 1E-07,
+          "Max": 1E-06
+        }
+      },
+      "AtmosphereGenerationModifier": {
+        "GasGiant": 100000000.0,
+        "IceGiant": 100000000.0,
+        "GasDwarf": 100000000.0,
+        "Terrestrial": 1.0,
+        "Moon": 0.5,
+        "DwarfPlanet": 0.0,
+        "Asteroid": 0.0,
+        "Comet": 0.0
+      },
+      "MoonGenerationChanceByPlanetType": {
+        "GasGiant": 0.99999999,
+        "IceGiant": 0.99999999,
+        "GasDwarf": 0.99,
+        "Terrestrial": 0.5,
+        "DwarfPlanet": 0.0001,
+        "Moon": -1.0
+      },
+      "MaxMoonOrbitDistanceByPlanetType": {
+        "GasGiant": 0.40496359818843336,
+        "IceGiant": 0.32944987632100037,
+        "GasDwarf": 0.040496358481925912,
+        "Terrestrial": 0.012859407630592701,
+        "DwarfPlanet": 0.00016711467805671115
+      },
+      "MaxNoOfMoonsByPlanetType": {
+        "GasGiant": 20.0,
+        "IceGiant": 15.0,
+        "GasDwarf": 8.0,
+        "Terrestrial": 4.0,
+        "DwarfPlanet": 1.0
+      },
+      "BodyTectonicsThresholds": {
+        "Dead": 0.01,
+        "Minor": 0.2,
+        "EarthLike": 0.4,
+        "Major": 1.0
+      },
+      "BandBodyWeight": [
+        {
+          "Weight": 0.3,
+          "Value": "InnerBand"
+        },
+        {
+          "Weight": 0.1,
+          "Value": "HabitableBand"
+        },
+        {
+          "Weight": 0.6,
+          "Value": "OuterBand"
+        }
+      ],
+      "InnerBandTypeWeights": [
+        {
+          "Weight": 35.0,
+          "Value": "Asteroid"
+        },
+        {
+          "Weight": 10.0,
+          "Value": "GasDwarf"
+        },
+        {
+          "Weight": 5.0,
+          "Value": "GasGiant"
+        },
+        {
+          "Weight": 0.0,
+          "Value": "IceGiant"
+        },
+        {
+          "Weight": 50.0,
+          "Value": "Terrestrial"
+        }
+      ],
+      "HabitableBandTypeWeights": [
+        {
+          "Weight": 25.0,
+          "Value": "Asteroid"
+        },
+        {
+          "Weight": 10.0,
+          "Value": "GasDwarf"
+        },
+        {
+          "Weight": 5.0,
+          "Value": "GasGiant"
+        },
+        {
+          "Weight": 0.0,
+          "Value": "IceGiant"
+        },
+        {
+          "Weight": 60.0,
+          "Value": "Terrestrial"
+        }
+      ],
+      "OuterBandTypeWeights": [
+        {
+          "Weight": 15.0,
+          "Value": "Asteroid"
+        },
+        {
+          "Weight": 20.0,
+          "Value": "GasDwarf"
+        },
+        {
+          "Weight": 25.0,
+          "Value": "GasGiant"
+        },
+        {
+          "Weight": 20.0,
+          "Value": "IceGiant"
+        },
+        {
+          "Weight": 10.0,
+          "Value": "Terrestrial"
+        }
+      ],
+      "RuinsSizeDistribution": [
+        {
+          "Weight": 40.0,
+          "Value": "Outpost"
+        },
+        {
+          "Weight": 30.0,
+          "Value": "Settlement"
+        },
+        {
+          "Weight": 20.0,
+          "Value": "Colony"
+        },
+        {
+          "Weight": 10.0,
+          "Value": "City"
+        }
+      ],
+      "RuinsQualityDistribution": [
+        {
+          "Weight": 40.0,
+          "Value": "Destroyed"
+        },
+        {
+          "Weight": 30.0,
+          "Value": "Ruined"
+        },
+        {
+          "Weight": 15.0,
+          "Value": "PartiallyIntact"
+        },
+        {
+          "Weight": 15.0,
+          "Value": "Intact"
+        }
+      ],
+      "RuinsCountRangeBySize": {
+        "Outpost": {
+          "Min": 15.0,
+          "Max": 50.0
+        },
+        "Settlement": {
+          "Min": 50.0,
+          "Max": 100.0
+        },
+        "Colony": {
+          "Min": 100.0,
+          "Max": 200.0
+        },
+        "City": {
+          "Min": 500.0,
+          "Max": 1000.0
+        }
+      },
+      "RuinsQualityAdjustment": {
+        "Destroyed": 1.25,
+        "Ruined": 1.5,
+        "PartiallyIntact": 1.75,
+        "Intact": 2.0,
+        "MultipleIntact": 3.0
+      },
+      "BaseMineralChance": 5,
+      "MineralGenerationChanceByBodyType": {
+        "GasGiant": 0.4,
+        "IceGiant": 0.33,
+        "GasDwarf": 0.3,
+        "Terrestrial": 0.5,
+        "Moon": 0.15,
+        "DwarfPlanet": 0.15,
+        "Comet": 1.0,
+        "Asteroid": 0.1
+      },
+      "MaxMineralAmmountByBodyType": {
+        "GasGiant": 100000000,
+        "IceGiant": 50000000,
+        "GasDwarf": 10000000,
+        "Terrestrial": 5000000,
+        "Moon": 1000000,
+        "DwarfPlanet": 500000,
+        "Comet": 100000,
+        "Asteroid": 50000
+      }
+    }
+  }
+]

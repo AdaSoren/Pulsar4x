@@ -37,6 +37,8 @@ namespace Pulsar4X.Industry
 
             infrastructureDB.CapacityProvided = SumProvidedCapacity(instancesDB, colonyInfo.PlanetEntity);
             infrastructureDB.CapacityRequired = SumRequiredCapacity(instancesDB);
+            // Multi-faction phase 5: an installation change moves Required at once (disabling one lays its staff off).
+            Workforce.Recalc(colonyEntity);
         }
 
         /// <summary>
@@ -60,6 +62,8 @@ namespace Pulsar4X.Industry
             if (bodyEntity.TryGetDataBlob<AtmosphereDB>(out var atmosphere))
                 bodyPressureAtm = atmosphere.Pressure;
 
+            double bodyTemperatureC = TemperatureToleranceAtb.BodyTemperature(bodyEntity);
+
             long provided = 0;
             foreach (var design in instancesDB.GetDesignsByType(typeof(InfrastructureCapacityAtb)))
             {
@@ -70,6 +74,10 @@ namespace Pulsar4X.Industry
 
                 if (design.TryGetAttribute<PressureToleranceAtb>(out var pressTol)
                     && !pressTol.SupportsBodyPressure(bodyPressureAtm))
+                    continue;
+
+                if (design.TryGetAttribute<TemperatureToleranceAtb>(out var tempTol)
+                    && !tempTol.SupportsBodyTemperature(bodyTemperatureC))
                     continue;
 
                 long capacity = design.GetAttribute<InfrastructureCapacityAtb>().Capacity;
