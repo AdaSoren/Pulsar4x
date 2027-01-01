@@ -13,8 +13,8 @@ namespace Pulsar4X.Client.ModFileEditing;
 public class ComponentBluprintUI : BluePrintsUI
 {
     private ComponentPropertyBlueprintUI? _propertyBlueprintUI;
-    private List<ComponentTemplatePropertyBlueprint> _selectedProperties;
-    private string[] _propertyNames;
+    private List<ComponentTemplatePropertyBlueprint> _selectedProperties = null!;
+    private string[] _propertyNames = null!;
     public ComponentBluprintUI(ModDataStore modDataStore) : base(modDataStore, ModInstruction.DataType.ComponentTemplate)
     {
         Dictionary<string, ComponentTemplateBlueprint> blueprints = modDataStore.ComponentTemplates;
@@ -74,6 +74,7 @@ public class ComponentBluprintUI : BluePrintsUI
         ImGui.SetNextWindowSize(new Vector2(1500,  900));
         if (ImGui.Begin("Component Editor: " + name, ref _isActive[selectedIndex]))
         {
+
             if (ImGui.BeginTable("table", 2, ImGuiTableFlags.Borders | ImGuiTableFlags.Resizable))
             {
                 ImGui.TableSetupColumn("Field", ImGuiTableColumnFlags.WidthFixed, 150f);
@@ -165,8 +166,8 @@ public class ComponentBluprintUI : BluePrintsUI
 
             }
 
-            ImGui.End();
         }
+        ImGui.End();
     }
 
     public void ResourceList(ComponentTemplateBlueprint selectedItem)

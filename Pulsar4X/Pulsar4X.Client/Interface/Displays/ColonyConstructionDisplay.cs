@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using ImGuiNET;
 using Pulsar4X.Api;
+using Pulsar4X.Client.Interface.Widgets;
 
 namespace Pulsar4X.Client
 {
@@ -14,7 +15,16 @@ namespace Pulsar4X.Client
     {
         private int _selectedCrateId = -1;
         private string _selectedSiteId = "";
+        private bool _hideObsoleteSites = true;
+        // Why the last "Add to Queue" was refused (e.g. a seabed mine on a body with no ocean).
+        private readonly CommandRefusalNotice _queueNotice = new();
+        // A refused Build Queue move or remove (the queue changed under the click), shown under the Build Queue header.
+        private readonly CommandRefusalNotice _queueEditNotice = new();
         static readonly Dictionary<int, int> PickedColonies = new();
+        // The Build Queue row being dragged, and whose queue it is: a drop only lands in the same queue.
+        const string QueueRowPayload = "BUILD_QUEUE_ROW";
+        private int _dragJob = -1;
+        private int _dragEntity;
 
         internal ColonyConstructionDisplay() { }
 
@@ -40,6 +50,21 @@ namespace Pulsar4X.Client
             PickedColonies[shipId] = colonyId;
         }
 
+        /// <summary>Where a ship's Construction Bay can build: the colonies in range, and for a station itself first.</summary>
+        public static List<ConstructionColonyView> Targets(int shipId, ConstructionView construction)
+        {
+            var targets = new List<ConstructionColonyView>(construction.ColoniesInRange);
+            if (construction.IsStation)
+                targets.Insert(0, new ConstructionColonyView(shipId, "This station"));
+            return targets;
+        }
+
+        /// <summary>The view for the picked target. A station building onto itself queues as a colony does: no target to name.</summary>
+        public static ConstructionView AtTarget(int shipId, ConstructionView construction)
+            => construction.IsStation && PickedColony(shipId, Targets(shipId, construction).ConvertAll(t => t.EntityId)) == shipId
+                ? construction with { IsShip = false, Crates = construction.OwnParts, SiteDesigns = construction.OwnDesigns }
+                : construction;
+
         public void Display(int entityId, ConstructionView? construction, GlobalUIState uiState)
         {
             if (construction == null)
@@ -48,7 +73,8 @@ namespace Pulsar4X.Client
                 if (ImGui.BeginChild("NoConstructionAvailable", new Vector2(topSize.X, 72f), ImGuiChildFlags.Borders, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
                 {
                     ImGui.PushStyleColor(ImGuiCol.Text, Styles.OkColor);
-                    ImGui.Text("This colony needs a Construction Office.\n\nMount Construction Services to install components here.");
+                    PlainText.Wrapped("This colony needs a Construction Office.\n\nDrop a Prefab Construction Office (it sets itself up where it lands) "
+                        + "or mount one, then bring colonists to work it.");
                     ImGui.PopStyleColor();
                 }
                 ImGui.EndChild();
@@ -59,12 +85,20 @@ namespace Pulsar4X.Client
 
             if (construction.IsShip)
                 DisplayColonyPicker(entityId, construction);
+            construction = AtTarget(entityId, construction);
 
             // Header with construction points
             DisplayConstructionHeader(construction);
+            if (!construction.IsShip && construction.RateNote != null)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, construction.EffectivePointsPerDay <= 0 ? Styles.BadColor : Styles.MediocreColor);
+                PlainText.Wrapped(construction.RateNote);
+                ImGui.PopStyleColor();
+            }
 
-            // Two column layout: Queue on left, Available designs on right
-            if (ImGui.BeginChild("ConstructionQueue", new Vector2(windowContentSize.X * 0.5f, windowContentSize.Y - 50), ImGuiChildFlags.Borders))
+            // Two column layout: Queue on left, Available designs on right, in what is left of the window.
+            float columnsHeight = System.Math.Max(120f, ImGui.GetContentRegionAvail().Y - 8f);
+            if (ImGui.BeginChild("ConstructionQueue", new Vector2(windowContentSize.X * 0.5f, columnsHeight), ImGuiChildFlags.Borders))
             {
                 DisplayQueue(entityId, construction, uiState);
             }
@@ -72,7 +106,7 @@ namespace Pulsar4X.Client
 
             ImGui.SameLine();
 
-            if (ImGui.BeginChild("AvailableDesigns", new Vector2(windowContentSize.X * 0.5f - 8f, windowContentSize.Y - 50), ImGuiChildFlags.Borders))
+            if (ImGui.BeginChild("AvailableDesigns", new Vector2(windowContentSize.X * 0.5f - 8f, columnsHeight), ImGuiChildFlags.Borders))
             {
                 DisplayAvailableDesigns(entityId, construction, uiState);
             }
@@ -81,13 +115,12 @@ namespace Pulsar4X.Client
 
         private static void DisplayColonyPicker(int entityId, ConstructionView construction)
         {
-            var ids = new List<int>(construction.ColoniesInRange.Count);
-            foreach (var colony in construction.ColoniesInRange)
-                ids.Add(colony.EntityId);
+            var targets = Targets(entityId, construction);
+            var ids = targets.ConvertAll(t => t.EntityId);
 
             int picked = PickedColony(entityId, ids);
             string label = "No colony in transfer range";
-            foreach (var colony in construction.ColoniesInRange)
+            foreach (var colony in targets)
             {
                 if (colony.EntityId == picked)
                     label = colony.Name;
@@ -95,9 +128,9 @@ namespace Pulsar4X.Client
 
             if (ids.Count == 0)
                 ImGui.BeginDisabled();
-            if (ImGui.BeginCombo("Colony##construction-target", label))
+            if (ImGui.BeginCombo((construction.IsStation ? "Build at" : "Colony") + "##construction-target", label))
             {
-                foreach (var colony in construction.ColoniesInRange)
+                foreach (var colony in targets)
                 {
                     if (ImGui.Selectable(colony.Name + "##colony" + colony.EntityId, colony.EntityId == picked))
                         PickColony(entityId, colony.EntityId);
@@ -109,6 +142,15 @@ namespace Pulsar4X.Client
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                     ImGui.SetTooltip("No colony in transfer range.");
+            }
+
+            // Construction bay seeding 1219: colonies below the bay cannot reach, and why (the team shuttles down and back up).
+            if (construction.ColoniesBlocked.Count > 0)
+            {
+                ImGui.PushStyleColor(ImGuiCol.Text, Styles.MediocreColor);
+                foreach (var colony in construction.ColoniesBlocked)
+                    PlainText.Wrapped((colony.Name + ": " + colony.Blocked));
+                ImGui.PopStyleColor();
             }
         }
 
@@ -123,12 +165,22 @@ namespace Pulsar4X.Client
                 ImGui.Text("Installation points per day:");
                 ImGui.SameLine();
                 ImGui.PushStyleColor(ImGuiCol.Text, Styles.HighlightColor);
-                ImGui.Text(construction.PointsPerDay.ToString(Styles.IntFormat));
+                ImGui.TextUnformatted(construction.PointsPerDay.ToString(Styles.IntFormat));
                 ImGui.PopStyleColor();
 
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.SetTooltip("Installation points applied to the build queue each day.");
+                }
+
+                if (!construction.IsShip && construction.EffectivePointsPerDay < construction.PointsPerDay)
+                {
+                    ImGui.SameLine();
+                    ImGui.PushStyleColor(ImGuiCol.Text, construction.EffectivePointsPerDay <= 0 ? Styles.BadColor : Styles.MediocreColor);
+                    ImGui.TextUnformatted($"(working: {construction.EffectivePointsPerDay.ToString(Styles.IntFormat)})");
+                    ImGui.PopStyleColor();
+                    if (ImGui.IsItemHovered())
+                        PlainText.Tooltip(construction.IsStation ? "What the crew builds today: fewer aboard than needed build less." : "What the offices build today: their points times the colony's Industry staffing and power shares.");
                 }
 
                 ImGui.SameLine(ImGui.GetWindowWidth() - 200);
@@ -137,7 +189,7 @@ namespace Pulsar4X.Client
                 ImGui.Text("Items in Queue:");
                 ImGui.SameLine();
                 ImGui.PushStyleColor(ImGuiCol.Text, queueCount > 0 ? Styles.GoodColor : Styles.DescriptiveColor);
-                ImGui.Text(queueCount.ToString());
+                ImGui.TextUnformatted(queueCount.ToString());
                 ImGui.PopStyleColor();
 
                 ImGui.Unindent(8);
@@ -148,6 +200,7 @@ namespace Pulsar4X.Client
         private void DisplayQueue(int entityId, ConstructionView construction, GlobalUIState uiState)
         {
             DisplayHelpers.Header("Build Queue");
+            _queueEditNotice.Draw(entityId);
 
             if (construction.BuildQueue.Count == 0)
             {
@@ -183,31 +236,72 @@ namespace Pulsar4X.Client
                     if (!canMoveUp) ImGui.BeginDisabled();
                     if (ImGui.ArrowButton("up", ImGuiDir.Up))
                     {
-                        uiState.GameClient?.SubmitCommandAsync(
-                            new MoveConstructionJobCommand(entityId, i, MoveUp: true));
+                        // Shift-click moves the job to the top.
+                        if (ImGui.GetIO().KeyShift)
+                            _queueEditNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(new MoveConstructionJobToIndexCommand(
+                                entityId, i, 0, job.DesignId, job.ComponentId)));
+                        else
+                            _queueEditNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(
+                                new MoveConstructionJobCommand(entityId, i, MoveUp: true, job.DesignId, job.ComponentId)));
                     }
                     if (!canMoveUp) ImGui.EndDisabled();
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                        ImGui.SetTooltip(canMoveUp ? "Move up in queue" : "Already at top");
+                        PlainText.Tooltip(canMoveUp ? "Move up in queue\nShift-click: move to top" : "Already at top");
 
                     if (!canMoveDown) ImGui.BeginDisabled();
                     if (ImGui.ArrowButton("down", ImGuiDir.Down))
                     {
-                        uiState.GameClient?.SubmitCommandAsync(
-                            new MoveConstructionJobCommand(entityId, i, MoveUp: false));
+                        // Shift-click moves the job to the bottom.
+                        if (ImGui.GetIO().KeyShift)
+                            _queueEditNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(new MoveConstructionJobToIndexCommand(
+                                entityId, i, queueCount - 1, job.DesignId, job.ComponentId)));
+                        else
+                            _queueEditNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(
+                                new MoveConstructionJobCommand(entityId, i, MoveUp: false, job.DesignId, job.ComponentId)));
                     }
                     if (!canMoveDown) ImGui.EndDisabled();
                     if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                        ImGui.SetTooltip(canMoveDown ? "Move down in queue" : "Already at bottom");
+                        PlainText.Tooltip(canMoveDown ? "Move down in queue\nShift-click: move to bottom" : "Already at bottom");
 
                     // Content column
                     ImGui.TableNextColumn();
 
+                    // A row-high selectable under the content is the drag handle and the drop target.
+                    // A line in the gap shows where the job lands.
+                    var contentPos = ImGui.GetCursorScreenPos();
+                    float rowHeight = ImGui.GetTextLineHeightWithSpacing() + ImGui.GetFrameHeight();
+                    if (construction.PointsPerDay > 0)
+                        rowHeight += ImGui.GetStyle().ItemSpacing.Y + ImGui.GetTextLineHeight();
+                    ImGui.SetNextItemAllowOverlap();
+                    ImGui.Selectable("##row", false, ImGuiSelectableFlags.None, new Vector2(0, rowHeight));
+                    if (ImGui.BeginDragDropSource())
+                    {
+                        _dragJob = i;
+                        _dragEntity = entityId;
+                        ImGui.SetDragDropPayload(QueueRowPayload, System.IntPtr.Zero, 0);
+                        ImGui.TextUnformatted(job.Name);
+                        ImGui.EndDragDropSource();
+                    }
+                    int dropTo = ReorderDrop.Target(QueueRowPayload, _dragEntity == entityId ? _dragJob : -1, i);
+                    if (dropTo >= 0)
+                    {
+                        // The dragged job's design and crate let the engine refuse the move if the queue changed.
+                        // The queue may also have shrunk under the drag; then nothing is sent.
+                        if (_dragJob < queueCount)
+                        {
+                            var dragged = construction.BuildQueue[_dragJob];
+                            _queueEditNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(new MoveConstructionJobToIndexCommand(
+                                entityId, _dragJob, dropTo, dragged.DesignId, dragged.ComponentId)));
+                        }
+                        _dragJob = -1;
+                    }
+                    ImGui.SetCursorScreenPos(contentPos);
+
                     // Item name and whether this row mounts a crate or assembles a design.
-                    ImGui.Text(job.Name);
+                    ImGui.TextUnformatted(job.Name);
                     ImGui.SameLine();
                     ImGui.PushStyleColor(ImGuiCol.Text, Styles.DescriptiveColor);
-                    ImGui.Text(job.TargetName.Length > 0 ? job.Kind + " on " + job.TargetName : job.Kind);
+                    ImGui.TextUnformatted(job.TargetName.Length > 0 ? job.Kind + " on " + job.TargetName : job.Kind);
                     ImGui.PopStyleColor();
 
                     // Progress bar. The denominator is the cost copied onto the job.
@@ -220,21 +314,27 @@ namespace Pulsar4X.Client
 
                     if (ImGui.IsItemHovered())
                     {
-                        ImGui.SetTooltip($"Progress: {progress * 100:F1}%\n{job.PointsAccumulated:N0} of {job.PointCost:N0} installation points");
+                        PlainText.Tooltip($"Progress: {progress * 100:F1}%\n{job.PointsAccumulated:N0} of {job.PointCost:N0} installation points");
                     }
 
-                    // Estimated completion time
+                    // Estimated completion time, at what the offices build today (staff and power)
                     if (construction.PointsPerDay > 0)
                     {
                         long pointsRemaining = job.PointCost - job.PointsAccumulated;
-                        double totalDays = (double)(pointsAccumulatedBefore + pointsRemaining) / construction.PointsPerDay;
+                        double totalDays = (double)(pointsAccumulatedBefore + pointsRemaining) / System.Math.Max(1, construction.EffectivePointsPerDay);
 
                         ImGui.PushStyleColor(ImGuiCol.Text, Styles.DescriptiveColor);
                         ImGui.Text("Est:");
                         ImGui.PopStyleColor();
                         ImGui.SameLine();
 
-                        if (totalDays < 1)
+                        if (construction.EffectivePointsPerDay <= 0)
+                        {
+                            ImGui.PushStyleColor(ImGuiCol.Text, Styles.BadColor);
+                            ImGui.Text("not building");
+                            ImGui.PopStyleColor();
+                        }
+                        else if (totalDays < 1)
                         {
                             ImGui.PushStyleColor(ImGuiCol.Text, Styles.GoodColor);
                             ImGui.Text("< 1 day");
@@ -242,13 +342,13 @@ namespace Pulsar4X.Client
                         }
                         else if (totalDays < 365)
                         {
-                            ImGui.Text($"{totalDays:F1} days");
+                            ImGui.TextUnformatted($"{totalDays:F1} days");
                         }
                         else
                         {
                             double years = totalDays / 365.0;
                             ImGui.PushStyleColor(ImGuiCol.Text, Styles.OkColor);
-                            ImGui.Text($"{years:F1} years");
+                            ImGui.TextUnformatted($"{years:F1} years");
                             ImGui.PopStyleColor();
                         }
                     }
@@ -260,8 +360,8 @@ namespace Pulsar4X.Client
                     ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.9f, 0.15f, 0.15f, 1f));
                     if (ImGui.Button("X"))
                     {
-                        uiState.GameClient?.SubmitCommandAsync(
-                            new RemoveConstructionJobCommand(entityId, i));
+                        _queueEditNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(
+                            new RemoveConstructionJobCommand(entityId, i, job.DesignId, job.ComponentId)));
                     }
                     ImGui.PopStyleColor(3);
                     if (ImGui.IsItemHovered())
@@ -282,15 +382,18 @@ namespace Pulsar4X.Client
 
                 pointsAccumulatedBefore += job.PointCost - job.PointsAccumulated;
             }
+            // A drag released outside every row drops nothing.
+            if (!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+                _dragJob = -1;
         }
 
         private void DisplayAvailableDesigns(int entityId, ConstructionView construction, GlobalUIState uiState)
         {
             DisplayHelpers.Header("Installations");
 
-            string where = construction.IsShip ? "hold" : "warehouse";
+            string where = construction.IsShip || construction.IsStation ? "hold" : "warehouse";
             ImGui.PushStyleColor(ImGuiCol.Text, Styles.DescriptiveColor);
-            ImGui.TextWrapped($"Mount a {where} crate, or assemble a design that cannot be cargo.");
+            PlainText.Wrapped($"Mount a {where} crate, or assemble a design that cannot be cargo.");
             ImGui.PopStyleColor();
             ImGui.Spacing();
 
@@ -305,7 +408,8 @@ namespace Pulsar4X.Client
             {
                 foreach (var site in construction.SiteDesigns)
                 {
-                    if (site.DesignId == _selectedSiteId)
+                    // An obsolete design cannot be assembled anew, so it never counts as the selection.
+                    if (site.DesignId == _selectedSiteId && !site.IsObsolete)
                         selectedSite = site;
                 }
             }
@@ -315,12 +419,12 @@ namespace Pulsar4X.Client
 
             if (ImGui.BeginChild("DesignsTableArea", tableSize, ImGuiChildFlags.None))
             {
-                DisplayHelpers.Header(construction.IsShip ? "Hold" : "Warehouse Crates");
+                DisplayHelpers.Header(where == "hold" ? "Hold" : "Warehouse Crates");
                 if (construction.Crates.Count == 0)
                 {
                     ImGui.PushStyleColor(ImGuiCol.Text, Styles.DescriptiveColor);
-                    ImGui.TextWrapped(construction.IsShip
-                        ? "No installation crates in the hold."
+                    PlainText.Wrapped(where == "hold"
+                        ? "Nothing to mount in the hold."
                         : "No installation crates in the warehouse.");
                     ImGui.PopStyleColor();
                 }
@@ -342,17 +446,20 @@ namespace Pulsar4X.Client
                             _selectedSiteId = "";
                         }
                         if (ImGui.IsItemHovered())
-                            ImGui.SetTooltip($"{crate.Name}\nMount cost: {crate.MountCost:N0} installation points");
+                            PlainText.Tooltip($"{crate.Name}\nMount cost: {crate.MountCost:N0} installation points");
 
                         ImGui.TableNextColumn();
-                        ImGui.Text($"{crate.MountCost:N0}");
+                        ImGui.TextUnformatted($"{crate.MountCost:N0}");
                     }
                     ImGui.EndTable();
                 }
 
                 ImGui.Spacing();
-                DisplayHelpers.Header("Site-only Designs");
-                if (construction.SiteDesigns.Count == 0)
+                DisplayHelpers.Header(construction.IsStation && !construction.IsShip ? "Parts to build" : "Site-only Designs");
+                if (ObsoleteDesignUi.AnyObsolete(construction.SiteDesigns, s => s.IsObsolete))
+                    ImGui.Checkbox(ObsoleteDesignUi.HideLabel + "##hide-obsolete-sites", ref _hideObsoleteSites);
+                var siteDesigns = ObsoleteDesignUi.Visible(construction.SiteDesigns, s => s.IsObsolete, _hideObsoleteSites);
+                if (siteDesigns.Count == 0)
                 {
                     ImGui.PushStyleColor(ImGuiCol.Text, Styles.DescriptiveColor);
                     ImGui.TextWrapped("No site-only designs.");
@@ -366,34 +473,40 @@ namespace Pulsar4X.Client
                     ImGui.TableSetupScrollFreeze(0, 1);
                     ImGui.TableHeadersRow();
 
-                    foreach (var site in construction.SiteDesigns)
+                    foreach (var site in siteDesigns)
                     {
                         ImGui.TableNextRow();
                         ImGui.TableNextColumn();
                         bool isSelected = selectedSite != null && selectedSite.DesignId == site.DesignId;
-                        if (ImGui.Selectable($"{site.Name}###site{site.DesignId}", isSelected, ImGuiSelectableFlags.SpanAllColumns))
+                        if (site.IsObsolete)
+                            ImGui.BeginDisabled();
+                        if (ImGui.Selectable($"{ObsoleteDesignUi.Label(site.Name, site.IsObsolete)}###site{site.DesignId}", isSelected, ImGuiSelectableFlags.SpanAllColumns))
                         {
                             _selectedSiteId = site.DesignId;
                             _selectedCrateId = -1;
                         }
+                        if (site.IsObsolete)
+                            ImGui.EndDisabled();
 
                         string missing = site.MissingResources.Count == 0
                             ? ""
                             : string.Join(", ", site.MissingResources);
-                        if (ImGui.IsItemHovered())
+                        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
                         {
                             string tip = $"{site.Name}\nAssemble cost: {site.IndustryPointCosts:N0} installation points";
                             if (missing.Length > 0)
                                 tip += $"\nMissing: {missing}";
-                            ImGui.SetTooltip(tip);
+                            if (site.IsObsolete)
+                                tip += "\n" + ObsoleteDesignUi.QueueRefusal;
+                            PlainText.Tooltip(tip);
                         }
 
                         ImGui.TableNextColumn();
-                        ImGui.Text($"{site.IndustryPointCosts:N0}");
+                        ImGui.TextUnformatted($"{site.IndustryPointCosts:N0}");
 
                         ImGui.TableNextColumn();
                         ImGui.PushStyleColor(ImGuiCol.Text, missing.Length > 0 ? Styles.BadColor : Styles.DescriptiveColor);
-                        ImGui.Text(missing.Length > 0 ? missing : "—");
+                        ImGui.TextUnformatted(missing.Length > 0 ? missing : "—");
                         ImGui.PopStyleColor();
                     }
                     ImGui.EndTable();
@@ -423,32 +536,33 @@ namespace Pulsar4X.Client
             {
                 if (selectedCrate != null)
                 {
-                    uiState.GameClient?.SubmitCommandAsync(construction.IsShip
+                    _queueNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(construction.IsShip
                         ? new AddToConstructionQueueCommand(entityId, selectedCrate.DesignId, selectedCrate.ComponentId, colonyId)
-                        : new AddToConstructionQueueCommand(entityId, selectedCrate.DesignId, selectedCrate.ComponentId));
+                        : new AddToConstructionQueueCommand(entityId, selectedCrate.DesignId, selectedCrate.ComponentId)));
                 }
                 else if (selectedSite != null)
                 {
-                    uiState.GameClient?.SubmitCommandAsync(construction.IsShip
+                    _queueNotice.Watch(entityId, uiState.GameClient?.SubmitCommandAsync(construction.IsShip
                         ? new AddToConstructionQueueCommand(entityId, selectedSite.DesignId, null, colonyId)
-                        : new AddToConstructionQueueCommand(entityId, selectedSite.DesignId));
+                        : new AddToConstructionQueueCommand(entityId, selectedSite.DesignId)));
                 }
             }
 
             ImGui.PopStyleColor(3);
+            _queueNotice.Draw(entityId);
 
             if (!hasSelection)
             {
                 ImGui.EndDisabled();
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                    ImGui.SetTooltip(hasColony
+                    PlainText.Tooltip(hasColony
                         ? "Select a crate or a site-only design"
                         : "No colony in transfer range.");
             }
             else if (ImGui.IsItemHovered())
             {
                 string name = selectedCrate != null ? selectedCrate.Name : selectedSite!.Name;
-                ImGui.SetTooltip($"Add {name} to the build queue");
+                PlainText.Tooltip($"Add {name} to the build queue");
             }
         }
     }

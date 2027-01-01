@@ -2,12 +2,185 @@
   {
     "Type": "Tech",
     "Payload": {
+      "UniqueID": "tech-electrical-engineering",
+      "Name": "Electrical Engineering",
+      "Description": "Generation, storage and distribution of electricity. Opens the battery, capacitor, conductor, fuel cell, grid, solar panel and thermal plant techs.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-battery-capacity",
+          "tech-capacitors",
+          "tech-conductors",
+          "tech-fuel-cells",
+          "tech-grid-distribution",
+          "tech-panel-efficiency",
+          "tech-panel-bandwidth",
+          "tech-panel-density",
+          "tech-thermal-efficiency"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-industry-basics",
+      "Name": "Industrial Base",
+      "Description": "Mines, factories, shipyards and the people to run them. Opens the mining, factory, shipyard, construction automation, wider hull, shaped hull, industrial energy, composite materials, armour steel, cryogenic steel alloys, academy and administration techs, field repair, battlefield smoke and crew drill, powered exoskeletons, heavy ordnance and atmospheric flight, and the Airfield.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-mining-production",
+          "tech-factory-max-size",
+          "tech-shipyard-slip-max-size",
+          "tech-construction-automation",
+          "tech-industrial-energy-efficiency",
+          "tech-composite-materials",
+          "tech-armour-steel",
+          "tech-cryogenic-steel-alloys",
+          "tech-academy-larger-classes",
+          "tech-academy-better-instruction",
+          "tech-academy-candidate-search",
+          "tech-administration-level",
+          "tech-salvage-operations",
+          "tech-advanced-recycling",
+          "tech-precision-manufacturing",
+          "tech-munitions-production",
+          "tech-orbital-industry",
+          "tech-hull-diameter",
+          "tech-hull-shapes",
+          "tech-colony-automation",
+          "tech-construction-yards",
+          "tech-field-repair",
+          "tech-ground-obscurants",
+          "tech-crew-drill",
+          "tech-powered-exoskeleton",
+          "tech-heavy-ordnance",
+          "tech-atmospheric-flight",
+          "airfield"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-life-sciences",
+      "Name": "Life Sciences",
+      "Description": "Biology, medicine and habitat engineering. Opens the closed-loop life support, the nine habitat range and extension techs, and field medicine.",
+      "Category": "tech-category-biology-genetics",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-life-support-efficiency",
+          "tech-infra-gravity-range",
+          "tech-infra-gravity-min-extension",
+          "tech-infra-gravity-max-extension",
+          "tech-infra-pressure-range",
+          "tech-infra-pressure-max-extension",
+          "tech-infra-temperature-range",
+          "tech-infra-temperature-min-extension",
+          "tech-infra-temperature-max-extension",
+          "tech-agronomy",
+          "tech-field-medicine"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-electromagnetic-sensors",
+      "Name": "Electromagnetic Sensors",
+      "Description": "Detecting and measuring the electromagnetic spectrum. Silicon detectors: passive sensors can receive 300-1,100 nm (near ultraviolet, visible and near infrared). Opens the antenna techs, the detector techs, battlefield optics and the Surface Surveyor.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-antenna-sensitivity",
+          "tech-antenna-efficiency",
+          "tech-antenna-bandwidth",
+          "tech-geo-surveyor",
+          "tech-detector-uv",
+          "tech-detector-ingaas",
+          "tech-detector-radio",
+          "tech-coherent-processing",
+          "tech-ground-optics"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-gravitic-theory",
+      "Name": "Gravitic Theory",
+      "Description": "Gravity as a field and as geometry: gravitational waves, lensing and the equivalence principle. Opens the Gravitational Surveyor and Spacetime Metric Theory.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-gravitational-surveyor",
+          "tech-spacetime-metric-theory"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-spacetime-metric-theory",
+      "Name": "Spacetime Metric Theory",
+      "Description": "Solving the field equations for engineered geometries: warp metrics and the negative energy they demand. Opens the Alcubierre Warp Drive. Needs Gravitic Theory.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 8500",
+      "Unlocks": {
+        "1": [
+          "tech-early-warp-drive"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-life-support-efficiency",
+      "Name": "Closed-Loop Life Support",
+      "Description": "Better air and water recycling, heat recovery and lighting. Multiplies a ship's life support per crew aboard (1 kW at level 0) and the hostile-world term of a sealed colony's life support: x1 at level 0, x0.85 a level, to about x0.27 at level 8. Applies at once to every ship and colony. Also raises waste water treatment recovery from 80 % to 95 % at level 8, and level 2 opens the Atmospheric Moisture Harvester. Needs Life Sciences.",
+      "Category": "tech-category-biology-genetics",
+      "MaxLevel": 8,
+      "DataFormula": "Pow(0.85, [Level])",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "2": [
+          "moisture-harvester"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
       "UniqueID": "tech-infra-gravity-range",
       "Name": "Habitat Gravity Tolerance",
-      "Description": "Reinforces structural and life-support systems so that infrastructure can be designed for a wider band of surface gravity around Earth-normal (9.81 m/s²). Each level extends the design's allowed half-width by ~0.49 m/s² (5% of Earth gravity), from ±0.98 m/s² at L0 to ±2.45 m/s² at L3.",
+      "Description": "Widens the infrastructure window on the prefab and the site. It does not move the prefab track. Level 0 is 1.962 m/s² wide. Level 3 is about 6.7 m/s², enough to cover Earth and Mars in one window. Level 6 is about 11.4 m/s², enough to cover Luna through Earth. Needs Life Sciences.",
       "Category": "tech-category-biology-genetics",
-      "MaxLevel": 3,
-      "DataFormula": "0.1 + [Level] * 0.05",
+      "MaxLevel": 6,
+      "DataFormula": "0.1 + [Level] * 0.08",
       "CostFormula": "1500 + [Level] * 1500"
     }
   },
@@ -16,11 +189,11 @@
     "Payload": {
       "UniqueID": "tech-infra-gravity-min-extension",
       "Name": "Low-Gravity Habitat Engineering",
-      "Description": "Permits infrastructure to function on low-gravity bodies — asteroids, comets, and small moons — far below the band general tolerance research alone allows. Each of the 5 levels lowers the achievable minimum by an additional ~1.96 m/s² (20% of Earth gravity), reaching 0 m/s² at the highest level.",
+      "Description": "Opens the prefab gravity track below its starting floor of 1.5 m/s² (low enough for Luna) down to 0 m/s², so the window can slide onto asteroids and other microgravity bodies. It does not widen the window. Level 1 reaches 0 m/s². Needs Life Sciences.",
       "Category": "tech-category-biology-genetics",
-      "MaxLevel": 5,
-      "DataFormula": "[Level] * 0.2",
-      "CostFormula": "1000 + [Level] * 1000"
+      "MaxLevel": 1,
+      "DataFormula": "[Level]",
+      "CostFormula": "1000"
     }
   },
   {
@@ -28,7 +201,7 @@
     "Payload": {
       "UniqueID": "tech-infra-gravity-max-extension",
       "Name": "High-Gravity Habitat Engineering",
-      "Description": "Permits infrastructure to function on heavy worlds far beyond the band general tolerance research alone allows. The 5 levels follow a phased curve — early levels add modest headroom, later levels unlock dramatic gains, reaching ~100 m/s² at the highest level. Per-level deltas (m/s²): +3.5, +10.5, +17.6, +24.6, +31.6.",
+      "Description": "Opens track above the prefab window so that window can slide toward heavy worlds. It does not widen the window. The five levels reach about 100 m/s². Needs Life Sciences.",
       "Category": "tech-category-biology-genetics",
       "MaxLevel": 5,
       "DataFormula": "[Level] * [Level] * 0.36",
@@ -40,7 +213,7 @@
     "Payload": {
       "UniqueID": "tech-infra-pressure-range",
       "Name": "Habitat Pressure Tolerance",
-      "Description": "Improves seal, regulator, and life-support engineering so that infrastructure can be designed for a wider band of atmospheric pressure around Earth-normal. Each level extends the design's allowed half-width by 0.05 (from 0.10 at L0 to 0.25 at L3).",
+      "Description": "Widens the pressure window on the prefab and the site. It does not move the prefab track. Level 0 is 0.20 atm wide. Level 3 is 0.50 atm wide. Needs Life Sciences.",
       "Category": "tech-category-biology-genetics",
       "MaxLevel": 3,
       "DataFormula": "0.1 + [Level] * 0.05",
@@ -50,25 +223,49 @@
   {
     "Type": "Tech",
     "Payload": {
-      "UniqueID": "tech-infra-pressure-min-extension",
-      "Name": "Thin-Atmosphere Habitat Engineering",
-      "Description": "Lets infrastructure operate in near-vacuum atmospheres below what general tolerance research alone allows. Each level lowers the achievable minimum by an additional 0.05 (up to 0.25 below the standard floor).",
+      "UniqueID": "tech-infra-pressure-max-extension",
+      "Name": "Dense-Atmosphere Habitat Engineering",
+      "Description": "Opens the ceiling of the prefab track. It does not widen the window. The ceiling is capped at 10 atm, so a runaway-greenhouse atmosphere stays out of reach. Needs Life Sciences.",
       "Category": "tech-category-biology-genetics",
       "MaxLevel": 5,
-      "DataFormula": "[Level] * 0.05",
+      "DataFormula": "[Level] * [Level] * 0.4",
       "CostFormula": "1000 + [Level] * 1000"
     }
   },
   {
     "Type": "Tech",
     "Payload": {
-      "UniqueID": "tech-infra-pressure-max-extension",
-      "Name": "Dense-Atmosphere Habitat Engineering",
-      "Description": "Lets infrastructure operate in high-pressure atmospheres above what general tolerance research alone allows. Each level raises the achievable maximum by an additional 0.05 (up to 0.25 above the standard ceiling).",
+      "UniqueID": "tech-infra-temperature-range",
+      "Name": "Habitat Thermal Tolerance",
+      "Description": "Widens the temperature window on the prefab and the site. It does not move the prefab track. Level 0 is 70 °C wide, enough to cover Luna through Earth. Level 5 is 270 °C wide. Each degree of window beyond 70 °C draws more power for heating and cooling. Needs Life Sciences.",
       "Category": "tech-category-biology-genetics",
       "MaxLevel": 5,
-      "DataFormula": "[Level] * 0.05",
+      "DataFormula": "70 + [Level] * 40",
+      "CostFormula": "1500 + [Level] * 1500"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-infra-temperature-min-extension",
+      "Name": "Cryogenic Habitat Engineering",
+      "Description": "Lowers the floor of the prefab temperature track below -50 °C, 40 °C a level, so the window can slide toward cold worlds: Mars at level 1, Ceres at level 2, the outer moons by level 5 (-250 °C). It does not widen the window. Needs Life Sciences.",
+      "Category": "tech-category-biology-genetics",
+      "MaxLevel": 5,
+      "DataFormula": "[Level] * 40",
       "CostFormula": "1000 + [Level] * 1000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-infra-temperature-max-extension",
+      "Name": "Heat-Shielded Habitat Engineering",
+      "Description": "Raises the ceiling of the prefab temperature track above +60 °C so the window can slide toward hot worlds. It does not widen the window. The five levels reach about +560 °C, past Venus. Needs Life Sciences.",
+      "Category": "tech-category-biology-genetics",
+      "MaxLevel": 5,
+      "DataFormula": "[Level] * [Level] * 20",
+      "CostFormula": "2000 + [Level] * [Level] * 1500"
     }
   },
   {
@@ -76,11 +273,111 @@
     "Payload": {
       "UniqueID": "tech-mining-production",
       "Name": "Mining Production Efficiency",
-      "Description": "Multiplies the kilograms per day of each mine and robo-miner. Level 0 is the installation's own rate. Each level adds 1.5 times that rate. Accessibility still scales each deposit: half at 0.5, one tenth at 0.1. The installations apply this same 1 + level * 1.5 expression.",
-      "Category": "tech-category-construction-production",
-      "MaxLevel": 11,
-      "DataFormula": "1 + [Level] * 1.5",
-      "CostFormula": "(1 + [Level]) * 100"
+      "Description": "Multiplies the kilograms per day of each mine and robo-miner. Level 0 is the installation's own rate; each level adds a quarter of it, up to three times at level 8. The multiplier is fixed into a mine when the design is made: a design made earlier keeps the rate it had, so redesign to use a new level. Accessibility still scales each deposit: half at 0.5, one tenth at 0.1. The installations read this tech's own multiplier. Needs Industrial Base.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 8,
+      "DataFormula": "1 + [Level] * 0.25",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-bulk-ore",
+          "tech-base-metals",
+          "tech-strategic-minerals"
+        ],
+        "2": [
+          "tech-byproduct-recovery"
+        ],
+        "3": [
+          "tech-asteroid-mining"
+        ],
+        "4": [
+          "tech-crust-mining"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-byproduct-recovery",
+      "Name": "By-product Recovery",
+      "Description": "Better separation of the minor metals that come out of the ore with the main mineral. Multiplies each by-product fraction of a dedicated mine, 25% at level 0 up to 50% at level 5 (nickel gives copper and cobalt, titanium gives iron, rare earths give fissionables); a fraction never goes above 50%. Fixed into a mine when the design is made: a design made earlier keeps its by-products. Needs Mining Production Efficiency level 2.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 5,
+      "DataFormula": "1 + [Level] * 0.2",
+      "CostFormula": "(1 + [Level]) * 600"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-bulk-ore",
+      "Name": "Bulk Ore",
+      "Description": "Better handling of the high-tonnage ores. Multiplies what your mines dig of iron, aluminium, silicon, graphite, hydrocarbons, water and regolith by 1 + 0.1 a level, up to 1.4 at level 4, on top of Mining Production Efficiency. Applies to every mine you have, not only new designs. Needs Mining Production Efficiency level 1.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 4,
+      "DataFormula": "1 + [Level] * 0.1",
+      "CostFormula": "(1 + [Level]) * 600"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-base-metals",
+      "Name": "Base Metals",
+      "Description": "Better extraction of the industrial metals. Multiplies what your mines dig of copper, nickel, chromium, tungsten, titanium, lithium and cobalt by 1 + 0.1 a level, up to 1.4 at level 4, on top of Mining Production Efficiency. Applies to every mine you have, not only new designs. Needs Mining Production Efficiency level 1.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 4,
+      "DataFormula": "1 + [Level] * 0.1",
+      "CostFormula": "(1 + [Level]) * 600"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-strategic-minerals",
+      "Name": "Strategic Minerals",
+      "Description": "Better recovery of the scarce minerals. Multiplies what your mines dig of fissionables and rare earth elements by 1 + 0.1 a level, up to 1.4 at level 4, on top of Mining Production Efficiency. Applies to every mine you have, not only new designs. Needs Mining Production Efficiency level 1.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 4,
+      "DataFormula": "1 + [Level] * 0.1",
+      "CostFormula": "(1 + [Level]) * 600"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-crust-mining",
+      "Name": "Crust Mining",
+      "Description": "Better access to crust deposits, which are today's surface deposits. Adds 0.05 to the accessibility of each crust deposit your mines work for each level, up to 0.25 at level 5, never above 1.0. A poor deposit gains the most in proportion: 0.1 becomes 0.35. Applies to every mine you have on crust deposits, not only new designs. Needs Mining Production Efficiency level 4.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 5,
+      "DataFormula": "[Level] * 0.05",
+      "CostFormula": "(1 + [Level]) * 1000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-mantle-mining",
+      "Name": "Mantle Mining",
+      "Description": "Better access to mantle deposits. Adds 0.05 to the accessibility of each mantle deposit your Mantle Mines work for each level, up to 0.25 at level 5, never above 1.0. Mantle only: crust and seabed deposits are not affected. Applies to every Mantle Mine you have, not only new designs. Needs Mantle Survey.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 5,
+      "DataFormula": "[Level] * 0.05",
+      "CostFormula": "(1 + [Level]) * 1000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-seabed-mining",
+      "Name": "Seabed Mining",
+      "Description": "Better access to seabed deposits. Adds 0.05 to the accessibility of each seabed deposit your Seabed Mines work for each level, up to 0.25 at level 5, never above 1.0. Seabed only: crust and mantle deposits are not affected. Applies to every Seabed Mine you have, not only new designs. Needs Seabed Survey.",
+      "Category": "tech-category-mining",
+      "MaxLevel": 5,
+      "DataFormula": "[Level] * 0.05",
+      "CostFormula": "(1 + [Level]) * 1000"
     }
   },
   {
@@ -88,11 +385,16 @@
     "Payload": {
       "UniqueID": "tech-capacitors",
       "Name": "Capacitors",
-      "Description": "",
+      "Description": "Higher-energy capacitors. Raises the stored energy per kg of the Missile Launcher's coil and rail drive banks. Level 2 opens Coil Launchers.",
       "MaxLevel": 10,
       "DataFormula": "1 + [Level] * 0.25 ",
-      "Category": "tech-category-power-propulsion",
-      "CostFormula": "(1 + [Level]) * 500"
+      "Category": "tech-category-power",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "2": [
+          "tech-coil-launchers"
+        ]
+      }
     }
   },
   {
@@ -100,8 +402,8 @@
     "Payload": {
       "UniqueID": "tech-battery-capacity",
       "Name": "Advanced Battery Technology",
-      "Description": "Utilizes advanced materials and manufacturing techniques to exponentially increase battery energy density, reaching a threefold increase at its peak.",
-      "Category": "tech-category-power-propulsion",
+      "Description": "Advanced materials and manufacturing raise battery energy density, up to threefold at the peak. Feeds the Battery Bank and the Grid Battery. Needs Electrical Engineering.",
+      "Category": "tech-category-power",
       "MaxLevel": 10,
       "DataFormula": "1 + ([Level] / 5.0)",
       "CostFormula": "(1 + [Level]) * 200"
@@ -112,11 +414,33 @@
     "Payload": {
       "UniqueID": "tech-conductors",
       "Name": "Conductors",
-      "Description": "",
+      "Description": "Better conductors and thermoelectrics. Raises the RTG's thermoelectric conversion by 0.5 points a level (6% at level 0) and adds to the Missile Launcher's power efficiency. Needs Electrical Engineering. Level 1 opens Electric Thrusters.",
       "MaxLevel": 10,
       "DataFormula": "1 * [Level]",
+      "Category": "tech-category-power",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "tech-electric-thrusters"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-electric-thrusters",
+      "Name": "Electric Thrusters",
+      "Description": "Driving propellant with electricity instead of heat: high-voltage power handling, grids and ion optics. Opens the Ion Drive. Needs Conductors.",
       "Category": "tech-category-power-propulsion",
-      "CostFormula": "(1 + [Level]) * 500"
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "tech-ion-engine"
+        ]
+      }
     }
   },
   {
@@ -124,7 +448,7 @@
     "Payload": {
       "UniqueID": "tech-alcubierre-miniaturization",
       "Name": "Alcubierre Miniaturization",
-      "Description": "Research into shrinking a drive to fit smaller form factors",
+      "Description": "Shrinks the Alcubierre Warp Drive to fit smaller form factors (its minimum mass). Needs Alcubierre Bubble Creation Cost level 3.",
       "MaxLevel": 10,
       "DataFormula": "250 - [Level] * 20 ",
       "Category": "tech-category-power-propulsion",
@@ -136,11 +460,16 @@
     "Payload": {
       "UniqueID": "tech-alcubierre-bubble-creation-cost",
       "Name": "Alcubierre Bubble Creation Cost",
-      "Description": "By finding better ways to manipulate the warp bubble, we can make the drive more efficient",
+      "Description": "Better ways to shape the warp bubble cut the energy the Alcubierre Warp Drive needs to create it: 12% less each level. Needs Alcubierre Warp Drive.",
       "MaxLevel": 10,
-      "DataFormula": "1.0 - [Level] * 0.05",
+      "DataFormula": "Pow(0.88, [Level])",
       "Category": "tech-category-power-propulsion",
-      "CostFormula": "500 + [Level] * 500"
+      "CostFormula": "500 + [Level] * 500",
+      "Unlocks": {
+        "3": [
+          "tech-alcubierre-miniaturization"
+        ]
+      }
     }
   },
   {
@@ -148,9 +477,47 @@
     "Payload": {
       "UniqueID": "tech-alcubierre-sustain-cost",
       "Name": "Alcubierre Sustain Cost",
-      "Description": "By finding better ways to manipulate the warp bubble, we can make the drive more efficient",
+      "Description": "Better ways to hold the warp bubble cut the power the Alcubierre Warp Drive draws to sustain it: 12% less each level. Needs Alcubierre Warp Drive. Level 4 opens Alcubierre Bleed and Gravitational Coupling; level 6 opens Superluminal Metric Theory.",
       "MaxLevel": 10,
-      "DataFormula": "1.0 - [Level] * 0.05 ",
+      "DataFormula": "Pow(0.88, [Level])",
+      "Category": "tech-category-power-propulsion",
+      "CostFormula": "500 + [Level] * 500",
+      "Unlocks": {
+        "4": [
+          "tech-alcubierre-bleed",
+          "tech-alcubierre-gravitational-coupling"
+        ],
+        "6": [
+          "tech-superluminal-metric-theory"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-alcubierre-gravitational-coupling",
+      "Name": "Alcubierre Gravitational Coupling",
+      "Description": "A lower coupling eases the reactor draw of an uphill warp with the Alcubierre Warp Drive. Needs Alcubierre Sustain Cost level 4. Level 3 opens Alcubierre Collapse Efficiency.",
+      "MaxLevel": 10,
+      "DataFormula": "1 - [Level] * 0.08",
+      "Category": "tech-category-power-propulsion",
+      "CostFormula": "500 + [Level] * 500",
+      "Unlocks": {
+        "3": [
+          "tech-alcubierre-collapse-efficiency"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-alcubierre-bleed",
+      "Name": "Alcubierre Bleed",
+      "Description": "How much of its drive speed a warp drive may keep on a downhill warp: 70% at level 0, +3 points a level, to 100%. Shared by the Alcubierre and Superluminal drives. Needs Alcubierre Sustain Cost level 4.",
+      "MaxLevel": 10,
+      "DataFormula": "0.7 + [Level] * 0.03",
       "Category": "tech-category-power-propulsion",
       "CostFormula": "500 + [Level] * 500"
     }
@@ -159,8 +526,8 @@
     "Type": "Tech",
     "Payload": {
       "UniqueID": "tech-alcubierre-collapse-efficiency",
-      "Name": "Alcubierre Collapse Efficency",
-      "Description": "We can recover some of the energy put into creating the bubble when we collapse it in a controlled manner",
+      "Name": "Alcubierre Collapse Efficiency",
+      "Description": "Recovers some of the energy put into creating the bubble when the Alcubierre Warp Drive collapses it in a controlled manner. Needs Alcubierre Gravitational Coupling level 3.",
       "MaxLevel": 15,
       "DataFormula": "0.0 + [Level] * 0.05 ",
       "Category": "tech-category-power-propulsion",
@@ -172,7 +539,7 @@
     "Payload": {
       "UniqueID": "tech-conventional-engine-max-power",
       "Name": "Rocket Engine Maximum Power",
-      "Description": "Research to increase the upper limits of conventional rocket power",
+      "Description": "Raises the upper end of the engine power range. In this build only the warp drives' Efficiency vs Power slider reads it (Alcubierre and Superluminal). Needs Chemical Rocketry.",
       "MaxLevel": 7,
       "DataFormula": "1 + ([Level] * 1.5)",
       "Category": "tech-category-power-propulsion",
@@ -184,7 +551,7 @@
     "Payload": {
       "UniqueID": "tech-conventional-engine-min-power",
       "Name": "Rocket Engine Minimum Power",
-      "Description": "Research to find the lower limits of conventional rocket power",
+      "Description": "Lowers the bottom of the engine power range. In this build only the warp drives' Efficiency vs Power slider reads it (Alcubierre and Superluminal). Needs Chemical Rocketry.",
       "MaxLevel": 7,
       "DataFormula": "0.9 - [Level] * 0.1",
       "Category": "tech-category-power-propulsion",
@@ -196,7 +563,7 @@
     "Payload": {
       "UniqueID": "tech-solid-fuel",
       "Name": "Solid Fuel",
-      "Description": "",
+      "Description": "Solid propellant grains. Nothing reads this yet; it is parked for solid-rocket ordnance.",
       "MaxLevel": 10,
       "DataFormula": "1 + [Level] * 0.1",
       "Category": "tech-category-power-propulsion",
@@ -208,7 +575,7 @@
     "Payload": {
       "UniqueID": "tech-conventional-engine-max-size",
       "Name": "Rocket Engine Maximum Size",
-      "Description": "Research into better cooling allows larger engine sizes",
+      "Description": "Better cooling allows larger engines. Raises the maximum size of the Conventional Engine and the Nuclear Solid Core Engine. Needs Chemical Rocketry.",
       "MaxLevel": 20,
       "DataFormula": "8400 + [Level] * 100",
       "Category": "tech-category-power-propulsion",
@@ -220,7 +587,7 @@
     "Payload": {
       "UniqueID": "tech-conventional-engine-min-size",
       "Name": "Rocket Engine Minimum Size",
-      "Description": "Research into miniaturization allows smaller engine sizes",
+      "Description": "Miniaturization allows smaller engines. Lowers the minimum size of the Conventional Engine and the Nuclear Solid Core Engine. Needs Chemical Rocketry.",
       "MaxLevel": 10,
       "DataFormula": "100 - [Level] * 5",
       "Category": "tech-category-power-propulsion",
@@ -232,7 +599,7 @@
     "Payload": {
       "UniqueID": "tech-conventional-engine-exhaust-velocity",
       "Name": "Rocket Engine Exhaust Velocity",
-      "Description": "Research into higher exhaust velocities for engines, making them more efficient",
+      "Description": "Higher exhaust velocities make the Conventional Engine more efficient, and the landing rockets of drop pods packed for an airless world lighter. Needs Chemical Rocketry.",
       "MaxLevel": 10,
       "DataFormula": "[Level] * 100",
       "Category": "tech-category-power-propulsion",
@@ -244,7 +611,7 @@
     "Payload": {
       "UniqueID": "tech-conventional-engine-fuel-consumption",
       "Name": "Rocket Engine Fuel Consumption",
-      "Description": "Research into better plumbing and pump layouts allows better fuel efficiency",
+      "Description": "Better plumbing, pumps and injectors get the same thrust from less fuel: each level cuts the fuel burn by 1% of the original and raises the exhaust velocity to match. Applies to the Conventional Engine, the SRB and the Missile Liquid Engine, and lengthens the reach of Spaceport vehicles and cargo shuttles. Drop pods packed for an airless world need less landing propellant. Needs Chemical Rocketry.",
       "MaxLevel": 20,
       "DataFormula": "1 - [Level] * 0.01",
       "Category": "tech-category-power-propulsion",
@@ -255,8 +622,8 @@
     "Type": "Tech",
     "Payload": {
       "UniqueID": "tech-conventional-engine",
-      "Name": "Conventional Engine Technology",
-      "Description": "",
+      "Name": "Chemical Rocketry",
+      "Description": "Burning propellant in a nozzle. Opens the rocket engine tuning techs (exhaust velocity, fuel consumption, size and power) and Solid Fuel. Improves the Conventional Engine.",
       "ID": "35608fe6-0d65-4a5f-b452-78a3e5e6ce2c",
       "MaxLevel": 1,
       "DataFormula": "0.2",
@@ -270,6 +637,41 @@
           "tech-conventional-engine-min-size",
           "tech-conventional-engine-exhaust-velocity",
           "tech-conventional-engine-fuel-consumption",
+          "tech-solid-fuel"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-nuclear-theory",
+      "Name": "Nuclear Theory",
+      "Description": "The physics behind fission: cross-sections, moderation and criticality. Opens Nuclear Power and Nuclear Engines.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "tech-early-nuclear-power",
+          "tech-nuclear-engines"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-nuclear-engines",
+      "Name": "Nuclear Engines",
+      "Description": "Putting a reactor behind the nozzle. Opens the nuclear solid core engine line, which leads on to the nuclear pulse engine. Needs Nuclear Theory.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
           "tech-nuclear-solid-engine"
         ]
       }
@@ -280,13 +682,13 @@
     "Payload": {
       "UniqueID": "tech-nuclear-solid-engine",
       "Name": "Nuclear Solid Core Engine Technology",
-      "Description": "",
+      "Description": "Better fuel and core temperatures for the nuclear thermal rocket: raises the Nuclear Solid Core Engine's exhaust velocity by 250 m/s a level. Needs Nuclear Engines. Level 3 opens the Nuclear Pulse Engine.",
       "MaxLevel": 5,
       "DataFormula": "5",
       "Category": "tech-category-power-propulsion",
       "CostFormula": "(1 + [Level]) * 2500",
       "Unlocks": {
-        "1": [
+        "3": [
           "tech-nuclear-pulse-engine"
         ]
       }
@@ -297,16 +699,11 @@
     "Payload": {
       "UniqueID": "tech-nuclear-pulse-engine",
       "Name": "Nuclear Pulse Engine Technology",
-      "Description": "",
+      "Description": "Nuclear pulse propulsion. There is no pulse drive component yet, so this has no effect for now. Needs Nuclear Solid Core Engine Technology level 3.",
       "MaxLevel": 1,
       "DataFormula": "5",
       "Category": "tech-category-power-propulsion",
-      "CostFormula": "(1 + [Level]) * 5000",
-      "Unlocks": {
-        "1": [
-          "tech-ion-engine"
-        ]
-      }
+      "CostFormula": "(1 + [Level]) * 5000"
     }
   },
   {
@@ -314,32 +711,68 @@
     "Payload": {
       "UniqueID": "tech-ion-engine",
       "Name": "Ion Drive Technology",
-      "Description": "",
+      "Description": "Ion propulsion: very high exhaust velocity at low thrust. Unlocks the Ion Drive and xenon propellant. Needs Electric Thrusters. Level 1 opens Plasma Drive Technology.",
       "MaxLevel": 1,
       "DataFormula": "1000",
       "Category": "tech-category-power-propulsion",
-      "CostFormula": "(1 + [Level]) * 10000"
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {
+        "1": [
+          "ion-engine",
+          "xenon-propellant",
+          "tech-plasma-engine",
+          "magnet-coil"
+        ]
+      }
     }
   },
   {
     "Type": "Tech",
     "Payload": {
-      "UniqueID": "tech-jumpoint-stabilization",
+      "UniqueID": "tech-plasma-engine",
+      "Name": "Plasma Drive Technology",
+      "Description": "Magnetoplasma (VASIMR-style) propulsion: higher thrust than the Ion Drive, still well under a milligee, at a much higher electrical draw. Unlocks the Plasma Drive and argon propellant. Needs Ion Drive Technology. Unlocks are OR only, so a reactor tech is not a formal prerequisite; the drive still wants a large plant.",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "Category": "tech-category-power-propulsion",
+      "CostFormula": "(1 + [Level]) * 6000",
+      "Unlocks": {
+        "1": [
+          "plasma-engine",
+          "argon-propellant",
+          "tech-fusion-power",
+          "magnet-coil",
+          "advanced-control-unit",
+          "superalloy"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-jumppoint-stabilization",
       "Name": "JumpPoint Stabilization",
-      "Description": "A ship equipped with this module can Stabilise a JumpPoint",
-      "Category": "tech-category-construction-production",
+      "Description": "A ship equipped with a stabiliser module could stabilise a jump point. The module is not in the game yet, so this has no effect for now. Needs Gravitational Surveyor.",
+      "Category": "tech-category-power-propulsion",
       "MaxLevel": 1,
       "DataFormula": "[Level]",
-      "CostFormula": "2500"
+      "CostFormula": "1500",
+      "Unlocks": {
+        "1": [
+          "tech-jumppoint-stabilization-size-reduction",
+          "tech-jumppoint-stabilization-time-reduction"
+        ]
+      }
     }
   },
   {
     "Type": "Tech",
     "Payload": {
-      "UniqueID": "tech-jumpoint-stabilization-size-reduction",
+      "UniqueID": "tech-jumppoint-stabilization-size-reduction",
       "Name": "JumpPoint Size Reduction",
-      "Description": "Reduces the size of a component required for Jump Point Stabilisation",
-      "Category": "tech-category-construction-production",
+      "Description": "Reduces the size of the component required for jump point stabilisation. No stabiliser module exists yet, so this has no effect for now. Needs JumpPoint Stabilization.",
+      "Category": "tech-category-power-propulsion",
       "MaxLevel": 10,
       "DataFormula": "100 - [Level] * 5",
       "CostFormula": "(1 + [Level]) * 2500"
@@ -348,10 +781,10 @@
   {
     "Type": "Tech",
     "Payload": {
-      "UniqueID": "tech-jumpoint-stabilization-time-reduction",
+      "UniqueID": "tech-jumppoint-stabilization-time-reduction",
       "Name": "JumpPoint Time Reduction",
-      "Description": "Reduces the time it takes to stabilise a Jump Point",
-      "Category": "tech-category-construction-production",
+      "Description": "Reduces the time it takes to stabilise a jump point. No stabiliser module exists yet, so this has no effect for now. Needs JumpPoint Stabilization.",
+      "Category": "tech-category-power-propulsion",
       "MaxLevel": 10,
       "DataFormula": "[Level]",
       "CostFormula": "(1 + [Level]) * 2500"
@@ -362,11 +795,30 @@
     "Payload": {
       "UniqueID": "tech-high-explosives",
       "Name": "High Explosives",
-      "Description": "Better explosive compounds increase the Relative effectiveness factor",
+      "Description": "Better explosive compounds increase the Relative effectiveness factor. Opens aircraft bombs over 250 kg and rockets over 80 mm. Needs Heavy Ordnance.",
       "Category": "tech-category-missiles-kinetic-weapons",
       "MaxLevel": 10,
       "DataFormula": "1.66 + [Level] * 0.1",
-      "CostFormula": "(1 + [Level]) * 2500"
+      "CostFormula": "(1 + [Level]) * 2500",
+      "Unlocks": {
+        "1": [
+          "tech-high-explosives-warheads",
+          "tech-fragmentation-warheads",
+          "tech-ejectable-magazines"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ejectable-magazines",
+      "Name": "Ejectable Magazines",
+      "Description": "Magazines on blow-out rails behind frangible panels: a magazine that catches fire is thrown clear of the ship with its load instead of cooking off aboard. Unlocks the Ejectable option of Ordnance Storage, at a cost in mass and room.",
+      "Category": "tech-category-missiles-kinetic-weapons",
+      "MaxLevel": 1,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 2000"
     }
   },
   {
@@ -432,9 +884,50 @@
   {
     "Type": "Tech",
     "Payload": {
+      "UniqueID": "tech-compressed-air",
+      "Name": "Compressed Air Launchers",
+      "Description": "Cold-launch missile tubes: a gas charge pushes the missile out. Raises the mean tube pressure (MPa) of the Missile Launcher's Compressed Air drive.",
+      "Category": "tech-category-missiles-kinetic-weapons",
+      "MaxLevel": 8,
+      "DataFormula": "0.25 + [Level] * 0.15",
+      "CostFormula": "(1 + [Level]) * 400"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-coil-launchers",
+      "Name": "Coil Launchers (Gauss)",
+      "Description": "Missile tubes wound with drive coils fired from capacitor banks. Raises the equivalent tube pressure (MPa) of the Missile Launcher's Coil drive. Needs Capacitors level 2. Level 3 opens Rail Launchers.",
+      "Category": "tech-category-missiles-kinetic-weapons",
+      "MaxLevel": 10,
+      "DataFormula": "2 + [Level] * 0.7",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "3": [
+          "tech-rail-launchers"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-rail-launchers",
+      "Name": "Rail Launchers",
+      "Description": "Missile tubes with a pair of rails and an armature sled. Raises the equivalent tube pressure (MPa) of the Missile Launcher's Rail drive. Needs Coil Launchers level 3.",
+      "Category": "tech-category-missiles-kinetic-weapons",
+      "MaxLevel": 10,
+      "DataFormula": "8 + [Level] * 2.5",
+      "CostFormula": "(1 + [Level]) * 2000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
       "UniqueID": "tech-guidance",
       "Name": "Guidance Tech",
-      "Description": "Enables different guidance options ordnance",
+      "Description": "Enables different guidance options for ordnance. Level 1 opens guided missiles, anti-air missiles and guided bombs for ground forces, level 2 their homing and advanced seekers. Needs Heavy Ordnance.",
       "Category": "tech-category-missiles-kinetic-weapons",
       "MaxLevel": 4,
       "DataFormula": "[Level]",
@@ -446,10 +939,10 @@
     "Payload": {
       "UniqueID": "tech-antenna-sensitivity",
       "Name": "Antenna Sensitivity",
-      "Description": "Improvements to antennas to increase the ability to pick up smaller signals from background noise",
-      "Category": "tech-category-missiles-kinetic-weapons",
+      "Description": "Better antennas pick up smaller signals from background noise. Feeds the Passive Sensor. Needs Electromagnetic Sensors.",
+      "Category": "tech-category-sensors",
       "MaxLevel": 9,
-      "DataFormula": "0.01 - [Level] * 0.001",
+      "DataFormula": "(0.01 - [Level] * 0.001) * 0.0000000008",
       "CostFormula": "(1 + [Level]) * 500"
     }
   },
@@ -458,8 +951,8 @@
     "Payload": {
       "UniqueID": "tech-antenna-efficiency",
       "Name": "Antenna Efficiency",
-      "Description": "Improvements to antennas increase the effective area of a sensor, allowing for greater sensitivity for a smaller size",
-      "Category": "tech-category-missiles-kinetic-weapons",
+      "Description": "Better antennas raise the effective area of a sensor, giving more sensitivity for a smaller size. Feeds the Passive Sensor. Needs Electromagnetic Sensors.",
+      "Category": "tech-category-sensors",
       "MaxLevel": 25,
       "DataFormula": "0.75 + [Level] * 0.1",
       "CostFormula": "(1 + [Level]) * 500"
@@ -470,62 +963,114 @@
     "Payload": {
       "UniqueID": "tech-antenna-bandwidth",
       "Name": "Antenna Bandwidth",
-      "Description": "Improvements to antennas increase the max bandwidth of an antenna",
-      "Category": "tech-category-missiles-kinetic-weapons",
+      "Description": "Better antennas take a wider band for the same sensitivity. The widest band a sensor can have, as a fraction of its middle wavelength (Δλ/λ): 1 at the start, so a band centred on 500 nm may run 250-750 nm. Feeds the Passive Sensor and the missile seeker. Needs Electromagnetic Sensors.",
+      "Category": "tech-category-sensors",
       "MaxLevel": 95,
-      "DataFormula": "500 + [Level] * 100",
+      "DataFormula": "1 + [Level] * 0.2",
       "CostFormula": "(1 + [Level]) * 500"
     }
   },
   {
     "Type": "Tech",
     "Payload": {
-      "UniqueID": "tech-modern-technology",
-      "Name": "Modern Technology",
-      "Description": "Unlocks all modern technologies needed for space flight and exploration",
-      "Category": "tech-category-missiles-kinetic-weapons",
+      "UniqueID": "tech-detector-uv",
+      "Name": "Ultraviolet Detectors",
+      "Description": "Wide-bandgap (AlGaN) and microchannel-plate detectors. Passive sensors can receive down to 10 nm (far ultraviolet). Needs Electromagnetic Sensors.",
+      "Category": "tech-category-sensors",
       "MaxLevel": 1,
-      "DataFormula": "1",
-      "CostFormula": "0",
+      "DataFormula": "10",
+      "CostFormula": "(1 + [Level]) * 1500"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-detector-ingaas",
+      "Name": "InGaAs Detectors",
+      "Description": "Indium gallium arsenide detectors: passive sensors can receive up to 1,700 nm (short-wave infrared: hot exhausts and reactors). Needs Electromagnetic Sensors. Opens InSb Detectors.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "1700",
+      "CostFormula": "(1 + [Level]) * 1000",
       "Unlocks": {
         "1": [
-          "tech-mining-production",
-          "tech-battery-capacity",
-          "tech-capacitors",
-          "tech-conductors",
-          "tech-alcubierre-miniaturization",
-          "tech-alcubierre-bubble-creation-cost",
-          "tech-alcubierre-sustain-cost",
-          "tech-alcubierre-collapse-efficiency",
-          "tech-solid-fuel",
-          "tech-conventional-engine",
-          "tech-jumpoint-stabilization",
-          "tech-jumpoint-stabilization-size-reduction",
-          "tech-jumpoint-stabilization-time-reduction",
-          "tech-high-explosives",
-          "tech-high-explosives-warheads",
-          "tech-fragmentation-warheads",
-          "tech-fission-warheads",
-          "tech-laser-warheads",
-          "tech-triggers",
-          "tech-guidance",
-          "tech-antenna-sensitivity",
-          "tech-antenna-efficiency",
-          "tech-antenna-bandwidth",
-          "tech-factory-max-size",
-          "tech-shipyard-slip-max-size",
-          "tech-academy-larger-classes",
-          "tech-academy-better-instruction",
-          "tech-academy-candidate-search",
-          "tech-geo-surveyor",
-          "tech-asteroid-mining",
-          "tech-administration-level",
-          "tech-infra-gravity-range",
-          "tech-infra-gravity-min-extension",
-          "tech-infra-gravity-max-extension",
-          "tech-infra-pressure-range",
-          "tech-infra-pressure-min-extension",
-          "tech-infra-pressure-max-extension"
+          "tech-detector-insb"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-detector-insb",
+      "Name": "InSb Detectors",
+      "Description": "Cooled indium antimonide detectors: passive sensors can receive up to 5,500 nm (mid-wave infrared: warm hulls and radiators). Needs InGaAs Detectors. Opens HgCdTe Detectors.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "5500",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "tech-detector-hgcdte"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-detector-hgcdte",
+      "Name": "HgCdTe Detectors",
+      "Description": "Cooled mercury cadmium telluride detectors: passive sensors can receive up to 14 µm (long-wave infrared: the waste heat of colonies and planets). Needs InSb Detectors. Opens Bolometers.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "14000",
+      "CostFormula": "(1 + [Level]) * 3000",
+      "Unlocks": {
+        "1": [
+          "tech-detector-bolometer"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-detector-bolometer",
+      "Name": "Bolometers",
+      "Description": "Cryogenic bolometer arrays: passive sensors can receive up to 1 mm (far infrared and submillimetre: cold bodies). Needs HgCdTe Detectors. Joins the infrared detectors to the radio receivers (1 mm).",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "1000000",
+      "CostFormula": "(1 + [Level]) * 4000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-detector-radio",
+      "Name": "Microwave and Radio Receivers",
+      "Description": "Heterodyne receivers and dipole arrays: passive sensors can receive 1 mm to 1 km wavelength (microwave and radio: communications and radar). Needs Electromagnetic Sensors. Without Bolometers there is a gap between the infrared detectors and 1 mm.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "1e12",
+      "CostFormula": "(1 + [Level]) * 5000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-coherent-processing",
+      "Name": "Coherent Processing",
+      "Description": "Matched filters and coherent integration: an active sensor knows the waveform of its own torch and pulls its echo out of noise that would bury an unknown signal. The processing gain on echoes, 1,000,000 at the start and x3.2 a level (echo range x1.33). Feeds active sensors, fire controls and active missile seekers. Opens the Air search radar of ground vehicles, which spots 10 % better at each level. Needs Electromagnetic Sensors.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 6,
+      "DataFormula": "1000000 * Pow(10, [Level] * 0.5)",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "active-sensor",
+          "advanced-control-unit"
         ]
       }
     }
@@ -535,11 +1080,11 @@
     "Payload": {
       "UniqueID": "tech-factory-max-size",
       "Name": "Factory Maximum Size",
-      "Description": "Research into the logistics and design of larger factories",
+      "Description": "Research into the logistics and design of larger factories. Raises the maximum size of the Factory and the Factory Site. Needs Industrial Base.",
       "Category": "tech-category-construction-production",
       "MaxLevel": 10,
       "DataFormula": "(1 + [Level]) * 1000",
-      "CostFormula":"(1 + [Level]) * 2500"
+      "CostFormula": "(1 + [Level]) * 2500"
     }
   },
   {
@@ -547,11 +1092,11 @@
     "Payload": {
       "UniqueID": "tech-shipyard-slip-max-size",
       "Name": "Shipyard Slip Maximum Size",
-      "Description": "Research into the logistics and design of larger slips for shipyards",
+      "Description": "Research into the logistics and design of larger slips. Raises the maximum size of the Shipyard, up to 220 t on the ground of Earth (more where the climb to orbit is easier), and of the Orbital Drydock at four times the rate. Needs Industrial Base.",
       "Category": "tech-category-construction-production",
       "MaxLevel": 100,
       "DataFormula": "(1 + [Level]) * 5000",
-      "CostFormula":"(1 + [Level]) * 500"
+      "CostFormula": "(1 + [Level]) * 500"
     }
   },
   {
@@ -559,8 +1104,8 @@
     "Payload": {
       "UniqueID": "tech-academy-larger-classes",
       "Name": "Larger Academy Classes",
-      "Description": "A naval academy can take a larger class",
-      "Category": "tech-category-construction-production",
+      "Description": "A naval academy can take a larger class Needs Industrial Base.",
+      "Category": "tech-category-bureaucracy",
       "MaxLevel": 3,
       "DataFormula": "[Level] * 4",
       "CostFormula": "(1 + [Level]) * 2000"
@@ -571,8 +1116,8 @@
     "Payload": {
       "UniqueID": "tech-academy-better-instruction",
       "Name": "Better Academy Instruction",
-      "Description": "Graduates and command courses leave with a higher experience cap",
-      "Category": "tech-category-construction-production",
+      "Description": "Graduates and command courses leave with a higher experience cap Needs Industrial Base.",
+      "Category": "tech-category-bureaucracy",
       "MaxLevel": 3,
       "DataFormula": "[Level] * 12",
       "CostFormula": "(1 + [Level]) * 2000"
@@ -583,8 +1128,8 @@
     "Payload": {
       "UniqueID": "tech-academy-candidate-search",
       "Name": "Academy Candidate Search",
-      "Description": "A class can be drawn from a smaller colony",
-      "Category": "tech-category-construction-production",
+      "Description": "A class can be drawn from a smaller colony Needs Industrial Base.",
+      "Category": "tech-category-bureaucracy",
       "MaxLevel": 4,
       "DataFormula": "[Level]",
       "CostFormula": "(1 + [Level]) * 1500"
@@ -594,15 +1139,95 @@
     "Type": "Tech",
     "Payload": {
       "UniqueID": "tech-geo-surveyor",
-      "Name": "Geological Surveyor",
-      "Description": "Research into geological surveys of system bodies",
-      "Category": "tech-category-designs",
-      "MaxLevel": 1,
-      "DataFormula": "(1 + [Level]) * 5000",
-      "CostFormula":"(1 + [Level]) * 500",
+      "Name": "Surface Surveyor",
+      "Description": "Geological surveys of system bodies from a ship. Unlocks the Surface Surveyor, the scanner that does the Surface survey a colony needs; further levels raise its maximum survey speed (and that of colony survey stations). Level 2 opens Crust Survey. Needs Electromagnetic Sensors.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 5,
+      "DataFormula": "Max(0.3, [Level])",
+      "CostFormula": "Pow(1 + [Level], 2) * 100",
       "Unlocks": {
         "1": [
           "geo-surveyor"
+        ],
+        "2": [
+          "tech-crust-survey"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-crust-survey",
+      "Name": "Crust Survey",
+      "Description": "Crust mineral surveys from a ship, including asteroids. Unlocks the Crust Surveyor, a separate scanner component that does the Surface and then the Crust survey, and the Crust Survey Station. A ship has to carry a Crust Surveyor: researching this tech does not upgrade Surface Surveyors already fitted. Needs Surface Surveyor level 2. Also opens Seabed Survey and Mantle Survey.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "crust-surveyor",
+          "crust-survey-station",
+          "tech-mantle-survey",
+          "tech-seabed-survey",
+          "advanced-control-unit"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-mantle-survey",
+      "Name": "Mantle Survey",
+      "Description": "Deep surveys of the mantle beneath a colony. Unlocks the Mantle Survey Station, the Mantle Mine and Mantle Mining; each level raises its maximum survey speed. Costs five times as much as Seabed Survey to research and its survey station is much heavier and dearer. Needs Crust Survey.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 3,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 2500",
+      "Unlocks": {
+        "1": [
+          "mantle-survey-station",
+          "mantle-mine",
+          "tech-mantle-mining"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-spice-harvesting",
+      "Name": "Spice Harvesting",
+      "Description": "How to gather spice from the sands of Arrakis. No other tech leads here: it appears only once your own Crust survey finds spice on Arrakis. Unlocks the Spice Harvester and spice as cargo.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
+          "spice-harvester",
+          "spice"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-seabed-survey",
+      "Name": "Seabed Survey",
+      "Description": "Surveys of the seabed beneath a colony's oceans. Unlocks the Seabed Survey Station, the Seabed Mine and Seabed Mining; each level raises its maximum survey speed. An early, cheap survey tech. Needs Crust Survey.",
+      "Category": "tech-category-sensors",
+      "MaxLevel": 3,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "seabed-survey-station",
+          "seabed-mine",
+          "tech-seabed-mining"
         ]
       }
     }
@@ -612,11 +1237,11 @@
     "Payload": {
       "UniqueID": "tech-asteroid-mining",
       "Name": "Asteroid Mining",
-      "Description": "Research into mining asteroids from a ship",
-      "Category": "tech-category-designs",
+      "Description": "Mining asteroids from a ship. Unlocks the Asteroid Miner. Needs Mining Production Efficiency level 3.",
+      "Category": "tech-category-mining",
       "MaxLevel": 1,
       "DataFormula": "(1 + [Level]) * 5000",
-      "CostFormula":"(1 + [Level]) * 500",
+      "CostFormula": "(1 + [Level]) * 500",
       "Unlocks": {
         "1": [
           "asteroid-miner"
@@ -629,14 +1254,17 @@
     "Payload": {
       "UniqueID": "tech-gravitational-surveyor",
       "Name": "Gravitational Surveyor",
-      "Description": "Research into surveying gravitational anomalies",
-      "Category": "tech-category-designs",
+      "Description": "Surveying gravitational anomalies to find jump points. Unlocks the Gravitational Surveyor and opens JumpPoint Stabilization. Needs Gravitic Theory.",
+      "Category": "tech-category-sensors",
       "MaxLevel": 1,
       "DataFormula": "(1 + [Level]) * 5000",
-      "CostFormula":"(1 + [Level]) * 500",
+      "CostFormula": "(1 + [Level]) * 500",
       "Unlocks": {
         "1": [
-          "gravitational-surveyor"
+          "gravitational-surveyor",
+          "tech-jumppoint-stabilization",
+          "magnet-coil",
+          "advanced-control-unit"
         ]
       }
     }
@@ -646,8 +1274,8 @@
     "Payload": {
       "UniqueID": "tech-panel-efficiency",
       "Name": "Solar Panel Efficiency",
-      "Description": "Improves the base absorption efficiency of solar panels",
-      "Category": "tech-category-power-propulsion",
+      "Description": "Improves the base absorption efficiency of solar panels. Feeds the Solar Array and the Solar Farm. Needs Electrical Engineering.",
+      "Category": "tech-category-power",
       "MaxLevel": 25,
       "DataFormula": "12.0 + [Level] * 3.0",
       "CostFormula": "(1 + [Level]) * 500"
@@ -658,8 +1286,8 @@
     "Payload": {
       "UniqueID": "tech-panel-bandwidth",
       "Name": "Solar Panel Bandwidth",
-      "Description": "Increases the maximum tunable bandwidth for solar panels",
-      "Category": "tech-category-power-propulsion",
+      "Description": "Increases the maximum tunable bandwidth of solar panels. Feeds the Solar Array and the Solar Farm. Needs Electrical Engineering.",
+      "Category": "tech-category-power",
       "MaxLevel": 10,
       "DataFormula": "200 + [Level] * 100",
       "CostFormula": "(1 + [Level]) * 500"
@@ -670,12 +1298,928 @@
     "Payload": {
       "UniqueID": "tech-panel-density",
       "Name": "Solar Panel Density",
-      "Description": "Reduces the mass per square meter of solar panels",
-      "Category": "tech-category-power-propulsion",
+      "Description": "Reduces the mass per square metre of solar panels. Feeds the Solar Array and the Solar Farm. Needs Electrical Engineering.",
+      "Category": "tech-category-power",
       "MaxLevel": 10,
       "DataFormula": "0.2 - [Level] * 0.01",
       "CostFormula": "(1 + [Level]) * 500"
     }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-early-nuclear-power",
+      "Name": "Nuclear Power",
+      "Description": "Fission reactors, steam turbine reactors and RTGs. Needs Nuclear Theory. Leads on to directed energy and to Reactor Power Conversion.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "steam-turbine-reactor",
+          "rtg",
+          "fissile-fuels",
+          "scntr-engine",
+          "ntp",
+          "tech-early-directed-energy",
+          "tech-fission-power-plant",
+          "tech-reactor-power-density",
+          "tech-power-conversion",
+          "superalloy"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-early-directed-energy",
+      "Name": "Directed Energy",
+      "Description": "Lasers and the beam fire control that aims them.",
+      "Category": "tech-category-missiles-kinetic-weapons",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2500",
+      "Unlocks": {
+        "1": [
+          "laser-weapon",
+          "beam-fire-control",
+          "tech-laser-warheads",
+          "advanced-control-unit"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-early-warp-drive",
+      "Name": "Alcubierre Warp Drive",
+      "Description": "The Alcubierre Warp Drive and the research lines that improve it: bubble creation and sustain costs, then gravitational coupling, bleed, miniaturization and collapse efficiency. Needs Spacetime Metric Theory.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 5000",
+      "Unlocks": {
+        "1": [
+          "alcubierre-warp-drive",
+          "tech-alcubierre-bubble-creation-cost",
+          "tech-alcubierre-sustain-cost",
+          "tech-jump-drive",
+          "magnet-coil",
+          "advanced-control-unit"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-jump-drive",
+      "Name": "Jump Drive",
+      "Description": "The Jump Drive: warp brings a ship to a jump point, the jump drive takes it through. Energy hungry, and sized to the hull it jumps. Needs Alcubierre Warp Drive. Cost is a placeholder, Tweaker to tune.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 6000",
+      "Unlocks": {
+        "1": [
+          "jump-drive",
+          "magnet-coil",
+          "advanced-control-unit"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-fusion-power",
+      "Name": "Fusion Power",
+      "Description": "Magnetically confined deuterium-lithium fusion: opens the Fusion Reactor, a large ship plant with its fuel built in, and Deuterium-Lithium Fusion Fuel. Needs Reactor Power Density level 4 or Plasma Drive Technology.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 20000",
+      "Unlocks": {
+        "1": [
+          "fusion-reactor",
+          "fusion-fuel",
+          "magnet-coil",
+          "advanced-control-unit",
+          "superalloy"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-casimir-lattice",
+      "Name": "Casimir Lattices",
+      "Description": "Stacks of zero-g crystal plates held nanometres apart by tungsten and rare-earth frames, each gap a Casimir cavity: opens Casimir Lattice, made only in orbit. The Superluminal Warp Drive is built from it. Needs Zero-G Crystal Growth.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 12000",
+      "Unlocks": {
+        "1": [
+          "casimir-lattice"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-superluminal-metric-theory",
+      "Name": "Superluminal Metric Theory",
+      "Description": "Warp metrics whose bubble outruns light. They need a wall of negative energy density, which only Casimir-type structures give. Opens Superluminal Warp Drive research. Needs Alcubierre Sustain Cost level 6.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 40000",
+      "Unlocks": {
+        "1": [
+          "tech-ftl-warp-drive"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ftl-warp-drive",
+      "Name": "Superluminal Warp Drive",
+      "Description": "The Superluminal Warp Drive, a large drive walled with Casimir Lattice that can pass light speed, and its research lines: field efficiency and exotic wall density. It has no gravitational coupling, so it does not slow uphill. Needs Superluminal Metric Theory; building it needs Casimir Lattice.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 30000",
+      "Unlocks": {
+        "1": [
+          "ftl-warp-drive",
+          "tech-ftl-field-efficiency",
+          "tech-ftl-exotic-wall-density",
+          "magnet-coil",
+          "advanced-control-unit",
+          "carbon-fibre"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ftl-field-efficiency",
+      "Name": "Superluminal Field Efficiency",
+      "Description": "Cuts the energy the Superluminal Warp Drive needs to create and to sustain its bubble: 15% less each level. Needs Superluminal Warp Drive.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 10,
+      "DataFormula": "Pow(0.85, [Level])",
+      "CostFormula": "5000 + [Level] * 2500"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ftl-exotic-wall-density",
+      "Name": "Superluminal Exotic Wall Density",
+      "Description": "Denser negative-energy walls give the Superluminal Warp Drive more power per tonne: +20% a level, to x3. Needs Superluminal Warp Drive.",
+      "Category": "tech-category-power-propulsion",
+      "MaxLevel": 10,
+      "DataFormula": "1 + [Level] * 0.2",
+      "CostFormula": "5000 + [Level] * 2500"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-thermal-efficiency",
+      "Name": "Thermal Plant Efficiency",
+      "Description": "Better boilers, turbines and heat recovery. The share of fuel heat a thermal plant, methalox turbine or fission plant turns into electricity: 33% at level 0, +3 points a level. Simple-cycle plants stop at 45% (fission plants always do); Combined Cycle lifts the cap to 60%. New plant designs pick up the level; built plants keep the efficiency they were designed with. Needs Electrical Engineering.",
+      "Category": "tech-category-power",
+      "MaxLevel": 9,
+      "DataFormula": "0.33 + [Level] * 0.03",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "4": [
+          "tech-combined-cycle"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-combined-cycle",
+      "Name": "Combined Cycle",
+      "Description": "A steam cycle on the gas turbine's exhaust. Raises the thermal plant efficiency cap from 45% to 60% (methalox turbines to 55%). Opened by Thermal Plant Efficiency level 4, where simple-cycle plants reach the 45% cap.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "4000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-fission-power-plant",
+      "Name": "Fission Power Plant",
+      "Description": "Grid-scale fission: a reactor and turbine hall for a colony. Unlocks the fission power plant. Needs Nuclear Power.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "3000",
+      "Unlocks": {
+        "1": [
+          "fission-plant"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-reactor-power-density",
+      "Name": "Reactor Power Density",
+      "Description": "Hotter cores and better fuel. Multiplies a ship reactor's heat per kg of fuel (and so its output and fuel burn): x1 at level 0, +0.25 a level. New reactor designs pick up the level.",
+      "Category": "tech-category-power",
+      "MaxLevel": 10,
+      "DataFormula": "1 + [Level] * 0.25",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "4": [
+          "tech-fusion-power"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-power-conversion",
+      "Name": "Reactor Power Conversion",
+      "Description": "Brayton and Stirling conversion for ship reactors: the share of reactor heat turned into electricity, 30% at level 0, +1.5 points a level. The steam turbine reactor uses this value; its core runs hot enough that a 2 tonne plant still gives 15 kW at level 0.",
+      "Category": "tech-category-power",
+      "MaxLevel": 10,
+      "DataFormula": "0.30 + [Level] * 0.015",
+      "CostFormula": "(1 + [Level]) * 1000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-grid-distribution",
+      "Name": "Grid Distribution",
+      "Description": "Better transformers and lines. The share of generated power a colony grid delivers: 92% at level 0, +0.75 points a level, to 98%. Applies to every colony at once. Needs Electrical Engineering.",
+      "Category": "tech-category-power",
+      "MaxLevel": 8,
+      "DataFormula": "0.92 + [Level] * 0.0075",
+      "CostFormula": "(1 + [Level]) * 500"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-industrial-energy-efficiency",
+      "Name": "Industrial Energy Efficiency",
+      "Description": "Efficient motors, furnaces and heat recovery. Multiplies the build energy every industry point spends (refining, fabrication and assembly): x1 at level 0, -5% a level, to x0.6. Applies to running jobs at once; a design's listed build energy stays the level 0 figure. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 8,
+      "DataFormula": "1 - [Level] * 0.05",
+      "CostFormula": "(1 + [Level]) * 1000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-composite-materials",
+      "Name": "Composite Materials",
+      "Description": "High-strength fibre composites for light structures. Unlocks Carbon Fibre, which is refined from hydrocarbons and used for fuel tank shells, and opens Composite Armour. Heat shields and shells of drop pods packed for a world with air weigh a fifth less. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "carbon-fibre",
+          "tech-composite-armour"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-armour-steel",
+      "Name": "Armour Steel",
+      "Description": "Quenched and tempered armour plate: opens Armour Steel and the armour rolled from it, twice as strong as stainless steel for its thickness. Ground vehicles need it for hulls of armour steel and hard steel. Needs Industrial Base.",
+      "Category": "tech-category-defensive-systems",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "armour-steel",
+          "armour-steel-armor"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-composite-armour",
+      "Name": "Composite Armour",
+      "Description": "Hull plate laid up from carbon fibre: opens Composite armour, the strongest for its mass, but its resin softens early in heat. Ground vehicles and aircraft can have hulls of it too. Needs Composite Materials.",
+      "Category": "tech-category-defensive-systems",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "carbon-fibre-armor",
+          "tech-ceramic-armour"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ceramic-armour",
+      "Name": "Ceramic Armour",
+      "Description": "Sintered alumina tiles: opens Alumina Ceramic and the armour made of it, the best against lasers and for braking in an atmosphere. Ground vehicles can have hulls of it too. Needs Composite Armour.",
+      "Category": "tech-category-defensive-systems",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {
+        "1": [
+          "ceramic",
+          "ceramic-armor"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-cryogenic-steel-alloys",
+      "Name": "Cryogenic Steel Alloys",
+      "Description": "Cold-worked austenitic stainless steels that stay tough at cryogenic temperatures. Stainless steel fuel tank shells: strength 900 MPa at level 0, +100 MPa a level, to 1,300 MPa; minimum gauge 4.0 mm at level 0, then 3.8, 3.6, 3.3 and 3.0 mm. Applies to tanks designed after the research. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 4,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1000"
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-construction-automation",
+      "Name": "Construction Automation",
+      "Description": "Assembly robots, powered tools and machine-guided fitting. Multiplies the crew a ship's construction bay needs: x1 at level 0, x0.85 a level, to about x0.27 at level 8. Applies to bays designed after the research; existing designs keep their crew. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 8,
+      "DataFormula": "Pow(0.85, [Level])",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "tech-construction-bay"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-construction-bay",
+      "Name": "Construction Bay",
+      "Description": "A crew-served module for a colony ship that can install buildings on a new world. Unlocks the Construction Bay. Needs Construction Automation level 1.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 500",
+      "Unlocks": {
+        "1": [
+          "ship-construction"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-fuel-cells",
+      "Name": "Fuel Cells",
+      "Description": "Hydrogen and methane fuel cells: non-nuclear ship power from tank propellant. Unlocks the fuel cell generator (about 60 W/kg, half a kilogram of propellant per kWh). Needs Electrical Engineering.",
+      "Category": "tech-category-power",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "1500",
+      "Unlocks": {
+        "1": [
+          "fuel-cell"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-salvage-operations",
+      "Name": "Salvage Operations",
+      "Description": "Stripping wrecks for their parts and materials. Unlocks the Salvage Module. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "500",
+      "Unlocks": {
+        "1": [
+          "salvage-module"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-advanced-recycling",
+      "Name": "Advanced Recycling",
+      "Description": "Hydrometallurgy, electronics stripping and rare-earth separation: opens the Advanced Recycler, which reclaims every scrap constituent with no residue and reprocesses Recycler Residue from the dumps. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 3000",
+      "Unlocks": {
+        "1": [
+          "advanced-recycler",
+          "advanced-recycling",
+          "scrap-reclamation",
+          "residue-reprocessing"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-precision-manufacturing",
+      "Name": "Precision Manufacturing",
+      "Description": "Clean halls, five-axis machining and electron-beam welding: opens the Precision Works, the specialist for pressure vessels and precision assemblies. A Factory makes both without it, slower. Also opens the Gas turbine for ground vehicles, and Legged Locomotion. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "precision-works",
+          "tech-legged-locomotion"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-agronomy",
+      "Name": "Agronomy",
+      "Description": "Soil chemistry and stacked growing: opens fertiliser (from hydrocarbons, from waste-water biosolids, or leached from regolith), the Hydroponics Hall and the Bio-lab. Needs Life Sciences.",
+      "Category": "tech-category-biology-genetics",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "fertiliser",
+          "fertiliser-leaching",
+          "hydroponics",
+          "bio-lab"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-munitions-production",
+      "Name": "Munitions Production",
+      "Description": "Safe bulk handling of high explosive: opens explosives and the Munitions Plant. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
+          "explosives",
+          "munitions-plant"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-orbital-industry",
+      "Name": "Orbital Industry",
+      "Description": "Workshops that hang in orbit over a colony with a Spaceport: opens the Zero-G Module and Zero-G Alloy. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {
+        "1": [
+          "zero-g-module",
+          "zero-g-alloy",
+          "tech-orbital-drydock",
+          "tech-zero-g-armor",
+          "tech-zero-g-crystals",
+          "carbon-fibre"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-orbital-drydock",
+      "Name": "Orbital Drydock",
+      "Description": "A slip in orbit builds hulls far too heavy for one on the ground, and needs no launch pad: opens the Orbital Drydock. Needs Orbital Industry.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 5000",
+      "Unlocks": {
+        "1": [
+          "orbital-drydock",
+          "carbon-fibre",
+          "zero-g-alloy"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-zero-g-armor",
+      "Name": "Zero-G Armour",
+      "Description": "Rolling and welding Zero-G Alloy into hull plate: opens Zero-G Alloy armour. Needs Orbital Industry.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {
+        "1": [
+          "zero-g-armor"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-zero-g-crystals",
+      "Name": "Zero-G Crystal Growth",
+      "Description": "Slow growth of large flawless crystals without convection: opens Zero-G Crystal. Needs Orbital Industry.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 3000",
+      "Unlocks": {
+        "1": [
+          "zero-g-crystal",
+          "tech-lab-instruments",
+          "tech-casimir-lattice"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-lab-instruments",
+      "Name": "Laboratory Instruments",
+      "Description": "Detectors and optics cut from zero-g crystal: opens Zero-G Optics and the Laboratory Instruments made with them, which labs use up for 20 % more research points. Needs Zero-G Crystal Growth.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 3000",
+      "Unlocks": {
+        "1": [
+          "zero-g-optics",
+          "lab-instruments"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-construction-yards",
+      "Name": "Construction Yards",
+      "Description": "Standing yards with their own batching plant: opens the Construction Yard, the specialist for installations and Concrete. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "construction-yard"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-diameter",
+      "Name": "Wider Hulls",
+      "Description": "Tooling and jigs to roll hull sections of greater diameter: 9 m to begin with, 3 m more with each level. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 7,
+      "DataFormula": "9 + 3 * [Level]",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-shapes",
+      "Name": "Shaped Hulls",
+      "Description": "Hull sections that are not straight tubes. Opens the Hull Adapter, which joins sections of different widths, and Hull Nodes, Hull Ports and Curved Hulls. Needs Industrial Base.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1000",
+      "Unlocks": {
+        "1": [
+          "hull-taper",
+          "tech-hull-nodes",
+          "tech-hull-ports",
+          "tech-hull-bends"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-nodes",
+      "Name": "Hull Nodes",
+      "Description": "Sections that others join on six sides, for cross-shaped ships and stations. Opens the Hull Node. Needs Shaped Hulls.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2500",
+      "Unlocks": {
+        "1": [
+          "hull-node"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-ports",
+      "Name": "Hull Ports",
+      "Description": "Openings cut and braced in the side of a hull, so another can branch off at a right angle. Opens the Hull Port, in any width up to the widest hull, and Spherical Hulls. Needs Shaped Hulls.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
+          "hull-port",
+          "tech-hull-spheres"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-bends",
+      "Name": "Curved Hulls",
+      "Description": "Hull rolled along a curve. Opens the Curved Hull, which turns by up to 90 degrees, for rings and swept arms. Needs Shaped Hulls.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 2000",
+      "Unlocks": {
+        "1": [
+          "hull-bend"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-spheres",
+      "Name": "Spherical Hulls",
+      "Description": "Hulls curved both ways, up to twice as wide as a straight one. Opens the Hull Sphere, and Disk Hulls. Needs Hull Ports.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 3000",
+      "Unlocks": {
+        "1": [
+          "hull-sphere",
+          "tech-hull-disks"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-hull-disks",
+      "Name": "Disk Hulls",
+      "Description": "Great flat hulls, up to three times as wide as a straight one, for the cores of stations. Opens the Hull Disk. Needs Spherical Hulls.",
+      "Category": "tech-category-construction-production",
+      "MaxLevel": 1,
+      "DataFormula": "1",
+      "CostFormula": "(1 + [Level]) * 5000",
+      "Unlocks": {
+        "1": [
+          "hull-disk"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-field-medicine",
+      "Name": "Field Medicine",
+      "Description": "Better dressings, blood and surgery near the front. A medical kit and a field hospital look after 20 % more people at each level.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 5,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-field-repair",
+      "Name": "Field Repair",
+      "Description": "Portable tools, spare parts and diagnosis. A field toolkit and a recovery rig look after 20 % more vehicles at each level.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 5,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ground-optics",
+      "Name": "Battlefield Optics",
+      "Description": "Better glass, coatings and image processing. What field glasses, periscopes, scout optics and cameras add to plain eyes grows by 10 % at each level.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 5,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-ground-obscurants",
+      "Name": "Battlefield Smoke",
+      "Description": "Smoke that hangs thicker for its weight. Smoke grenades and dischargers lay 15 % more of it at each level.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 5,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-heavy-ordnance",
+      "Name": "Heavy Ordnance",
+      "Description": "Guns too large for a soldier, and the vehicles that carry them. Level 1 opens guns over 20 mm and tracks for heavy vehicles, level 2 guns over 57 mm: tank cannon and howitzers. Leads on to High Explosives and Guidance Tech. Needs Industrial Base.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 2,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
+          "tech-high-explosives",
+          "tech-guidance"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-atmospheric-flight",
+      "Name": "Atmospheric Flight",
+      "Description": "Aircraft for ground forces. Level 1 opens wings, propellers, rotors, turboshaft and jet engines, jet exhausts, bomb racks and rocket pods, level 2 afterburners. Leads on to Vectored Lift and Flapping-wing Flight. Needs Industrial Base.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 2,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
+          "tech-vectored-lift",
+          "tech-flapping-flight"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-vectored-lift",
+      "Name": "Vectored Lift",
+      "Description": "Fans in ducts that tilt, down to hover and back to fly ahead, and the controls that keep them steady in between. Opens Ducted-fan pods in the ground unit designer. Needs Atmospheric Flight.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 1,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-legged-locomotion",
+      "Name": "Legged Locomotion",
+      "Description": "Joints, drives and balance for machines of many tonnes that walk. Opens Walker legs in the ground unit designer. Needs Precision Manufacturing.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 1,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-flapping-flight",
+      "Name": "Flapping-wing Flight",
+      "Description": "Slender ribbed wings that beat, twist and fold faster than the eye follows, and the joints that stand it. Opens Ornithopter wings in the ground unit designer. Needs Atmospheric Flight.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 1,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 4000",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-crew-drill",
+      "Name": "Crew Drill",
+      "Description": "Simulators and gunnery practice. The guns of a vehicle or aircraft fire 4 % more aimed rounds at each level of it.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 5,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {}
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-powered-exoskeleton",
+      "Name": "Powered Exoskeletons",
+      "Description": "An open frame with servos and a battery that carries a heavy weapon and plates for the soldier in it. Opens Power Armour in the ground unit designer, with the open frame, light servos, light plates and a light weapon mount. Leads on to Power Armour. Needs Industrial Base.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 1,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 1500",
+      "Unlocks": {
+        "1": [
+          "tech-power-armour"
+        ]
+      }
+    }
+  },
+  {
+    "Type": "Tech",
+    "Payload": {
+      "UniqueID": "tech-power-armour",
+      "Name": "Power Armour",
+      "Description": "A closed suit round the soldier. Level 1 opens the closed frame, heavy servos, a heavy battery and life support for a vacuum and bad air, level 2 compact fuel cells, synthetic muscle and shells over 120 % of the usual thickness, level 3 the heavy weapon mount and shells over 160 %. Its shells are of armour steel, composite or ceramic, once those are known. Needs Powered Exoskeletons.",
+      "Category": "tech-category-ground-combat",
+      "MaxLevel": 3,
+      "DataFormula": "[Level]",
+      "CostFormula": "(1 + [Level]) * 3000",
+      "Unlocks": {}
+    }
   }
-  
 ]

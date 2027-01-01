@@ -6,8 +6,13 @@ namespace Pulsar4X.Ships
 {
     public class LaunchPad
     {
+        /// <summary>The pad's rating, kg: what it lifts off Earth. What it lifts off its own body is <see cref="SurfaceLimits.Pad_kg"/>.</summary>
         [JsonProperty]
         public long MaxTonnage { get; set; }
+
+        /// <summary>The delta-v its Spaceport is rated for, m/s (<see cref="SurfaceLimits.Reaches"/>). 0 for no limit.</summary>
+        [JsonProperty]
+        public double RatedDv_mps { get; set; }
 
         [JsonProperty]
         public string? ShipDesignId { get; set; }
@@ -23,6 +28,21 @@ namespace Pulsar4X.Ships
 
         [JsonProperty]
         public bool ReadyToLaunch { get; set; }
+
+        /// <summary>
+        /// Cargo id of the propellant this pad burns, from its Spaceport design. Null in a save
+        /// from before the choice: see <see cref="LaunchFuel"/>.
+        /// </summary>
+        [JsonProperty]
+        public string? LaunchFuelId { get; set; }
+
+        /// <summary>Cargo id of the propellant picked for this pad alone, over <see cref="LaunchFuelId"/>. Null until one is (<see cref="Pulsar4X.Storage.SpaceportFuel.SetPadFuel"/>).</summary>
+        [JsonProperty]
+        public string? PickedFuelId { get; set; }
+
+        /// <summary>The launch fuel, checked by <see cref="LaunchComplexAtb.NormalizeLaunchFuel"/>: rp-1 unless the id is an allowed propellant.</summary>
+        [JsonIgnore]
+        public string LaunchFuel => LaunchComplexAtb.NormalizeLaunchFuel(PickedFuelId ?? LaunchFuelId);
     }
 
     public class LaunchQueueEntry

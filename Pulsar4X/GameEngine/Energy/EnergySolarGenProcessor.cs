@@ -26,6 +26,10 @@ public class EnergyGenHotloopProcessor : IHotloopProcessor
         var entities = manager.GetAllEntitiesWithDataBlob<EnergyGenAbilityDB>();
         foreach (var entity in entities)
         {
+            // A ship destroyed earlier in this step keeps its datablobs until the next pulse;
+            // running it here would book an energy interrupt that fires after they are gone.
+            if (!entity.IsValid)
+                continue;
             ProcessEntity(entity, deltaSeconds);
         }
         return entities.Count;
@@ -33,7 +37,7 @@ public class EnergyGenHotloopProcessor : IHotloopProcessor
     
     public void ProcessEntity(Entity entity, int deltaSeconds)
     {
-        EnergyGenAbilityDB _energyGenDB = entity.GetDataBlob<EnergyGenAbilityDB>();
+        if (!entity.TryGetDataBlob<EnergyGenAbilityDB>(out var _energyGenDB)) throw new KeyNotFoundException(nameof(EnergyGenAbilityDB));
         _energyGenDB.MaxOutputFromSolar = ComputeSolarMax(entity);
 
         // Launch leaves Output at 0 and never books an energy interrupt. One call starts that chain.
@@ -51,24 +55,47 @@ public class EnergyGenHotloopProcessor : IHotloopProcessor
     
     private static double ComputeSolarMax(Entity entity)
     {
+        if (!entity.TryGetDataBlob<EnergyGenAbilityDB>(out var genDB)) throw new KeyNotFoundException(nameof(EnergyGenAbilityDB));
+        if (!entity.TryGetDataBlob<PositionDB>(out var position)) throw new KeyNotFoundException(nameof(PositionDB));
+        return SolarAt(entity.Manager!, position.AbsolutePosition, genDB.SolarPanels);
+    }
+
+    /// <summary>
+    /// Sets MaxOutputFromSolar from the panels installed now, when the entity has a position.
+    /// Used after a panel is installed or removed, so output does not wait for the hourly pass.
+    /// </summary>
+    internal static void RefreshSolar(Entity entity, EnergyGenAbilityDB genDB)
+    {
+        if (genDB.SolarPanels.Count == 0)
+        {
+            genDB.MaxOutputFromSolar = 0;
+            return;
+        }
+        if (entity.Manager != null && entity.TryGetDataBlob<PositionDB>(out var position))
+            genDB.MaxOutputFromSolar = SolarAt(entity.Manager, position.AbsolutePosition, genDB.SolarPanels);
+    }
+
+    /// <summary>
+    /// Total kW the panels absorb at this position from every emitter in the manager.
+    /// </summary>
+    internal static double SolarAt(EntityManager manager, Vector3 absolutePosition, IEnumerable<EnergySolarGenerationAtb> panels)
+    {
         double totalSolar = 0;
-        var genDB = entity.GetDataBlob<EnergyGenAbilityDB>();
+        var emitters = manager.GetAllEntitiesWithDataBlob<SensorProfileDB>();
 
-        var position = entity.GetDataBlob<PositionDB>();
-        var emitters = entity.Manager.GetAllEntitiesWithDataBlob<SensorProfileDB>();
-
-        foreach (var panelAtb in genDB.SolarPanels)
+        foreach (var panelAtb in panels)
         {
             double panelAbsorbed = 0;
             foreach (var star in emitters)
             {
-                var starProfile = star.GetDataBlob<SensorProfileDB>();
-                var starPos = star.GetDataBlob<PositionDB>();
-                double distance = Vector3.Distance(position.AbsolutePosition, starPos.AbsolutePosition);
+                if (!star.TryGetDataBlob<SensorProfileDB>(out var starProfile)) throw new KeyNotFoundException(nameof(SensorProfileDB));
+                if (!star.TryGetDataBlob<PositionDB>(out var starPos)) throw new KeyNotFoundException(nameof(PositionDB));
+                double distance = Vector3.Distance(absolutePosition, starPos.AbsolutePosition);
                 if (distance <= 0) continue;
 
-                var attenuated = SensorTools.AttenuatedForDistanceList(starProfile, distance, 0.1);
-                panelAbsorbed += AbsorbedPower(panelAtb, attenuated); // Reuse/adapt DetectonQuality
+                // Emissions are watts, so the flux is W/m² (ignore under 100 W/m²) and the panels' output is W: kW is / 1000.
+                var attenuated = SensorTools.AttenuatedForDistanceList(starProfile, distance, 100);
+                panelAbsorbed += AbsorbedPower(panelAtb, attenuated) * 0.001; // Reuse/adapt DetectonQuality
             }
             totalSolar += panelAbsorbed;
         }
@@ -81,8 +108,8 @@ public class EnergyGenHotloopProcessor : IHotloopProcessor
     /// and multiplies attenuated magnitude by efficiency for absorbed kW.
     /// </summary>
     /// <param name="panelAtb">The solar panel attribute with waveform and efficiencies.</param>
-    /// <param name="attenuatedSignal">Attenuated emissions from star (waveform to magnitude in kW).</param>
-    /// <returns>Total absorbed power in kW.</returns>
+    /// <param name="attenuatedSignal">Attenuated emissions from star (waveform to flux, W/m²).</param>
+    /// <returns>Total absorbed power in the flux's unit times m²: watts for W/m².</returns>
     public static double AbsorbedPower(EnergySolarGenerationAtb panelAtb, List<EMData> attenuatedEmissions)
     {
             double totalAbsorbed = 0.0;

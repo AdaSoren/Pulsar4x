@@ -28,9 +28,9 @@ namespace Pulsar4X.Client
 
         internal static ChangeCurrentOrbitWindow GetInstance(EntityState entity)
         {
-            if(!_uiState.TryGetUniqueWindow<ChangeCurrentOrbitWindow>(out var window))
+            if(!_uiState.WindowManager.TryGetUniqueWindow<ChangeCurrentOrbitWindow>(out var window))
             {
-                window = _uiState.AddUniqueWindow(new ChangeCurrentOrbitWindow(entity.Id, entity.StarSystemId!));
+                window = _uiState.WindowManager.AddUniqueWindow(new ChangeCurrentOrbitWindow(entity.Id, entity.StarSystemId!));
                 return window; // Entity is already set from ctor.
             }
 
@@ -69,26 +69,29 @@ namespace Pulsar4X.Client
             }
 
             string entityName = entity.GetView<NameView>()?.Name ?? "Unknown";
-            if (Window.Begin("Change Orbit: " + entityName, ref IsActive, _flags))
+            using (var w = Window.Scope("Change Orbit: " + entityName, ref IsActive, _flags))
             {
-                if (_orbitWidget == null && orbit.ParentId is int parentId
-                    && system.GetEntity(parentId) is { } parent)
+                if (w.Visible)
                 {
-                    double soi = parent.SoiRadiusM();
-                    _orbitWidget = new OrbitOrderIcon(
-                        new SnapshotPosition(_uiState, _systemId, parentId),
-                        double.IsInfinity(soi) ? 0 : soi,
-                        parent.GetView<MassVolumeView>()?.RadiusMetres ?? 0);
-                    _uiState.SelectedSysMapRender?.UIWidgets.Add(nameof(OrbitOrderIcon), _orbitWidget);
+                    if (_orbitWidget == null && orbit.ParentId is int parentId
+                        && system.GetEntity(parentId) is { } parent)
+                    {
+                        double soi = parent.SoiRadiusM();
+                        _orbitWidget = new OrbitOrderIcon(
+                            new SnapshotPosition(_uiState, _systemId, parentId),
+                            double.IsInfinity(soi) ? 0 : soi,
+                            parent.GetView<MassVolumeView>()?.RadiusMetres ?? 0);
+                        _uiState.SelectedSysMapRender?.UIWidgets.Add(nameof(OrbitOrderIcon), _orbitWidget);
+                    }
+
+                    if (_newtonUI.Display(thrust.DeltaVMps, thrust.ExhaustVelocityMps, thrust.FuelBurnRateKgPerSec, massVolume.MassKg) || _recalc)
+                        Calcs(orbit);
+
+                    if (ImGui.Button("Action Command"))
+                        ActionCmd(thrust, massVolume);
+            
                 }
-
-                if (_newtonUI.Display(thrust.DeltaVMps, thrust.ExhaustVelocityMps, thrust.FuelBurnRateKgPerSec, massVolume.MassKg) || _recalc)
-                    Calcs(orbit);
-
-                if (ImGui.Button("Action Command"))
-                    ActionCmd(thrust, massVolume);
             }
-            Window.End();
         }
 
         public override void OnSystemTickChange(DateTime newDate)
@@ -169,21 +172,21 @@ namespace Pulsar4X.Client
             float maxprogradeDV = (float)(maxDV - Math.Abs(_radialDV));
             float maxradialDV = (float)(maxDV - Math.Abs(_progradeDV));
 
-            if (ImGui.SliderFloat("Prograde DV", ref _progradeDV, -maxprogradeDV, maxprogradeDV))
+            if (DotSlider.SliderFloat("Prograde DV", ref _progradeDV, -maxprogradeDV, maxprogradeDV))
             {
                 Calcs(exhaustVelocity, currentMass);
                 changes = true;
             }
-            if (ImGui.SliderFloat("Radial DV", ref _radialDV, -maxradialDV, maxradialDV))
+            if (DotSlider.SliderFloat("Radial DV", ref _radialDV, -maxradialDV, maxradialDV))
             {
                 Calcs(exhaustVelocity, currentMass);
                 changes = true;
             }
 
-            ImGui.Text("Fuel to burn:" + Stringify.Mass(_fuelToBurn));
-            ImGui.Text("Burn time: " + (int)(fuelRate > 0 ? _fuelToBurn / fuelRate : 0) + " s");
-            ImGui.Text("DeltaV: " + Stringify.Distance(DeltaV.Length()) + "/s of " + Stringify.Distance(maxDV) + "/s");
-            ImGui.Text("Eccentricity: " + Eccentricity.ToString("g3"));
+            ImGui.TextUnformatted("Fuel to burn:" + Stringify.Mass(_fuelToBurn));
+            ImGui.TextUnformatted("Burn time: " + (int)(fuelRate > 0 ? _fuelToBurn / fuelRate : 0) + " s");
+            ImGui.TextUnformatted("DeltaV: " + Stringify.Distance(DeltaV.Length()) + "/s of " + Stringify.Distance(maxDV) + "/s");
+            ImGui.TextUnformatted("Eccentricity: " + Eccentricity.ToString("g3"));
             return changes;
         }
 
@@ -235,23 +238,23 @@ namespace Pulsar4X.Client
             bool changes = false;
             float maxprogradeDV = (float)(maxDV - Math.Abs(_radialDV));
 
-            if (ImGui.SliderFloat("Prograde DV", ref _progradeDV, -maxprogradeDV, maxprogradeDV))
+            if (DotSlider.SliderFloat("Prograde DV", ref _progradeDV, -maxprogradeDV, maxprogradeDV))
             {
                 Calcs(exhaustVelocity, currentMass);
                 changes = true;
             }
-            if (ImGui.SliderFloat("Radius", ref _rad, _minRad, _maxRad))
+            if (DotSlider.SliderFloat("Radius", ref _rad, _minRad, _maxRad))
             {
                 Calcs(exhaustVelocity, currentMass);
                 changes = true;
             }
 
-            ImGui.Text("Burn time: " + (int)(fuelRate > 0 ? _fuelToBurn / fuelRate : 0) + " s");
+            ImGui.TextUnformatted("Burn time: " + (int)(fuelRate > 0 ? _fuelToBurn / fuelRate : 0) + " s");
             if (DeltaV.Length() > maxDV)
-                ImGui.TextColored(new System.Numerics.Vector4(0.9f, 0, 0, 1), "DeltaV: " + Stringify.Distance(DeltaV.Length()) + "/s of " + Stringify.Distance(maxDV) + "/s");
+                PlainText.Colored(new System.Numerics.Vector4(0.9f, 0, 0, 1), "DeltaV: " + Stringify.Distance(DeltaV.Length()) + "/s of " + Stringify.Distance(maxDV) + "/s");
             else
-                ImGui.Text("DeltaV: " + Stringify.Distance(DeltaV.Length()) + "/s of " + Stringify.Distance(maxDV) + "/s");
-            ImGui.Text("Eccentricity: " + Eccentricity.ToString("g3"));
+                ImGui.TextUnformatted("DeltaV: " + Stringify.Distance(DeltaV.Length()) + "/s of " + Stringify.Distance(maxDV) + "/s");
+            ImGui.TextUnformatted("Eccentricity: " + Eccentricity.ToString("g3"));
             return changes;
         }
 

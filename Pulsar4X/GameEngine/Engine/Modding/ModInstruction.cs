@@ -22,7 +22,6 @@ namespace Pulsar4X.Modding
             Tech,
             TechCategory,
             Theme,
-            DamageResistance,
             PartMat,
             Species,
             System,
@@ -32,6 +31,19 @@ namespace Pulsar4X.Modding
             Faction,
             ComponentDesign,
             ShipDesign,
+            BootstrapDefaults,
+            NpcCompanyKit,
+            NpcCompanySettings,
+            AsteroidInterior,
+            BodyPlan,
+            GroundRound,
+            GroundComponent,
+            GroundDesign,
+            GroundGroup,
+            GroundCombatRules,
+            GroundFormation,
+            GroundStructure,
+            GroundKitTemplate,
         }
         public enum OperationType { Default, Remove }
         public enum CollectionOperationType { Add, Remove, Overwrite }
@@ -103,9 +115,6 @@ namespace Pulsar4X.Modding
                 case ModInstruction.DataType.Theme:
                     instruction.Data = jObject["Payload"].ToObject<ThemeBlueprint>();
                     break;
-                case ModInstruction.DataType.DamageResistance:
-                    instruction.Data = jObject["Payload"].ToObject<DamageResistBlueprint>();
-                    break;
                 case ModInstruction.DataType.PartMat:
                     instruction.Data = jObject["Payload"].ToObject<ParticleMaterialBlueprint>();
                     break;
@@ -132,6 +141,48 @@ namespace Pulsar4X.Modding
                     break;
                 case ModInstruction.DataType.ShipDesign:
                     instruction.Data = jObject["Payload"].ToObject<ShipDesignBlueprint>();
+                    break;
+                case ModInstruction.DataType.BootstrapDefaults:
+                    instruction.Data = jObject["Payload"].ToObject<BootstrapDefaultsBlueprint>();
+                    break;
+                case ModInstruction.DataType.NpcCompanyKit:
+                    instruction.Data = jObject["Payload"].ToObject<NpcCompanyKitBlueprint>();
+                    break;
+                case ModInstruction.DataType.NpcCompanySettings:
+                    instruction.Data = jObject["Payload"].ToObject<NpcCompanySettingsBlueprint>();
+                    break;
+                case ModInstruction.DataType.AsteroidInterior:
+                    instruction.Data = jObject["Payload"].ToObject<AsteroidInteriorBlueprint>();
+                    break;
+                case ModInstruction.DataType.BodyPlan:
+                    instruction.Data = jObject["Payload"].ToObject<BodyPlanBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundRound:
+                    instruction.Data = jObject["Payload"].ToObject<GroundRoundBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundComponent:
+                    instruction.Data = jObject["Payload"].ToObject<GroundComponentBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundDesign:
+                    instruction.Data = jObject["Payload"].ToObject<GroundDesignBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundGroup:
+                    instruction.Data = jObject["Payload"].ToObject<GroundGroupBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundFormation:
+                    instruction.Data = jObject["Payload"].ToObject<GroundFormationBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundStructure:
+                    instruction.Data = jObject["Payload"].ToObject<GroundStructureBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundKitTemplate:
+                    instruction.Data = jObject["Payload"].ToObject<GroundKitTemplateBlueprint>();
+                    break;
+                case ModInstruction.DataType.GroundCombatRules:
+                    instruction.Data = jObject["Payload"].ToObject<GroundCombatRulesBlueprint>();
+                    break;
+                default:
+                    // Left null for the loader to report with the mod and file it is reading.
                     break;
             }
 

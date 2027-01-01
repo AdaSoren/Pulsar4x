@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 
 namespace Pulsar4X.Api
 {
@@ -51,6 +52,59 @@ namespace Pulsar4X.Api
             return stringCount;
         }
 
+        /// <summary>Amounts from this size up are shortened by <see cref="Money(decimal, int, CultureInfo?)"/>.</summary>
+        public const decimal MoneyShortFrom = 1_000_000m;
+
+        static readonly string[] MoneySuffixes = { "M", "B", "T", "Q" };
+
+        /// <summary>
+        /// Money in the culture's currency format. Under a million it is exact with <paramref name="decimals"/>
+        /// places ("$12,345.00", or "$12,345" with 0). From a million up it is shortened to two places and a
+        /// suffix after the number: "$1.25M", "-$3.40B", "$7.00T", "$2.50Q" (quadrillion; larger stays in Q).
+        /// The culture places the sign and symbol, so "1,25M €" or "($3.40B)" where that is its pattern.
+        /// </summary>
+        public static string Money(decimal amount, int decimals = 2, CultureInfo? culture = null)
+        {
+            culture ??= CultureInfo.CurrentCulture;
+            if (Math.Abs(amount) < MoneyShortFrom)
+                return amount.ToString("C" + decimals, culture);
+
+            decimal scaled = amount / MoneyShortFrom;
+            int suffix = 0;
+            // Move up while the rounded figure would read 1,000 or more ("$1,000.00M" is "$1.00B").
+            while (suffix < MoneySuffixes.Length - 1 && Math.Abs(Math.Round(scaled, 2)) >= 1000m)
+            {
+                scaled /= 1000m;
+                suffix++;
+            }
+
+            string text = scaled.ToString("C2", culture);
+            int lastDigit = -1;
+            for (int i = text.Length - 1; i >= 0; i--)
+            {
+                if (char.IsDigit(text[i]))
+                {
+                    lastDigit = i;
+                    break;
+                }
+            }
+            return text.Insert(lastDigit + 1, MoneySuffixes[suffix]);
+        }
+
+        /// <summary><see cref="Money(decimal, int, CultureInfo?)"/> for a double; NaN, infinity and amounts
+        /// beyond decimal's range use the culture's plain currency format.</summary>
+        public static string Money(double amount, int decimals = 2, CultureInfo? culture = null)
+        {
+            if (double.IsNaN(amount) || double.IsInfinity(amount) || Math.Abs(amount) >= 7.9e28)
+                return amount.ToString("C" + decimals, culture ?? CultureInfo.CurrentCulture);
+            return Money((decimal)amount, decimals, culture);
+        }
+
+        /// <summary>The exact amount for a tooltip under a shortened <see cref="Money(decimal, int, CultureInfo?)"/>,
+        /// or empty when the amount was not shortened.</summary>
+        public static string MoneyExactTip(decimal amount, int decimals = 2, CultureInfo? culture = null)
+            => Math.Abs(amount) < MoneyShortFrom ? "" : amount.ToString("C" + decimals, culture ?? CultureInfo.CurrentCulture);
+
 
         /// <summary>
         /// Energy over time
@@ -60,6 +114,11 @@ namespace Pulsar4X.Api
         /// <returns></returns>
         public static string Power(double amountInKw, string format = "0.###")
         {
+            // A deficit takes the unit of its size: -151,960 kW is -151.96 MW, not -151959583 mW.
+            if (amountInKw < 0)
+                return "-" + Power(-amountInKw, format);
+            if (amountInKw == 0)
+                return "0 KW";
             string stringPower = "0 Kw";
             if (amountInKw >= 1e12)
             {
@@ -99,6 +158,21 @@ namespace Pulsar4X.Api
             else { stringPower = amountInKw.ToString(format) + " KW"; }
 
             return stringPower;
+        }
+
+        /// <summary>
+        /// Build energy, given in kWh, shown as kWh, MWh, GWh or TWh.
+        /// </summary>
+        public static string EnergyKwh(double amountInKwh, string format = "0.##")
+        {
+            double a = Math.Abs(amountInKwh);
+            if (a >= 1e9)
+                return (amountInKwh * 1e-9).ToString(format) + " TWh";
+            if (a >= 1e6)
+                return (amountInKwh * 1e-6).ToString(format) + " GWh";
+            if (a >= 1e3)
+                return (amountInKwh * 1e-3).ToString(format) + " MWh";
+            return amountInKwh.ToString(format) + " kWh";
         }
 
         /// <summary>
@@ -256,16 +330,27 @@ namespace Pulsar4X.Api
             return volLtr.ToString(format) + " Ltr";
         }
 
+        /// <summary>One astronomical unit in metres.</summary>
+        public const double AuMetres = 149597870700.0;
+
+        /// <summary>One light-second in metres.</summary>
+        public const double LightSecondMetres = 299792458.0;
+
         public static string Distance(double length_m,  string format = "#,0.###")
         {
 
             string stringDistance = "0 m";
             double abslen = Math.Abs(length_m);
             double len;
-            if (abslen > 149597870700.0 * 0.1)
+            if (abslen > AuMetres * 0.1)
             {
-                len = length_m / 149597870700.0;
+                len = length_m / AuMetres;
                 stringDistance = len.ToString(format) + " AU";
+            }
+            else if (abslen >= LightSecondMetres)
+            {
+                len = length_m / LightSecondMetres;
+                stringDistance = len.ToString(format) + " ls";
             }
             else if (abslen > 1.0e3)
             {
@@ -325,28 +410,17 @@ namespace Pulsar4X.Api
 
             return stringDistance;
         }
+        /// <summary>
+        /// A speed in m/s. From 0.1 c up it reads as a fraction of light speed ("0.88 c", "3.48 c");
+        /// below that in Km/s, and under 1 km/s in m/s. c is <see cref="LightSecondMetres"/> per second.
+        /// </summary>
         public static string Velocity(double velocity_m, string format = "0.##")
         {
-            string stringVelocity = " 0 m/s";
-            if (velocity_m > 1.0e9)
-            {
-                velocity_m = velocity_m * 1.0e-9;
-                stringVelocity = velocity_m.ToString(format) + " Gm/s";
-            }
-            else if (velocity_m > 1.0e6)
-            {
-                velocity_m = velocity_m * 1.0e-6;
-                stringVelocity = velocity_m.ToString(format) + " Mm/s";
-            }
-            else if (velocity_m > 1.0e3)
-            {
-                velocity_m = velocity_m * 1.0e-3;
-                stringVelocity = velocity_m.ToString(format) + " Km/s";
-            }
-
-            else { stringVelocity = velocity_m.ToString(format) + " m/s"; }
-
-            return stringVelocity;
+            if (velocity_m >= 0.1 * LightSecondMetres)
+                return (velocity_m / LightSecondMetres).ToString(format) + " c";
+            if (velocity_m > 1.0e3)
+                return (velocity_m * 1.0e-3).ToString(format) + " Km/s";
+            return velocity_m.ToString(format) + " m/s";
         }
 
 

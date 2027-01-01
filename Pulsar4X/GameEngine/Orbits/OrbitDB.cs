@@ -65,7 +65,7 @@ namespace Pulsar4X.Orbits
         /// True anomaly at <see cref="Epoch"/>. Warp leftover hyperbolas cannot
         /// reconstruct this from mean anomaly; drop-in copies it from the leftover Kepler.
         /// </summary>
-        public double TrueAnomalyAtEpoch { get; protected set; }
+        public double TrueAnomalyAtEpoch { get; protected set; } = double.NaN;
 
         /// <summary>
         /// reference time. Orbital parameters are stored relative to this reference.
@@ -79,7 +79,11 @@ namespace Pulsar4X.Orbits
 		[PublicAPI]
 		public double GravitationalParameter_m3S2 { get; protected set; }
 
-        public double SOI_m { get; protected set; } = double.MaxValue;
+        /// <summary>
+        /// This body's sphere, in metres. Same number as <see cref="EntityExtensions.GetSOI_m"/>.
+        /// The star, and an orbit that is not on an entity yet, are infinite.
+        /// </summary>
+        public double SOI_m => OwningEntity != null ? OwningEntity.GetSOI_m() : double.PositiveInfinity;
 
 
         /// <summary>
@@ -119,12 +123,42 @@ namespace Pulsar4X.Orbits
 
         internal Vector2 _position;
 
+        /// <summary>
+        /// On the slow (hourly) cadence: <see cref="OrbitUpdateSlowProcessor"/> refreshes it and the
+        /// 5-minute <see cref="OrbitProcessor"/> skips it. Not saved; <see cref="SlowOrbits.Classify"/>
+        /// sets it on the first orbit pass (new game, after a load, or for a replacement orbit).
+        /// </summary>
+        [JsonIgnore]
+        internal bool UpdateSlow;
+        [JsonIgnore]
+        internal bool SlowChecked;
+
         // Cached trigonometric values for performance
         private double _cachedCosLoAN;
         private double _cachedSinLoAN;
         private double _cachedCosIncl;
         private double _cachedSinIncl;
         private bool _trigCacheValid = false;
+
+        /// <summary>
+        /// The EnterSOI interrupt this orbit scheduled. Default means this orbit scheduled none,
+        /// so an interrupt left by a replaced orbit is ignored.
+        /// </summary>
+        [JsonProperty]
+        internal DateTime EntryDueAt;
+
+        /// <summary>The rescan interrupt. Default means this orbit scheduled none.</summary>
+        [JsonProperty]
+        internal DateTime EntryRescanAt;
+
+        /// <summary>
+        /// Position samples taken by the last entry scan. A band reject leaves this at zero.
+        /// </summary>
+        public static int SoiEntryPositionChecks;
+
+        internal bool EntryIsDue(DateTime at) => EntryDueAt != default && EntryDueAt == at;
+
+        internal bool RescanIsDue(DateTime at) => EntryRescanAt != default && EntryRescanAt == at;
 
         #region Construction Interface
 
@@ -138,19 +172,21 @@ namespace Pulsar4X.Orbits
         /// <param name="velocity_m">Velocity in meters.</param>
         public static OrbitDB FromVelocity(Entity parent, Entity entity, Vector3 velocity_m, DateTime atDateTime)
         {
-            var myMass = entity.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var myMass = massVolumeDB.MassDry;
 
             //var epoch1 = parent.Manager.ManagerSubpulses.StarSysDateTime; //getting epoch from here is incorrect as the local datetime doesn't change till after the subpulse.
 
             //var parentPos = OrbitProcessor.GetAbsolutePosition_AU(parent.GetDataBlob<OrbitDB>(), atDateTime); //need to use the parent position at the epoch
-            var posdb = entity.GetDataBlob<PositionDB>();
+            if (!entity.TryGetDataBlob<PositionDB>(out var posdb)) throw new KeyNotFoundException(nameof(PositionDB));
             posdb.SetParent(parent);
             var relativePos = posdb.RelativePosition;//entity.GetDataBlob<PositionDB>().AbsolutePosition_AU - parentPos;
             if (relativePos.Length() > parent.GetSOI_m())
                 throw new Exception("Entity not in target SOI");
 
             //var sgp = UniversalConstants.Science.GravitationalConstant * (myMass + parentMass) / 3.347928976e33;
-            var sgp_m = GeneralMath.StandardGravitationalParameter(myMass + parent.GetDataBlob<MassVolumeDB>().MassDry);
+            if (!parent.TryGetDataBlob<MassVolumeDB>(out var parentMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var sgp_m = GeneralMath.StandardGravitationalParameter(myMass + parentMassVolumeDB.MassDry);
             var ke_m = OrbitMath.KeplerFromPositionAndVelocity(sgp_m, relativePos, velocity_m, atDateTime);
 
 
@@ -160,8 +196,8 @@ namespace Pulsar4X.Orbits
             var d = (pos - relativePos).Length();
             if (d > 1)
             {
-                Event e = Event.Create(EventType.Opps, atDateTime, $"Positional difference of {Stringify.Distance(d)} when creating orbit from velocity", entity.FactionOwnerID, entity.Manager.ManagerID, entity.Id);
-                EventManager.Instance.Publish(e);
+                Event e = Event.Create(EventType.EngineError, atDateTime, $"Positional difference of {Stringify.Distance(d)} when creating orbit from velocity", entity.FactionOwnerID, entity.Manager.ManagerID, entity.Id);
+                entity.Manager?.Game.Events.Publish(e);
 
                 //other info:
                 var keta = Angle.ToDegrees(ke_m.TrueAnomalyAtEpoch);
@@ -210,6 +246,7 @@ namespace Pulsar4X.Orbits
         public static OrbitDB FromKeplerElements(Entity parent, double myMass, KeplerElements ke, DateTime atDateTime)
         {
 
+            if (!parent.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
             OrbitDB orbit = new OrbitDB(parent)
             {
                 SemiMajorAxis = ke.SemiMajorAxis,
@@ -221,7 +258,7 @@ namespace Pulsar4X.Orbits
                 TrueAnomalyAtEpoch = ke.TrueAnomalyAtEpoch,
                 Epoch = ke.Epoch != default ? ke.Epoch : atDateTime,
 
-                _parentMass = parent.GetDataBlob<MassVolumeDB>().MassDry,
+                _parentMass = massVolumeDB.MassDry,
                 _myMass = myMass
 
             };
@@ -232,71 +269,51 @@ namespace Pulsar4X.Orbits
         }
 
         /// <summary>
-        /// Circular orbit from position.
+        /// Circular orbit through the object's present position (see the overload that takes a position).
         /// </summary>
-        /// <param name="parent"></param>
-        /// <param name="obj"></param>
-        /// <param name="atDatetime"></param>
-        /// <returns></returns>
         public static OrbitDB FromPosition(Entity parent, Entity obj, DateTime atDatetime)
         {
-
-            var parpos = parent.GetDataBlob<PositionDB>();
-            var objPos = obj.GetDataBlob<PositionDB>();
+            if (!parent.TryGetDataBlob<PositionDB>(out var parpos)) throw new KeyNotFoundException(nameof(PositionDB));
+            if (!obj.TryGetDataBlob<PositionDB>(out var objPos)) throw new KeyNotFoundException(nameof(PositionDB));
             var ralpos = objPos.AbsolutePosition - parpos.AbsolutePosition;
-            var r = ralpos.Length();
-            var i = Math.Atan2(ralpos.Z, r);
-            var m0 = Math.Atan2(ralpos.Y, ralpos.X);
-            var orbit = new OrbitDB(parent)
-            {
-                SemiMajorAxis = r,
-                Eccentricity = 0,
-                Inclination = i,
-                LongitudeOfAscendingNode = 0,
-                ArgumentOfPeriapsis = 0,
-                MeanAnomalyAtEpoch = m0,
-                TrueAnomalyAtEpoch = m0,
-                Epoch = atDatetime,
-
-                _parentMass = parent.GetDataBlob<MassVolumeDB>().MassDry,
-                _myMass = obj.GetDataBlob<MassVolumeDB>().MassDry
-
-            };
-            orbit.IsStationary = false;
-            orbit.CalculateExtendedParameters();
-
-            return orbit;
+            if (!obj.TryGetDataBlob<MassVolumeDB>(out var objMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            return FromPosition(parent, ralpos, objMassVolumeDB.MassDry, atDatetime);
         }
 
         /// <summary>
-        /// Circular orbit from position.
+        /// Circular, prograde orbit through the position at <paramref name="atDatetime"/>. A position on the XY plane gets
+        /// an equatorial orbit. A position off it, at latitude φ, gets the least inclined orbit through it: inclination |φ|,
+        /// with the object at the orbit's highest (or lowest) point, its ascending node 90° behind (or ahead of) it.
         /// </summary>
         /// <param name="parent"></param>
-        /// <param name="objPos">ralitive to parent</param>
+        /// <param name="objPos">relative to parent</param>
         /// <param name="objMass"></param>
         /// <param name="atDatetime"></param>
-        /// <returns></returns>
         public static OrbitDB FromPosition(Entity parent, Vector3 objPos, double objMass, DateTime atDatetime)
         {
-
-            var parpos = parent.GetDataBlob<PositionDB>();
-
-
             var r = objPos.Length();
-            var i = Math.Atan2(objPos.Z, r);
-            var m0 = Math.Atan2(objPos.Y, objPos.X);
+            var longitude = Math.Atan2(objPos.Y, objPos.X);
+            double i = 0, node = 0, anomaly = longitude;
+            if (objPos.Z != 0 && r > 0)
+            {
+                double latitude = Math.Asin(Math.Clamp(objPos.Z / r, -1, 1));
+                i = Math.Abs(latitude);
+                node = latitude > 0 ? longitude - Math.PI / 2 : longitude + Math.PI / 2;
+                anomaly = latitude > 0 ? Math.PI / 2 : 3 * Math.PI / 2;
+            }
+            if (!parent.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
             var orbit = new OrbitDB(parent)
             {
                 SemiMajorAxis = r,
                 Eccentricity = 0,
                 Inclination = i,
-                LongitudeOfAscendingNode = 0,
+                LongitudeOfAscendingNode = node,
                 ArgumentOfPeriapsis = 0,
-                MeanAnomalyAtEpoch = m0,
-                TrueAnomalyAtEpoch = m0,
+                MeanAnomalyAtEpoch = anomaly,
+                TrueAnomalyAtEpoch = anomaly,
                 Epoch = atDatetime,
 
-                _parentMass = parent.GetDataBlob<MassVolumeDB>().MassDry,
+                _parentMass = massVolumeDB.MassDry,
                 _myMass = objMass
 
             };
@@ -519,8 +536,6 @@ namespace Pulsar4X.Orbits
             Apoapsis = EllipseMath.Apoapsis(Eccentricity, SemiMajorAxis);
             Periapsis = EllipseMath.Periapsis(Eccentricity, SemiMajorAxis);
 
-            SOI_m = OrbitMath.GetSOI(SemiMajorAxis, _myMass, _parentMass);
-
             // Cache trigonometric values for performance
             UpdateTrigCache();
         }
@@ -622,22 +637,33 @@ namespace Pulsar4X.Orbits
                 OwningEntity.RemoveDataBlob<WarpMovingDB>();
             }
 
-            if (OwningEntity.GetDataBlob<PositionDB>().Parent != Parent)
-                OwningEntity.GetDataBlob<PositionDB>().SetParent(Parent);
+            // A replacement orbit on a slow body: the position getter stops solving the old one.
+            // The next orbit pass classifies this instance (OrbitUpdateSlowDB) and relinks it.
+            if (OwningEntity.TryGetDataBlob<PositionDB>(out var exactPos)
+                && exactPos.ExactOrbit != null && exactPos.ExactOrbit != this)
+                exactPos.UnlinkExactOrbit();
 
-            if (Eccentricity >= 1)
+            if (!OwningEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            if (positionDB.Parent != Parent)
             {
-                var soiParent = OwningEntity.GetSOIParentEntity();
-                var soiRadius = OrbitMath.GetSOIRadius(soiParent.GetDataBlob<OrbitDB>());
-                if (soiRadius is not double.NaN)//radius will return nan if for example soiParent is the sun.
-                {
-                    var soiChangeAt = OrbitMath.TimeToRadius(this, soiRadius);
-                    OwningEntity.Manager.ManagerSubpulses.AddEntityInterupt(soiChangeAt, nameof(ChangeSOIProcessor), OwningEntity);
-                }
-                else//in this case we dont need to do a transition. might need to destroy it or something.
-                {
+                if (!OwningEntity.TryGetDataBlob<PositionDB>(out var owningEntityPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+                owningEntityPositionDB.SetParent(Parent);
+            }
 
-                }
+            // A system body's orbit is what cached transfer windows are built from.
+            if (OwningEntity.Manager is StarSystem bodySystem && bodySystem.Game != null
+                && OwningEntity.HasDataBlob<SystemBodyInfoDB>())
+                TransferWindowQuery.Invalidate(bodySystem.Game, bodySystem.ID);
+
+            // A hyperbola always leaves. A bound ellipse leaves only when its apoapsis
+            // crosses the parent's sphere. The star's sphere is infinite, so neither schedules.
+            if (TryParentSphere(out double soiRadius)
+                && (Eccentricity >= 1 || (Eccentricity < 1 && Apoapsis > soiRadius)))
+            {
+                var soiChangeAt = OrbitMath.TimeToRadius(this, soiRadius);
+                var now = OwningEntity.Manager.ManagerSubpulses.StarSysDateTime;
+                if (soiChangeAt >= now)
+                    OwningEntity.Manager.ManagerSubpulses.AddEntityInterupt(soiChangeAt, nameof(ChangeSOIProcessor), OwningEntity);
             }
 
             // SOI entry prediction for ships/projectiles (not system bodies)
@@ -648,128 +674,342 @@ namespace Pulsar4X.Orbits
         }
 
         /// <summary>
-        /// Scans the orbit for encounters with sibling child bodies and schedules
-        /// an EnterSOIProcessor interrupt at the predicted SOI crossing time.
+        /// The parent's sphere. False at the star, where the sphere is infinite.
         /// </summary>
-        private void ScheduleSOIEntry()
+        bool TryParentSphere(out double soiRadius)
         {
-            if (Parent == null || !Parent.HasDataBlob<OrbitDB>()) return;
-            var parentOrbit = Parent.GetDataBlob<OrbitDB>();
-            var siblings = parentOrbit.Children;
-            if (siblings.Count == 0) return;
+            soiRadius = 0;
+            var soiParent = OwningEntity?.GetSOIParentEntity();
+            if (soiParent == null)
+                return false;
+            soiRadius = soiParent.GetSOI_m();
+            return double.IsFinite(soiRadius) && soiRadius > 0;
+        }
 
-            // Determine scan window
-            double scanSeconds;
-            if (Eccentricity < 1)
-            {
-                // Elliptical: scan one orbital period, capped at 1 year
-                scanSeconds = Math.Min(OrbitalPeriod.TotalSeconds, 365.25 * 24 * 3600);
-            }
-            else
-            {
-                // Hyperbolic: scan until SOI exit (already scheduled above), capped at 1 year
-                var soiParent = OwningEntity.GetSOIParentEntity();
-                if (soiParent != null && soiParent.HasDataBlob<OrbitDB>())
-                {
-                    var soiRadius = OrbitMath.GetSOIRadius(soiParent.GetDataBlob<OrbitDB>());
-                    if (!double.IsNaN(soiRadius))
-                    {
-                        var soiExitTime = OrbitMath.TimeToRadius(this, soiRadius);
-                        scanSeconds = Math.Min((soiExitTime - Epoch).TotalSeconds, 365.25 * 24 * 3600);
-                    }
-                    else
-                    {
-                        scanSeconds = 365.25 * 24 * 3600;
-                    }
-                }
-                else
-                {
-                    scanSeconds = 365.25 * 24 * 3600;
-                }
-            }
+        /// <summary>
+        /// Scans the orbit for encounters with sibling bodies and schedules an
+        /// <see cref="EnterSOIProcessor"/> interrupt at the crossing. An empty scan
+        /// schedules <see cref="SoiEntryRescanProcessor"/> at the horizon instead of
+        /// deciding the ship never meets anyone.
+        /// </summary>
+        private void ScheduleSOIEntry() => ScheduleSOIEntryFrom(Epoch);
 
-            if (scanSeconds <= 0) return;
+        internal void ScheduleSOIEntryFrom(DateTime from)
+        {
+            SoiEntryPositionChecks = 0;
+            EntryDueAt = default;
+            EntryRescanAt = default;
+            if (Parent == null || !Parent.HasDataBlob<OrbitDB>() || OwningEntity?.Manager == null)
+                return;
+            if (!TryRadialBand(this, out double shipInner, out double shipOuter))
+                return;
 
-            int numSamples = 180;
-            double stepSeconds = scanSeconds / numSamples;
+            if (!Parent.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            var siblings = orbitDB.Children;
+            if (siblings.Count == 0)
+                return;
 
-            DateTime earliestCrossTime = DateTime.MaxValue;
-            DateTime tOutside = DateTime.MinValue;
-            DateTime tInside = DateTime.MinValue;
-            Entity? crossChild = null;
+            double shipSpeed = MaxOrbitalSpeed(this);
+            Entity? hitChild = null;
+            DateTime hitOutside = default;
+            DateTime hitInside = DateTime.MaxValue;
+            DateTime? rescanAt = null;
 
             foreach (var child in siblings)
             {
-                if (child == OwningEntity) continue;
-                if (!child.HasDataBlob<OrbitDB>() || !child.HasDataBlob<MassVolumeDB>()) continue;
+                if (child == OwningEntity)
+                    continue;
+                if (!child.HasDataBlob<OrbitDB>() || !child.HasDataBlob<MassVolumeDB>())
+                    continue;
+                // A sphere at or inside the body (Phobos) is not a frame change.
+                if (!child.HasExteriorSoi())
+                    continue;
+                double childSoi = child.GetSOI_m();
 
-                var childSOI = child.GetSOI_m();
-                if (childSOI <= 0 || double.IsInfinity(childSOI)) continue;
+                if (!child.TryGetDataBlob<OrbitDB>(out var childOrbit)) throw new KeyNotFoundException(nameof(OrbitDB));
+                if (!TryRadialBand(childOrbit, out double childInner, out double childOuter))
+                    continue;
+                // Distance from the parent is a necessary condition. Two comparisons,
+                // and no position sample, drops a sibling the ship can never reach.
+                if (shipInner > childOuter + childSoi || childInner - childSoi > shipOuter)
+                    continue;
 
-                var childOrbit = child.GetDataBlob<OrbitDB>();
+                DateTime horizon = ChildHorizon(childOrbit, from, out bool frameExit);
+                if (hitChild != null && horizon > hitInside)
+                    horizon = hitInside;
+                if (horizon <= from)
+                    continue;
 
-                // Determine initial state: if we're already inside this child's SOI at Epoch
-                // (e.g., we just exited it), don't treat it as an outside→inside transition.
-                var initShipPos = this.GetPosition(Epoch);
-                var initChildPos = childOrbit.GetPosition(Epoch);
-                bool wasOutside = (initShipPos - initChildPos).Length() >= childSOI;
-
-                for (int i = 1; i <= numSamples; i++)
+                bool truncated = false;
+                bool found = TryAdvanceToCrossing(
+                    childOrbit, childSoi, from, horizon, shipSpeed, MaxOrbitalSpeed(childOrbit),
+                    out DateTime outsideAt, out DateTime insideAt, ref truncated);
+                if (found && insideAt < hitInside)
                 {
-                    var sampleTime = Epoch + TimeSpan.FromSeconds(i * stepSeconds);
-                    var shipPos = this.GetPosition(sampleTime);
-                    var childPos = childOrbit.GetPosition(sampleTime);
-                    var dist = (shipPos - childPos).Length();
-
-                    if (dist < childSOI)
-                    {
-                        if (wasOutside)
-                        {
-                            // Genuine outside → inside transition
-                            tInside = sampleTime;
-                            tOutside = Epoch + TimeSpan.FromSeconds((i - 1) * stepSeconds);
-
-                            if (tInside < earliestCrossTime)
-                            {
-                                earliestCrossTime = tInside;
-                                crossChild = child;
-                            }
-                        }
-                        break;  // Found first crossing for this child, stop sampling
-                    }
-                    wasOutside = true;
+                    hitInside = insideAt;
+                    hitOutside = outsideAt;
+                    hitChild = child;
+                    rescanAt = null;
+                }
+                else if (!found && (truncated || !frameExit))
+                {
+                    DateTime at = truncated && outsideAt > from ? outsideAt : horizon;
+                    if (rescanAt == null || at < rescanAt)
+                        rescanAt = at;
                 }
             }
 
-            if (crossChild == null) return;
+            var manager = OwningEntity.Manager;
+            DateTime now = manager.ManagerSubpulses.StarSysDateTime;
+            if (hitChild != null)
+            {
+                DateTime cross = BisectEntry(hitChild, hitOutside, hitInside);
+                if (cross > now)
+                {
+                    EntryDueAt = cross;
+                    manager.ManagerSubpulses.AddEntityInterupt(cross, nameof(EnterSOIProcessor), OwningEntity);
+                }
+                return;
+            }
 
-            // Binary search to refine the crossing time
-            var childOrbitRef = crossChild.GetDataBlob<OrbitDB>();
-            var childSOIRef = crossChild.GetSOI_m();
-            DateTime lo = tOutside;
-            DateTime hi = tInside;
+            if (rescanAt is DateTime again && again > now && again > from)
+            {
+                EntryRescanAt = again;
+                manager.ManagerSubpulses.AddEntityInterupt(again, nameof(SoiEntryRescanProcessor), OwningEntity);
+            }
+        }
 
+        /// <summary>
+        /// Bound orbits sweep periapsis to apoapsis. A hyperbola sweeps from periapsis
+        /// out to the radius where this frame ends.
+        /// </summary>
+        static bool TryRadialBand(OrbitDB orbit, out double inner, out double outer)
+        {
+            inner = 0;
+            outer = 0;
+            double peri = orbit.Periapsis;
+            if (!(peri >= 0) || !double.IsFinite(peri))
+                return false;
+            if (orbit.Eccentricity < 1)
+            {
+                double apo = orbit.Apoapsis;
+                if (!double.IsFinite(apo) || apo < peri)
+                    return false;
+                inner = peri;
+                outer = apo;
+                return true;
+            }
+
+            inner = peri;
+            outer = LeaveRadius(orbit);
+            return outer > inner;
+        }
+
+        static double LeaveRadius(OrbitDB orbit)
+        {
+            var body = orbit.OwningEntity;
+            if (body == null)
+                return double.PositiveInfinity;
+            var parent = body.GetSOIParentEntity();
+            if (parent == null)
+                return double.PositiveInfinity;
+            double soi = parent.GetSOI_m();
+            if (!double.IsFinite(soi) || !(soi > 0))
+                return double.PositiveInfinity;
+            return soi;
+        }
+
+        /// <summary>Speed at periapsis. Nothing in the orbit is faster than this.</summary>
+        static double MaxOrbitalSpeed(OrbitDB orbit)
+        {
+            double mu = orbit.GravitationalParameter_m3S2;
+            double rp = orbit.Periapsis;
+            double a = orbit.SemiMajorAxis;
+            if (!(mu > 0) || !(rp > 1) || !double.IsFinite(a) || a == 0)
+                return 0;
+            double v2 = mu * (2.0 / rp - 1.0 / a);
+            if (!(v2 > 0) || !double.IsFinite(v2))
+                return 0;
+            return Math.Sqrt(v2);
+        }
+
+        /// <summary>
+        /// The earlier of the ship's frame change, one synodic period, and ten years.
+        /// <paramref name="frameExit"/> is set when that frame change is the one that won.
+        /// </summary>
+        DateTime ChildHorizon(OrbitDB childOrbit, DateTime from, out bool frameExit)
+        {
+            frameExit = false;
+            DateTime horizon = from.AddYears(10);
+            double leave = LeaveRadius(this);
+            if (double.IsFinite(leave) && (Eccentricity >= 1 || (double.IsFinite(Apoapsis) && Apoapsis > leave)))
+            {
+                try
+                {
+                    DateTime exit = OrbitMath.TimeToRadius(this, leave);
+                    if (exit > from && exit < horizon)
+                    {
+                        horizon = exit;
+                        frameExit = true;
+                    }
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                }
+            }
+
+            double synodic = SynodicSeconds(OrbitalPeriod.TotalSeconds, childOrbit.OrbitalPeriod.TotalSeconds);
+            if (double.IsFinite(synodic) && synodic > 60)
+            {
+                DateTime synEnd;
+                try
+                {
+                    synEnd = from.AddSeconds(synodic);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    synEnd = DateTime.MaxValue;
+                }
+                if (synEnd < horizon)
+                {
+                    horizon = synEnd;
+                    frameExit = false;
+                }
+            }
+
+            return horizon;
+        }
+
+        static double SynodicSeconds(double period1, double period2)
+        {
+            if (!(period1 > 0) || !(period2 > 0) || !double.IsFinite(period1) || !double.IsFinite(period2))
+                return double.PositiveInfinity;
+            if (period1 >= TimeSpan.MaxValue.TotalSeconds * 0.5 || period2 >= TimeSpan.MaxValue.TotalSeconds * 0.5)
+                return double.PositiveInfinity;
+            double difference = Math.Abs(1.0 / period1 - 1.0 / period2);
+            if (difference < 1e-30)
+                return double.PositiveInfinity;
+            return 1.0 / difference;
+        }
+
+        /// <summary>
+        /// Step by gap / (vShip + vChild). That step cannot jump a crossing.
+        /// The 60 s floor ignores a graze shorter than 60 s of relative travel:
+        /// at 15 km/s that is 900 km, against a sphere of hundreds of thousands of km.
+        /// </summary>
+        bool TryAdvanceToCrossing(
+            OrbitDB childOrbit, double childSoi, DateTime from, DateTime horizon,
+            double shipSpeed, double childSpeed,
+            out DateTime outsideAt, out DateTime insideAt, ref bool truncated)
+        {
+            outsideAt = from;
+            insideAt = from;
+            const int maxSteps = 20000;
+            const double floorSeconds = 60;
+            double vSum = shipSpeed + childSpeed;
+            DateTime t = from;
+            double gap = Gap(childOrbit, childSoi, t);
+            bool outside = gap > 0;
+            if (outside)
+                outsideAt = t;
+
+            for (int step = 0; step < maxSteps && t < horizon; step++)
+            {
+                double dt;
+                if (!(vSum > 1))
+                {
+                    if (gap > 0)
+                        return false;
+                    dt = floorSeconds;
+                }
+                else
+                {
+                    dt = Math.Abs(gap) / vSum;
+                    if (dt < floorSeconds)
+                        dt = floorSeconds;
+                }
+
+                double remain = (horizon - t).TotalSeconds;
+                if (dt > remain)
+                    dt = remain;
+                if (!(dt >= 1) || !double.IsFinite(dt))
+                    return false;
+
+                DateTime next;
+                try
+                {
+                    next = t.AddSeconds(dt);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return false;
+                }
+
+                double nextGap = Gap(childOrbit, childSoi, next);
+                if (!outside)
+                {
+                    if (nextGap > 0)
+                    {
+                        outside = true;
+                        outsideAt = next;
+                    }
+                }
+                else if (nextGap <= 0)
+                {
+                    insideAt = next;
+                    return true;
+                }
+                else
+                {
+                    outsideAt = next;
+                }
+
+                t = next;
+                gap = nextGap;
+            }
+
+            if (t < horizon)
+                truncated = true;
+            outsideAt = t;
+            return false;
+        }
+
+        double Gap(OrbitDB childOrbit, double childSoi, DateTime at)
+        {
+            SoiEntryPositionChecks += 2;
+            return (PositionAt(this, at) - PositionAt(childOrbit, at)).Length() - childSoi;
+        }
+
+        static Vector3 PositionAt(OrbitDB orbit, DateTime at)
+        {
+            try
+            {
+                return orbit.GetPosition(at);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return new Vector3(double.NaN, double.NaN, double.NaN);
+            }
+        }
+
+        DateTime BisectEntry(Entity child, DateTime outsideAt, DateTime insideAt)
+        {
+            if (!child.TryGetDataBlob<OrbitDB>(out var childOrbit)) throw new KeyNotFoundException(nameof(OrbitDB));
+            double childSoi = child.GetSOI_m();
+            DateTime lo = outsideAt;
+            DateTime hi = insideAt;
             for (int iter = 0; iter < 20; iter++)
             {
-                var midTicks = lo.Ticks / 2 + hi.Ticks / 2;
-                var mid = new DateTime(midTicks);
-                var shipPos = this.GetPosition(mid);
-                var childPos = childOrbitRef.GetPosition(mid);
-                var dist = (shipPos - childPos).Length();
-
-                if (dist < childSOIRef)
+                var mid = new DateTime(lo.Ticks / 2 + hi.Ticks / 2);
+                SoiEntryPositionChecks += 2;
+                double dist = (PositionAt(this, mid) - PositionAt(childOrbit, mid)).Length();
+                if (dist < childSoi)
                     hi = mid;
                 else
                     lo = mid;
             }
 
-            // Schedule slightly after the crossing so the entity is inside the SOI
-            var crossTime = hi;
-            var manager = OwningEntity.Manager;
-            if (crossTime > manager.ManagerSubpulses.StarSysDateTime)
-            {
-                manager.ManagerSubpulses.AddEntityInterupt(crossTime, nameof(EnterSOIProcessor), OwningEntity);
-            }
+            return hi;
         }
 
 
@@ -779,7 +1019,8 @@ namespace Pulsar4X.Orbits
 
         public void SensorUpdate(SensorInfoDB sensorInfo)
         {
-            UpdateFromSensorInfo(sensorInfo.DetectedEntity.GetDataBlob<OrbitDB>(), sensorInfo);
+            if (!sensorInfo.DetectedEntity.TryGetDataBlob<OrbitDB>(out var detectedEntityOrbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
+            UpdateFromSensorInfo(detectedEntityOrbitDB, sensorInfo);
         }
 
         OrbitDB(OrbitDB toCopy, SensorInfoDB sensorInfo, Entity parentEntity) : base(parentEntity)
@@ -794,8 +1035,8 @@ namespace Pulsar4X.Orbits
         void UpdateFromSensorInfo(OrbitDB actualDB, SensorInfoDB sensorInfo)
         {
             //var quality = sensorInfo.HighestDetectionQuality.detectedSignalQuality.Percent; //quality shouldn't affect positioning.
-            double signalBestMagnatude = sensorInfo.HighestDetectionQuality.SignalStrength_kW;
-            double signalNowMagnatude = sensorInfo.LatestDetectionQuality.SignalStrength_kW;
+            double signalBestMagnatude = sensorInfo.HighestDetectionQuality.SignalStrength_W;
+            double signalNowMagnatude = sensorInfo.LatestDetectionQuality.SignalStrength_W;
 
 
             SemiMajorAxis = actualDB.SemiMajorAxis;

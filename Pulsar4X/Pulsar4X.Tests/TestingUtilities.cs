@@ -1,6 +1,9 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using Pulsar4X.Engine;
 using Pulsar4X.Engine.Auth;
+using Pulsar4X.Engine.Factories;
 using Pulsar4X.Datablobs;
 using Pulsar4X.Modding;
 using Pulsar4X.Orbital;
@@ -47,12 +50,13 @@ namespace Pulsar4X.Tests
             return ent;
         }
 
-        internal static Game CreateTestUniverse(int numSystems, DateTime testTime, bool generateDefaultHumans = false)
+        internal static Game CreateTestUniverse(int numSystems, DateTime testTime)
         {
-            var gamesettings = new NewGameSettings { StartDateTime = testTime, MaxSystems = numSystems, DefaultSolStart = generateDefaultHumans, CreatePlayerFaction = false };
+            var gamesettings = new NewGameSettings { StartDateTime = testTime, MaxSystems = numSystems, DefaultSolStart = false, CreatePlayerFaction = false };
             ModLoader modLoader = new ModLoader();
             ModDataStore modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
             var game = new Game(gamesettings, modDataStore );
 
             var smAuthToken = new AuthenticationToken(game.SpaceMaster);
@@ -62,7 +66,8 @@ namespace Pulsar4X.Tests
             var starSystemFactory = new StarSystemFactory(game);
             for (int i = 0; i < numSystems; i++)
             {
-                game.Systems.Add(starSystemFactory.CreateSystem(game, $"System {i + 1}", 0));
+                // Seed 2: the PCG32 generation stream leaves seeds 0 and 1 without planets, and these tests need bodies.
+                game.Systems.Add(starSystemFactory.CreateSystem(game, $"System {i + 1}", 2));
             }
 
             // add a faction:
@@ -77,28 +82,25 @@ namespace Pulsar4X.Tests
             Entity greyAlienSpecies = SpeciesFactory.CreateSpeciesHuman(greyAlienFaction, game.GlobalManager);
 
             // Greys Name the Humans.
-            humanSpecies.GetDataBlob<NameDB>().SetName(greyAlienFaction.Id, "Stupid Terrans");
+            if (!humanSpecies.TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+            nameDB.SetName(greyAlienFaction.Id, "Stupid Terrans");
             // Humans name the Greys.
-            greyAlienSpecies.GetDataBlob<NameDB>().SetName(humanFaction.Id, "Space bugs");
+            if (!greyAlienSpecies.TryGetDataBlob<NameDB>(out var greyAlienSpeciesNameDB)) throw new KeyNotFoundException(nameof(NameDB));
+            greyAlienSpeciesNameDB.SetName(humanFaction.Id, "Space bugs");
             //TODO Expand the "Test Universe" to cover more datablobs and entities. And ships. Etc.
 
             // Set all test systems to Foreground so existing tests work without modification
             foreach (var system in game.Systems)
             {
-                system.SetActivityState(SystemActivityState.Foreground);
-            }
-
-            if (generateDefaultHumans)
-            {
-                DefaultStartFactory.DefaultHumans(game, "Humans");
+                system.SetActivityStateInternal(SystemActivityState.Foreground);
             }
 
             return game;
         }
 
-        internal static Game CreateTestUniverse(int numSystems, bool generateDefaultHumans = false)
+        internal static Game CreateTestUniverse(int numSystems)
         {
-            return CreateTestUniverse(numSystems, DateTime.Now, generateDefaultHumans);
+            return CreateTestUniverse(numSystems, DateTime.Now);
         }
     }
 
@@ -135,6 +137,7 @@ namespace Pulsar4X.Tests
             ModLoader modLoader = new ModLoader();
             ModDataStore modDataStore = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", modDataStore);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", modDataStore);
             Game = new Game(GameSettings, modDataStore);
 
             // add a faction:
@@ -149,22 +152,61 @@ namespace Pulsar4X.Tests
             GreyAlienSpecies = SpeciesFactory.CreateSpeciesHuman(GreyAlienFaction, Game.GlobalManager);
 
             // Greys Name the Humans.
-            HumanSpecies.GetDataBlob<NameDB>().SetName(GreyAlienFaction.Id, "Stupid Terrans");
+            if (!HumanSpecies.TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+            nameDB.SetName(GreyAlienFaction.Id, "Stupid Terrans");
             // Humans name the Greys.
-            GreyAlienSpecies.GetDataBlob<NameDB>().SetName(HumanFaction.Id, "Space bugs");
+            if (!GreyAlienSpecies.TryGetDataBlob<NameDB>(out var greyAlienSpeciesNameDB)) throw new KeyNotFoundException(nameof(NameDB));
+            greyAlienSpeciesNameDB.SetName(HumanFaction.Id, "Space bugs");
 
 
             StarSystemFactory starfac = new StarSystemFactory(Game);
             Sol = starfac.CreateSol(Game);
-            Sol.SetActivityState(SystemActivityState.Foreground);
+            Sol.SetActivityStateInternal(SystemActivityState.Foreground);
             Earth = NameLookup.GetFirstEntityWithName(Sol, "Earth"); //Sol.Entities[3]; //should be fourth entity created
              EarthColony = ColonyFactory.CreateColony(HumanFaction, HumanSpecies, Earth);
-             var humondatastore = HumanFaction.GetDataBlob<FactionInfoDB>().Data;
-            DefaultEngineDesign = DefaultStartFactory.DefaultThrusterDesign(HumanFaction, humondatastore);
-            DefaultWeaponDesign = DefaultStartFactory.DefaultSimpleLaser(HumanFaction, humondatastore);
-            DefaultShipDesign = DefaultStartFactory.DefaultShipDesign(HumanFaction, humondatastore);
+            if (!HumanFaction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            var humondatastore = factionInfoDB.Data;
+            foreach (var id in humondatastore.LockedComponentTemplates.Keys.ToList())
+                humondatastore.Unlock(id);
+            foreach (var uniqueId in humondatastore.LockedCargoGoods.GetAll().Values.Select(c => c.UniqueID).ToList())
+                humondatastore.Unlock(uniqueId);
+            foreach (var id in humondatastore.LockedTechs.Keys.ToList())
+                humondatastore.Unlock(id);
+            foreach (var id in humondatastore.LockedArmor.Keys.ToList())
+                humondatastore.Unlock(id);
 
-            Vector3 position = Earth.GetDataBlob<PositionDB>().AbsolutePosition;
+            var dropship = Game.StartingGameData.ShipDesigns["default-ship-design-dropship"];
+            var componentIds = new List<string>();
+            foreach (var component in dropship.Components)
+            {
+                if (!componentIds.Contains(component.Id))
+                    componentIds.Add(component.Id);
+            }
+            if (!componentIds.Contains("default-design-merlin"))
+                componentIds.Add("default-design-merlin");
+
+            ComponentDesigner.StartResearched = true;
+            try
+            {
+                foreach (var id in componentIds)
+                {
+                    var component = Game.StartingGameData.ComponentDesigns[id];
+                    ComponentDesignFromJson.Create(HumanFaction, humondatastore, component);
+                }
+
+                if (!HumanFaction.TryGetDataBlob<FactionInfoDB>(out var humanFactionFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+                var designs = humanFactionFactionInfoDB.ComponentDesigns;
+                DefaultEngineDesign = designs["default-design-merlin"];
+                DefaultWeaponDesign = designs["default-design-laser-weapon"];
+                DefaultShipDesign = ShipDesignFromJson.Create(HumanFaction, humondatastore, dropship);
+            }
+            finally
+            {
+                ComponentDesigner.StartResearched = false;
+            }
+
+            if (!Earth.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            Vector3 position = positionDB.AbsolutePosition;
             DefaultShip = ShipFactory.CreateShip(DefaultShipDesign, HumanFaction, position, Earth,  "Serial Peacemaker");
             Sol.SetDataBlob(DefaultShip.Id, new JumpPointDB());
         }

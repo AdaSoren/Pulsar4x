@@ -74,6 +74,75 @@ public sealed class InProcessAdapter : IGameClient
         return Task.FromResult(_server.SubmitCommand(Session, command));
     }
 
+    public TripPreview PreviewMove(int shipId, int bodyId, MoveOrderOptions? options = null)
+    {
+        if (!IsConnected)
+            return TripPreview.None("not connected");
+        return _server.PreviewMove(Session, shipId, bodyId, options);
+    }
+
+    public GoodAppraisal AppraiseGood(int colonyId, string cargoId, long quantity = 1)
+    {
+        if (!IsConnected)
+            return GoodAppraisal.None(cargoId ?? "", cargoId ?? "", quantity, "not connected");
+        return _server.AppraiseGood(Session, colonyId, cargoId, quantity);
+    }
+
+    public PriceIntelView GetPriceIntel(int colonyId)
+    {
+        if (!IsConnected)
+            return PriceIntelView.Locked(colonyId, "not connected");
+        return _server.GetPriceIntel(Session, colonyId);
+    }
+
+    public ProfitHintsView GetProfitHints(int colonyId)
+    {
+        if (!IsConnected)
+            return ProfitHintsView.Locked(colonyId, "not connected");
+        return _server.GetProfitHints(Session, colonyId);
+    }
+
+    public GoodInfoView? GetGoodInfo(string goodId, int? placeId)
+        => IsConnected ? _server.GetGoodInfo(Session, goodId, placeId) : null;
+
+    public TransferWindowTable PreviewTransferWindows(string systemId, int? originBodyId = null)
+    {
+        if (!IsConnected)
+            return TransferWindowTable.None(systemId ?? "", originBodyId ?? -1, "not connected");
+        return _server.PreviewTransferWindows(Session, systemId, originBodyId);
+    }
+
+    public DeltaVMapView PreviewDeltaVMap(string systemId)
+    {
+        if (!IsConnected)
+            return DeltaVMapView.None(systemId ?? "", "not connected");
+        return _server.PreviewDeltaVMap(Session, systemId);
+    }
+
+    public GroundForcesView GetGroundForces()
+        => IsConnected ? _server.GetGroundForces(Session) : GroundForcesView.None("not connected");
+
+    public GroundMarchForecast PreviewMarch(int armyId, int colonyId)
+        => IsConnected ? _server.PreviewMarch(Session, armyId, colonyId) : new GroundMarchForecast { Refusal = "Not connected." };
+
+    public GroundDesignStats PreviewGroundDesign(GroundDesignSpec design)
+        => IsConnected ? _server.PreviewGroundDesign(Session, design) : GroundDesignStats.None("not connected");
+
+    public GroundKitStats PreviewGroundKit(GroundKitSpec kit)
+        => IsConnected ? _server.PreviewGroundKit(Session, kit) : GroundKitStats.None("not connected");
+
+    public GroundClashView GetGroundClash(int battleId, int clash)
+        => IsConnected ? _server.GetGroundClash(Session, battleId, clash) : GroundClashView.None(battleId, clash, "not connected");
+
+    public GroundInteriorView GetGroundInterior(int colonyId)
+        => IsConnected ? _server.GetGroundInterior(Session, colonyId) : GroundInteriorView.None(colonyId, "not connected");
+
+    public GroundHitView ReplayGroundHit(int battleId, int clash, int hitEvent)
+        => IsConnected ? _server.ReplayGroundHit(Session, battleId, clash, hitEvent) : GroundHitView.None(battleId, clash, hitEvent, "not connected");
+
+    public ShipMapModel? GetShipModel(int shipId)
+        => IsConnected ? _server.GetShipModel(Session, shipId) : null;
+
     public Task SetSystemFocusAsync(string? systemId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -148,6 +217,7 @@ public sealed class InProcessAdapter : IGameClient
 
             case GameEventType.CommandersChanged:
                 if (evt.Commanders != null) _galaxy.SetCommanders(evt.Commanders);
+                if (evt.FreeAgents != null) _galaxy.SetFreeAgents(evt.FreeAgents);
                 return;
 
             case GameEventType.StancesChanged:
@@ -156,6 +226,10 @@ public sealed class InProcessAdapter : IGameClient
 
             case GameEventType.LogEvent:
                 if (evt.Log != null) _galaxy.AddLogEvents(evt.Log);
+                return;
+
+            case GameEventType.CommsChanged:
+                if (evt.Comms != null) _galaxy.Comms = evt.Comms;
                 return;
 
             case GameEventType.SystemRevealed:

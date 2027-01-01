@@ -26,13 +26,15 @@ public class ConstructionAtbTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
 
         var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
         var faction = FactionFactory.CreateBasicFaction(game, "Office", "OFF", 0);
-        var info = faction.GetDataBlob<FactionInfoDB>();
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
         info.Data.Unlock("local-construction");
         info.Data.Unlock("iron");
         info.Data.Unlock("aluminium");
+        info.Data.Unlock("titanium");
         info.Data.Unlock("copper");
         info.Data.Unlock("plastic");
         info.Data.Unlock("stainless-steel");
@@ -46,8 +48,41 @@ public class ConstructionAtbTests
                 game.StartingGameData.ComponentDesigns["default-design-local-construction"]);
 
             var atb = design.GetAttribute<ConstructionAtb>();
-            Assert.That(atb.ConstructionPoints["installation"], Is.EqualTo(25));
+            Assert.That(atb.ConstructionPoints["installation"], Is.EqualTo(5)); // default prefab office is Level 1
             Assert.That(atb.ConstructionPoints.ContainsKey("ship-refit"), Is.False);
+        }
+        finally
+        {
+            ComponentDesigner.StartResearched = false;
+        }
+    }
+
+    [Test]
+    public void PlanetarySpaceportCrate_IsACrateThatFitsAHold()
+    {
+        var modLoader = new ModLoader();
+        var store = new ModDataStore();
+        modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
+
+        var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
+        var faction = FactionFactory.CreateBasicFaction(game, "Port", "PRT", 0);
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        foreach (var id in new[] { "planetary-spaceport-crate", "iron", "aluminium", "titanium", "copper", "plastic", "stainless-steel" })
+            info.Data.Unlock(id);
+
+        ComponentDesigner.StartResearched = true;
+        try
+        {
+            var design = ComponentDesignFromJson.Create(
+                faction,
+                info.Data,
+                game.StartingGameData.ComponentDesigns["default-design-planetary-spaceport-crate"]);
+
+            Assert.That(LocalConstructionJob.IsCrate(design), Is.True);
+            Assert.That(LocalConstructionJob.IsSiteOnly(design), Is.False);
+            Assert.That(design.CargoTypeID, Is.EqualTo("general-storage"));
+            Assert.That(design.VolumePerUnit, Is.LessThanOrEqualTo(5000), "one crate must fit a 5000 m3 hold");
         }
         finally
         {
@@ -61,6 +96,7 @@ public class ConstructionAtbTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
 
         var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
@@ -74,10 +110,10 @@ public class ConstructionAtbTests
         var earth = NameLookup.GetFirstEntityWithName(sol, "Earth");
         ColonyFactory.CreateFromBlueprint(game, player, species, sol, earth, store.Colonies["colony-earth"]);
 
-        var info = player.GetDataBlob<FactionInfoDB>();
+        if (!player.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
         var office = info.ComponentDesigns["default-design-local-construction"].GetAttribute<ConstructionAtb>();
         Assert.That(office.ConstructionPoints.Keys, Is.EquivalentTo(new[] { "installation" }));
-        Assert.That(office.ConstructionPoints["installation"], Is.EqualTo(25));
+        Assert.That(office.ConstructionPoints["installation"], Is.EqualTo(5)); // Level 1 prefab; Earth mounts five
 
         var moduleDesign = info.ComponentDesigns["default-design-ship-construction"];
         Assert.That(moduleDesign.Name, Is.EqualTo("Construction Bay"));
@@ -89,29 +125,30 @@ public class ConstructionAtbTests
         Assert.That(moduleDesign.ComponentMountType.HasFlag(ComponentMountType.ShipCargo), Is.True);
         Assert.That(moduleDesign.ComponentMountType.HasFlag(ComponentMountType.PlanetInstallation), Is.False);
         Assert.That(moduleDesign.CargoTypeID, Is.EqualTo("general-storage"));
-        Assert.That(moduleDesign.CrewReq, Is.EqualTo(100));
+        Assert.That(moduleDesign.CrewReq, Is.EqualTo(20), "crew plan phase 0: 20 per size (was 100)");
 
         var yard = info.ComponentDesigns["default-design-shipyard"];
         var refit = yard.GetAttribute<ConstructionAtb>();
         Assert.That(refit.ConstructionPoints.Keys, Is.EquivalentTo(new[] { "ship-refit" }));
-        Assert.That(refit.ConstructionPoints["ship-refit"], Is.EqualTo(5));
+        Assert.That(refit.ConstructionPoints["ship-refit"], Is.EqualTo(10));
         var industry = yard.GetAttribute<IndustryAtb>();
-        Assert.That(industry.IndustryPoints.Keys, Is.EquivalentTo(new[] { "component-construction", "ship-assembly" }));
+        Assert.That(industry.IndustryPoints.Keys, Is.EquivalentTo(new[] { "ship-assembly" }));
 
         var colonyShip = info.ShipDesigns["default-ship-design-colony-ship"];
         Assert.That(colonyShip.Components.Select(part => part.design.UniqueID), Does.Contain("default-design-ship-construction"));
     }
 
     [Test]
-    public void Size2Module_HasTenPointsAndTwoHundredCrew()
+    public void Size2Module_HasTenPointsAndFortyCrew()
     {
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
 
         var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
         var faction = FactionFactory.CreateBasicFaction(game, "Size", "SZ", 0);
-        var info = faction.GetDataBlob<FactionInfoDB>();
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
         info.Data.Unlock("ship-construction");
         info.Data.Unlock("iron");
         info.Data.Unlock("aluminium");
@@ -137,7 +174,7 @@ public class ConstructionAtbTests
             var atb = design.GetAttribute<ConstructionAtb>();
             Assert.That(atb.ConstructionPoints["installation"], Is.EqualTo(10));
             Assert.That(atb.ConstructionPoints.ContainsKey("ship-refit"), Is.False);
-            Assert.That(design.CrewReq, Is.EqualTo(200));
+            Assert.That(design.CrewReq, Is.EqualTo(40), "linear in size: 20 per size (was 100)");
             Assert.That(design.MassPerUnit, Is.EqualTo(10_000));
         }
         finally

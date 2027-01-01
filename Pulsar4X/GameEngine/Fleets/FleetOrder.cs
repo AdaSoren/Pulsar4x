@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using Pulsar4X.Datablobs;
 using Pulsar4X.Engine;
@@ -39,10 +40,6 @@ namespace Pulsar4X.Fleets
         }
 
 
-        internal override bool IsFinished()
-        {
-            return _isFinished;
-        }
 
         private FleetOrder(int factionGuid, Entity entity)
         {
@@ -129,17 +126,35 @@ namespace Pulsar4X.Fleets
             return order;
         }
 
+        /// <summary>
+        /// True when nesting <paramref name="fleet"/> under <paramref name="newParent"/> would make a cycle:
+        /// the new parent is the fleet itself or one of its descendants.
+        /// </summary>
+        internal static bool WouldCycle(Entity fleet, Entity newParent)
+        {
+            var seen = new HashSet<int>();
+            Entity? node = newParent;
+            while (node != null && node != Entity.InvalidEntity && seen.Add(node.Id))
+            {
+                if (node.Id == fleet.Id)
+                    return true;
+                node = node.TryGetDataBlob<FleetDB>(out var db) ? db.Parent : null;
+            }
+            return false;
+        }
+
         internal override void Execute(DateTime atDateTime)
         {
-            var factionRoot = _factionEntity.GetDataBlob<FleetDB>();
+            if (!_factionEntity.TryGetDataBlob<FleetDB>(out var factionRoot)) throw new KeyNotFoundException(nameof(FleetDB));
             switch(OrderType)
             {
                 case FleetOrderType.Create:
                     var fleet = FleetFactory.Create(_manager, RequestingFactionGuid, _requestedName);
-                    fleet.GetDataBlob<FleetDB>().SetParent(_factionEntity);
+                    if (!fleet.TryGetDataBlob<FleetDB>(out var fleetDB)) throw new KeyNotFoundException(nameof(FleetDB));
+                    fleetDB.SetParent(_factionEntity);
                     break;
                 case FleetOrderType.Disband:
-                    var navyDB = _entityCommanding.GetDataBlob<FleetDB>();
+                    if (!_entityCommanding.TryGetDataBlob<FleetDB>(out var navyDB)) throw new KeyNotFoundException(nameof(FleetDB));
 
                     // Handle the children of the disbanding fleet
                     // Sub-fleets:
@@ -151,9 +166,8 @@ namespace Pulsar4X.Fleets
                         foreach(var child in navyDB.GetChildren())
                         {
                             // Fleet
-                            if(child.HasDataBlob<FleetDB>())
+                            if (child.TryGetDataBlob<FleetDB>(out var childDB))
                             {
-                                var childDB = child.GetDataBlob<FleetDB>();
                                 childDB.SetParent(navyDB.Parent);
                             }
                             // Ship
@@ -178,7 +192,7 @@ namespace Pulsar4X.Fleets
                     break;
                 case FleetOrderType.ChangeParent:
                     // Remove the entity from the parent tree
-                    var sourceFleetInfo = _entityCommanding.GetDataBlob<FleetDB>();
+                    if (!_entityCommanding.TryGetDataBlob<FleetDB>(out var sourceFleetInfo)) throw new KeyNotFoundException(nameof(FleetDB));
 
                     // Check if nested
                     if(sourceFleetInfo.Root != _entityCommanding)
@@ -196,47 +210,51 @@ namespace Pulsar4X.Fleets
                     sourceFleetInfo.SetParent(_targetEntity);
                     break;
                 case FleetOrderType.AssignShip:
-                    navyDB = _entityCommanding.GetDataBlob<FleetDB>();
+                    if (!_entityCommanding.TryGetDataBlob<FleetDB>(out var entityCommandingFleetDB)) throw new KeyNotFoundException(nameof(FleetDB));
+                    navyDB = entityCommandingFleetDB;
 
                     // If no children or no flagship set the ship as the flagship
                     if(navyDB.Children.Count == 0 || navyDB.FlagShipID == -1)
                     {
                         navyDB.FlagShipID = _targetEntity.Id;
                         // update to the ships manager
-                        _targetEntity.Manager.Transfer(_entityCommanding);
+                        _targetEntity.Manager.Game.Transfers.Transfer(_entityCommanding, _targetEntity.Manager);
                     }
 
                     navyDB.AddChild(_targetEntity);
                     break;
                 case FleetOrderType.UnassignShip:
-                    navyDB = _entityCommanding.GetDataBlob<FleetDB>();
+                    if (!_entityCommanding.TryGetDataBlob<FleetDB>(out var fleetDB2)) throw new KeyNotFoundException(nameof(FleetDB));
+                    navyDB = fleetDB2;
                     navyDB.RemoveChild(_targetEntity);
 
                     if(_targetEntity.Id == navyDB.FlagShipID)
                     {
                         navyDB.FlagShipID = -1;
                         // if we have no flagship, move to the global entity manager
-                        _manager.Transfer(_entityCommanding);
+                        _manager.Game.Transfers.Transfer(_entityCommanding, _manager);
                     }
                     break;
                 case FleetOrderType.SetFlagShip:
                     if(_entityCommanding.Manager != _targetEntity.Manager)
                     {
-                        _targetEntity.Manager.Transfer(_entityCommanding);
+                        _targetEntity.Manager.Game.Transfers.Transfer(_entityCommanding, _targetEntity.Manager);
                     }
-                    _entityCommanding.GetDataBlob<FleetDB>().FlagShipID = _targetEntity.Id;
+                    if (!_entityCommanding.TryGetDataBlob<FleetDB>(out var fleetDB3)) throw new KeyNotFoundException(nameof(FleetDB));
+                    fleetDB3.FlagShipID = _targetEntity.Id;
                     break;
                 case FleetOrderType.ToggleInheritOrders:
-                    navyDB = _entityCommanding.GetDataBlob<FleetDB>();
+                    if (!_entityCommanding.TryGetDataBlob<FleetDB>(out var fleetDB4)) throw new KeyNotFoundException(nameof(FleetDB));
+                    navyDB = fleetDB4;
                     navyDB.InheritOrders = !navyDB.InheritOrders;
                     break;
             }
 
             // Fleet operations reshape the faction's fleet tree via TreeHierarchyDB (no entity add/
             // remove), so signal the change explicitly for any observers (e.g. the API layer).
-            MessagePublisher.Instance.Publish(Message.Create(MessageTypes.FleetReorganized, factionId: RequestingFactionGuid));
+            _ = _factionEntity.Manager.Game.Messages.Publish(Message.Create(MessageTypes.FleetReorganized, factionId: RequestingFactionGuid));
 
-            _isFinished = true;
+            Succeed();
         }
 
         internal override bool IsValidCommand(Game game)
@@ -261,6 +279,8 @@ namespace Pulsar4X.Fleets
                     {
                         return false;
                     }
+                    if (OrderType == FleetOrderType.ChangeParent && WouldCycle(_entityCommanding, _targetEntity))
+                        return false;
                     return RequestingFactionGuid == _entityCommanding.FactionOwnerID;
             }
             return false;

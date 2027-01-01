@@ -11,6 +11,7 @@ using ImGuiNET;
 using SDL3;
 using Microsoft.Extensions.Configuration;
 using Pulsar4X.Client.Interface.Themes;
+using Pulsar4X.Client.Feedback;
 using Newtonsoft.Json;
 using System.Collections.Generic;
 
@@ -31,7 +32,11 @@ namespace Pulsar4X.Client
         public static string ModsPath = "Mods";
         public static string ResourcesPath = "Resources";
         private readonly GlobalUIState _state;
-        private ITheme _theme;
+        private ITheme _theme = null!;
+        // Sound: closed (silent, no-op) when there is no audio device. See docs/design/audio.md.
+        private readonly Audio.AudioManager _audio;
+        private readonly Audio.ThrusterAudio _thrusterAudio;
+        private readonly Audio.AnimationAudio _animationAudio;
 
         /// <summary>The UI state, exposed so the composition root can register its dev tools.</summary>
         internal GlobalUIState State => _state;
@@ -44,12 +49,23 @@ namespace Pulsar4X.Client
         ulong _fpsFrames = 0;
         ulong _fpsLastMeasurementTime = 0;
         float _fpsLastMeasurement = 0;
+        float _fpsTextValue;
+        string? _fpsText;
+        string[]? _debugVersionLines;
+
+        /// <summary>Debug overlay text rendered to a texture, kept until its line's text changes.</summary>
+        record struct CachedText(string Text, IntPtr Texture, int Width, int Height);
+        static readonly Dictionary<int, CachedText> s_debugTextCache = new();
 
         public PulsarMainWindow(string[] args)
             : base(AppName)
         {
             _state = new GlobalUIState(this);
             _state.GalacticMap = new GalacticMapRender(this, _state);
+            _audio = Audio.AudioManager.TryOpen();
+            _state.AudioDeviceOpen = _audio.IsOpen;
+            _thrusterAudio = new Audio.ThrusterAudio(_audio);
+            _animationAudio = new Audio.AnimationAudio(_audio);
 
             try
             {
@@ -90,13 +106,15 @@ namespace Pulsar4X.Client
                 // Apply game settings (resolution, display mode, etc.) - this should override old preferences
                 _state.GameSettings.ApplyDisplaySettings(this);
 
-                // Apply UI scaling
-                ImGui.GetStyle().FontScaleMain = _state.GameSettings.UIScale;
-
                 // Apply any saved user orbit settings
                 LoadUserOrbitSettings();
 
                 PopulateStyles();
+
+                // Apply UI scaling once the theme is in place: the unscaled style is saved, then scaled from that copy.
+                UiScaler.Initialize(this.Renderer);
+                UiScaler.CaptureBaseStyle();
+                UiScaler.Apply(_state.GameSettings.UIScale, _state.GameSettings.UIFont);
 
             }
             catch(Exception e)
@@ -110,10 +128,12 @@ namespace Pulsar4X.Client
 
         private void PopulateStyles()
         {
-            // Load fonts - texture will be created automatically by the new texture system
+            // Map labels still use ProggyClean through SDL_ttf (SetFontSize already rebakes at the scaled size).
+            // Both ImGui default fonts are loaded into the atlas; UiScaler switches io.FontDefault before NewFrame.
+            // DejaVu special glyphs are merged into each. https://github.com/ocornut/imgui/blob/master/docs/FONTS.md
             var defaultFont = "ProggyClean.ttf";
             var defaultFontPath = Path.Combine(ResourcesPath, defaultFont);
-            var defaultFontSize = 13f;
+            const string dejaVuGlyphs = "ΩωΝνΔδθΘϖ⚙⚖⚡•️";
 
             Trace.WriteLine("loading font: " + defaultFontPath);
             if (!File.Exists(defaultFontPath))
@@ -121,24 +141,47 @@ namespace Pulsar4X.Client
             Styles.SDLDefaultFont = SDL3.TTF.OpenFont(defaultFontPath, 16f); // FIXME: set this and imgui font to same size. 13f looks terrible.
             if (Styles.SDLDefaultFont == IntPtr.Zero)
                 Trace.WriteLine("WARNING: TTF.OpenFont failed: " + SDL.GetError());
-            Styles.DefaultFont = PlatformBackend.LoadFont(ResourcesPath, defaultFont, defaultFontSize);
+            Styles.SDLLabelFont = SDL3.TTF.OpenFont(defaultFontPath, UiScale.BaseLabelPx);
+            if (Styles.SDLLabelFont == IntPtr.Zero)
+                Trace.WriteLine("WARNING: TTF.OpenFont (label font) failed: " + SDL.GetError());
 
-            PlatformBackend.LoadFont(ResourcesPath, "DejaVuSans.ttf", 13f, "ΩωΝνΔδθΘϖ⚙⚖⚡•️", true);
+            Styles.PixelFont = PlatformBackend.LoadDefaultBitmapFont(UiScale.BaseFontPx);
+            PlatformBackend.LoadFont(ResourcesPath, "DejaVuSans.ttf", 13f, dejaVuGlyphs, true);
+            Styles.VectorFont = PlatformBackend.LoadDefaultVectorFont(UiScale.BaseFontPx);
+            PlatformBackend.LoadFont(ResourcesPath, "DejaVuSans.ttf", 13f, dejaVuGlyphs, true);
+            Styles.DefaultFont = Styles.PixelFont;
+
             Styles.MonospaceFont = PlatformBackend.LoadFont(ResourcesPath, "JetBrainsMono-Regular.ttf", 14f);
             Styles.MediumFont = PlatformBackend.LoadFont(ResourcesPath, "Roboto-Medium.ttf", 14f);
 
             // Theme
             Styles.Theme = _theme;
             _theme.Apply();
+            // One corner style across themes: windows round like the function bar and the kit cards inside them.
+            ImGui.GetStyle().WindowRounding = Interface.Widgets.Kit.WindowRounding;
         }
 
-        internal event EventHandler<SDL.Event> MouseMoveOccured;
-        internal event EventHandler<SDL.Event> MouseButtonDownOccured;
-        internal event EventHandler<SDL.Event> MouseButtonUpOccured;
-        internal event EventHandler<SDL.Event> MouseWheelOccured;
+        internal event EventHandler<SDL.Event>? MouseMoveOccured;
+        internal event EventHandler<SDL.Event>? MouseButtonDownOccured;
+        internal event EventHandler<SDL.Event>? MouseButtonUpOccured;
+        internal event EventHandler<SDL.Event>? MouseWheelOccured;
 
         public override void HandleEvent(SDL.Event e)
         {
+            if (e.Type == (uint)SDL.EventType.KeyUp
+                && e.Key.Key == SDL.Keycode.F8
+                && !ImGui.GetIO().WantTextInput)
+            {
+                FeedbackWindow.GetInstance().RequestOpenInGame();
+                return;
+            }
+
+            // The hotkeys open the menu on Escape's release, so the feedback screenshot preview takes that same event.
+            if (e.Type == (uint)SDL.EventType.KeyUp
+                && e.Key.Key == SDL.Keycode.Escape
+                && FeedbackWindow.TryClosePreview())
+                return;
+
             (float mX, float mY, SDL.MouseButtonFlags mouseFlags) = GetMouseState();
 
             if (mX != mouseX || mY != mouseY)
@@ -180,10 +223,38 @@ namespace Pulsar4X.Client
             _state.HotKeys.Peek().HandleEvent(e);
         }
 
+        public override void PollEvents()
+        {
+            base.PollEvents();
+            if (!IsAlive && FeedbackWindow.TryHoldQuit())
+                IsAlive = true;
+        }
+
+        /// <summary>
+        /// The host's dev autotest (<c>--dev-autotest</c>), null otherwise: <see cref="DevAutotestUpdate"/> runs at the start of each
+        /// frame's update, <see cref="DevAutotestBeforePresent"/> with the renderer once the frame is drawn (for screenshots).
+        /// </summary>
+        internal Action? DevAutotestUpdate;
+        internal Action<IntPtr>? DevAutotestBeforePresent;
+
+        protected override void OnBeforePresent()
+        {
+            FeedbackWindow.CaptureIfPending(Renderer);
+            DevAutotestBeforePresent?.Invoke(Renderer);
+        }
+
         public override void Update()
         {
+            // One drawn game time for the whole frame (update, map and UI), so the pinned camera and what it is pinned to agree.
+            Rendering.MapDisplayClock.Shared.BeginFrame();
             base.Update();
+            DevAutotestUpdate?.Invoke();
+            // Apply a scale or UI-font change from Settings here, before ImGui.NewFrame,
+            // so the font atlas is not rebuilt mid-draw.
+            UiScaler.Apply(_state.GameSettings.UIScale, _state.GameSettings.UIFont);
             _state.Update();
+            _thrusterAudio.Update(_state);
+            _animationAudio.Update(_state);
         }
 
         public override void Render()
@@ -196,16 +267,18 @@ namespace Pulsar4X.Client
             // Render the UI
             RenderUI();
 
-            // If in DEBUG render the git hash as the version in the corner of the screen
+            // If in DEBUG render the build version in the corner of the screen.
+            // This file #defines DEBUG when TRACE is set, so Release builds show it too.
 #if DEBUG
-            var version = "Version: " + AssemblyInfo.GetGitHash();
-            RenderDebugText(this.Renderer, version, 50);
-
-            var iver = "ImGui version: " + ImGui.GetVersion();
-            RenderDebugText(this.Renderer, iver, 50 + _debugSDLFontHeight);
-
-            var sver = "SDL version: " + SDL.GetRevision();
-            RenderDebugText(this.Renderer, sver, 50 + _debugSDLFontHeight * 2);
+            // These never change, and GetDisplayVersion reads assembly attributes: build them once.
+            _debugVersionLines ??= new[]
+            {
+                "Version: " + AssemblyInfo.GetDisplayVersion(),
+                "ImGui version: " + ImGui.GetVersion(),
+                "SDL version: " + SDL.GetRevision(),
+            };
+            for (int i = 0; i < _debugVersionLines.Length; i++)
+                RenderDebugText(this.Renderer, _debugVersionLines[i], 50 + _debugSDLFontHeight * i);
 #endif
 
             // Show FPS counter if enabled
@@ -223,7 +296,12 @@ namespace Pulsar4X.Client
                     _fpsLastMeasurementTime = currentTime;
                 }
 
-                var fps = "FPS: " + _fpsLastMeasurement.ToString();
+                if (_fpsText == null || _fpsTextValue != _fpsLastMeasurement)
+                {
+                    _fpsTextValue = _fpsLastMeasurement;
+                    _fpsText = "FPS: " + _fpsLastMeasurement.ToString();
+                }
+                var fps = _fpsText;
                 RenderDebugText(this.Renderer, fps, 50 + _debugSDLFontHeight * 4);
             }
         }
@@ -248,10 +326,16 @@ namespace Pulsar4X.Client
 
             // Render any windows that have registered themselves
             _state.WindowManager.RenderActiveWindows();
+            TrafficFollowBar.Display(_state);
+            _state.DisplayMapContextMenu();
+            FeedbackWindow.GetInstance().DrawOverlay();
             DisplaySimulationFault();
 
             // Render the maneuver node panel overlay (if active)
             _state.DisplayManeuverNodePanel();
+
+            // Over everything while a game is built or read.
+            LoadingScreen.Draw(_state);
         }
 
         private void DisplaySimulationFault()
@@ -287,8 +371,14 @@ namespace Pulsar4X.Client
             // save the game settings on exit
             _state.GameSettings.Save();
 
+            _audio.Dispose();
+
+            ClearDebugTextCache();
+
             // Cleanup SDL TTF
             SDL3.TTF.CloseFont(Styles.SDLDefaultFont);
+            if (Styles.SDLLabelFont != IntPtr.Zero)
+                SDL3.TTF.CloseFont(Styles.SDLLabelFont);
         }
 
         /// <summary>
@@ -463,53 +553,77 @@ namespace Pulsar4X.Client
             }
         }
 
+        /// <summary>
+        /// Draws a line of SDL_ttf text at (5, y). The texture is cached per line (keyed by y) and
+        /// only re-rendered when that line's text changes, instead of a surface and texture each frame.
+        /// </summary>
         private static void RenderDebugText(IntPtr renderer, string text, int y)
         {
             if (renderer == IntPtr.Zero)
                 return;
 
-            SDL.Color white = new () {
-                R = 255,
-                G = 255,
-                B = 255,
-                A = 255
-            };
+            if (!s_debugTextCache.TryGetValue(y, out var cached) || cached.Text != text)
+            {
+                if (cached.Texture != IntPtr.Zero)
+                {
+                    Rendering.SdlTextureTracker.TrackDestroy(cached.Texture);
+                    SDL.DestroyTexture(cached.Texture);
+                }
+                s_debugTextCache.Remove(y);
 
-            IntPtr surface = SDL3.TTF.RenderTextSolid(
-                    Styles.SDLDefaultFont,
-                    text,
-                    0,
-                    white);
+                SDL.Color white = new () {
+                    R = 255,
+                    G = 255,
+                    B = 255,
+                    A = 255
+                };
 
-            if (surface == IntPtr.Zero) {
-                Trace.WriteLine("RenderDebugText: failed to create surface");
-                return;
-            }
+                IntPtr surface = SDL3.TTF.RenderTextSolid(
+                        Styles.SDLDefaultFont,
+                        text,
+                        0,
+                        white);
+                Rendering.SdlTextureTracker.TrackSurfaceCreate(surface, "DebugText");
 
-            IntPtr texture = SDL.CreateTextureFromSurface(renderer, surface);
+                if (surface == IntPtr.Zero) {
+                    Trace.WriteLine("RenderDebugText: failed to create surface");
+                    return;
+                }
 
-            if (texture == IntPtr.Zero) {
+                IntPtr texture = SDL.CreateTextureFromSurface(renderer, surface);
+                Rendering.SdlTextureTracker.TrackCreate(texture, "DebugText");
+                Rendering.SdlTextureTracker.TrackSurfaceDestroy(surface);
                 SDL.DestroySurface(surface);
 
-                Trace.WriteLine("RenderDebugText: failed to create texture from surface");
-                return;
-            }
+                if (texture == IntPtr.Zero) {
+                    Trace.WriteLine("RenderDebugText: failed to create texture from surface");
+                    return;
+                }
 
-            int h;
-            int w;
-            SDL3.TTF.GetStringSize(Styles.SDLDefaultFont, text, 0, out w, out h);
+                SDL3.TTF.GetStringSize(Styles.SDLDefaultFont, text, 0, out int w, out int h);
+                cached = new CachedText(text, texture, w, h);
+                s_debugTextCache[y] = cached;
+            }
 
             SDL.FRect frect = new () {
                 X = 5,
                 Y = y,
-                W = w,
-                H = h
+                W = cached.Width,
+                H = cached.Height
             };
 
-            SDL.RenderTexture(renderer, texture, IntPtr.Zero, ref frect);
+            SDL.RenderTexture(renderer, cached.Texture, IntPtr.Zero, in frect);
+        }
 
-            SDL.DestroyTexture(texture);
-            SDL.DestroySurface(surface);
+        private static void ClearDebugTextCache()
+        {
+            foreach (var cached in s_debugTextCache.Values)
+                if (cached.Texture != IntPtr.Zero)
+                {
+                    Rendering.SdlTextureTracker.TrackDestroy(cached.Texture);
+                    SDL.DestroyTexture(cached.Texture);
+                }
+            s_debugTextCache.Clear();
         }
     }
 }

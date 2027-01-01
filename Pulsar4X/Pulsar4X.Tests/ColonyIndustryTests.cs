@@ -31,6 +31,7 @@ public class ColonyIndustryTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
         var game = new Game(new NewGameSettings { MaxSystems = 4, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
         return game;
@@ -40,7 +41,7 @@ public class ColonyIndustryTests
     public void QuietSystems()
     {
         foreach (var sys in Game.Systems)
-            sys.SetActivityState(SystemActivityState.Stasis);
+            sys.SetActivityStateInternal(SystemActivityState.Stasis);
     }
 
     [Test]
@@ -58,16 +59,40 @@ public class ColonyIndustryTests
         Assert.That(order.IsValidCommand(Game), Is.True);
         order.Execute(colony.StarSysDateTime);
 
-        var jobs = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs;
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var jobs = industryAbilityDB.ProductionLines[LineId].Jobs;
         Assert.That(jobs, Has.Count.EqualTo(1));
-        Assert.That(jobs[0].NumberOrdered, Is.EqualTo(1));
+        Assert.That(jobs[0].NumberOrdered, Is.EqualTo(1), "only one batch of inputs is on hand, so the 7-day lot is capped");
         Assert.That(jobs[0].Auto, Is.False);
         var row = Row(colony, "stainless-steel");
         Assert.That(row.Max, Is.EqualTo(world.Steel.OutputAmount));
         Assert.That(row.Min, Is.EqualTo(0));
         Assert.That(row.AutoProduce, Is.False);
-        Assert.That(row.Ask, Is.EqualTo(0));
+        // NPC trade fixes: the refining row asks the seed ask, never 0 (an ask of 0 gave the surplus away).
+        Assert.That(row.Ask, Is.EqualTo(Pulsar4X.Energy.EnergyPricing.SeedAsk(Game, world.Info.Data, "stainless-steel")).And.GreaterThan(0));
         Assert.That(row.Bid, Is.EqualTo(0));
+    }
+
+    [Test]
+    public void InputsForSeveralBatches_QueueAWeekOfOutputCappedByWhatCanBePaid()
+    {
+        var world = NewSystem();
+        var colony = Colony(world, withRefinery: true);
+        // 10 batches of inputs. The line makes 25 batches a day (500 points / 20), so a 7-day lot is 175.
+        Stock(colony, world.Iron, 88 * 10);
+        Stock(colony, world.Chromium, 11 * 10);
+        Stock(colony, world.Hydrocarbons, 10);
+
+        var plan = new RunIndustryPlan().Plan(colony, new Goal(GoalType.RunIndustry), colony.StarSysDateTime);
+        var order = plan.Actions.OfType<IndustryOrder2>().Single();
+        Assert.That(order.IsValidCommand(Game), Is.True);
+        order.Execute(colony.StarSysDateTime);
+
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var colonyIndustryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var jobs = colonyIndustryAbilityDB.ProductionLines[LineId].Jobs;
+        Assert.That(jobs, Has.Count.EqualTo(1));
+        Assert.That(jobs[0].NumberOrdered, Is.EqualTo(10), "affordable batches cap the 7-day lot of 175");
+        Assert.That(jobs[0].Auto, Is.False);
     }
 
     [Test]
@@ -76,7 +101,8 @@ public class ColonyIndustryTests
         var world = NewSystem();
         var colony = Colony(world, withRefinery: true);
         PayForSteel(world, colony);
-        var line = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId];
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var line = industryAbilityDB.ProductionLines[LineId];
         line.Jobs.Add(new IndustryJob(world.Info, "stainless-steel"));
 
         var plan = new RunIndustryPlan().Plan(colony, new Goal(GoalType.RunIndustry), colony.StarSysDateTime);
@@ -184,7 +210,8 @@ public class ColonyIndustryTests
         var world = NewSystem();
         var colony = Colony(world, withRefinery: true);
         PayForSteel(world, colony);
-        colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        industryAbilityDB.ProductionLines[LineId].Jobs
             .Add(new IndustryJob(world.Info, "stainless-steel"));
 
         var plan = new RunIndustryPlan().Plan(colony, new Goal(GoalType.RunIndustry), colony.StarSysDateTime);
@@ -227,7 +254,8 @@ public class ColonyIndustryTests
         var colony = Colony(world, withRefinery: true);
         PayForSteel(world, colony);
         Stock(colony, world.Steel, 1000);
-        Stock(colony, (ICargoable)world.Info.IndustryDesigns["plastic"], 2);
+        Stock(colony, world.Hydrocarbons, 105); // one plastic batch: 105 hydrocarbons -> 100 plastic
+        Stock(colony, (ICargoable)world.Info.IndustryDesigns["plastic"], 100);
 
         var plan = new RunIndustryPlan().Plan(colony, new Goal(GoalType.RunIndustry), colony.StarSysDateTime);
 
@@ -254,6 +282,11 @@ public class ColonyIndustryTests
         var world = NewSystem();
         var colony = Colony(world, withRefinery: true);
         PayForSteel(world, colony);
+        // The legacy thinnest-pile refining runs only where the warehouse admin is off (E5).
+        Assert.That(StockRules.SetAdminManagesWarehouse(colony, false), Is.Null);
+        // A pile worth selling (NPCs offer piles worth MarketRotation.PileMinValue or more).
+        var data = world.Info.Data;
+        Stock(colony, world.Iron, (long)Math.Ceiling(MarketRotation.PileMinValue / Pulsar4X.Energy.EnergyPricing.SeedAsk(Game, data, "iron")) * 2);
         var goal = new Goal(GoalType.OfferStock);
 
         var plan = new OfferStockPlan().Plan(colony, goal, colony.StarSysDateTime);
@@ -276,10 +309,14 @@ public class ColonyIndustryTests
         var world = NewSystem();
         var colony = Colony(world, withRefinery: true);
         PayForSteel(world, colony);
+        // The legacy thinnest-pile refining runs only where the warehouse admin is off (E5).
+        Assert.That(StockRules.SetAdminManagesWarehouse(colony, false), Is.Null);
 
         AgentProcessor.AssignGoal(colony, new Goal(GoalType.OfferStock));
-        var goal = colony.GetDataBlob<GoalsDB>().ActiveGoal!;
-        var line = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId];
+        if (!colony.TryGetDataBlob<GoalsDB>(out var goalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        var goal = goalsDB.ActiveGoal!;
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var line = industryAbilityDB.ProductionLines[LineId];
         Assert.That(goal.Type, Is.EqualTo(GoalType.OfferStock));
         Assert.That(goal.Status, Is.EqualTo(GoalStatus.Active));
         Assert.That(line.Jobs, Has.Count.EqualTo(1));
@@ -294,12 +331,12 @@ public class ColonyIndustryTests
     }
 
     static int IndustryOrders(Entity colony, Goal goal)
-        => colony.GetDataBlob<ActionQueueDB>().ActionsFor(goal).OfType<IndustryOrder2>().Count();
+        => (colony.TryGetDataBlob<ActionQueueDB>(out var actionQueueDB) ? actionQueueDB : throw new KeyNotFoundException(nameof(ActionQueueDB))).ActionsFor(goal).OfType<IndustryOrder2>().Count();
 
     static World NewSystem()
     {
         var faction = FactionFactory.CreateFaction(Game, "Industry-" + Guid.NewGuid().ToString("N"));
-        var info = faction.GetDataBlob<FactionInfoDB>();
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
         Unlock(info, "iron");
         Unlock(info, "chromium");
         Unlock(info, "hydrocarbons");
@@ -366,7 +403,8 @@ public class ColonyIndustryTests
 
     static void Stock(Entity colony, ICargoable cargo, long units)
     {
-        Assert.That(colony.GetDataBlob<CargoStorageDB>().AddCargoByUnit(cargo, units), Is.EqualTo(units));
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        Assert.That(cargoStorageDB.AddCargoByUnit(cargo, units), Is.EqualTo(units));
     }
 
     static void Policy(Entity colony, string cargoId, long min, long max, bool auto, decimal ask, decimal bid)
@@ -385,7 +423,7 @@ public class ColonyIndustryTests
     }
 
     static MarketPolicyRow Row(Entity colony, string cargoId)
-        => colony.GetDataBlob<ColonyMarketPolicyDB>().Rows[cargoId];
+        => (colony.TryGetDataBlob<ColonyMarketPolicyDB>(out var colonyMarketPolicyDB) ? colonyMarketPolicyDB : throw new KeyNotFoundException(nameof(ColonyMarketPolicyDB))).Rows[cargoId];
 
     sealed class World
     {

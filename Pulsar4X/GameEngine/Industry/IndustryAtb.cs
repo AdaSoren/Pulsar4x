@@ -15,8 +15,17 @@ namespace Pulsar4X.Industry
 
         [JsonProperty]
         private double MaxProductionVolume;
+        /// <summary>The heaviest hull a shipyard's slip holds, kg; infinite on a line with no limit.</summary>
+        internal double MaxVolume => MaxProductionVolume;
         [JsonProperty]
         private IndustryAbilityDB.ProductionLine _productionLine;
+
+        /// <summary>
+        /// The line is the installing colony's, saved with its IndustryAbilityDB. Not written here: in a design it
+        /// dragged a live job list (and a refit's part instances) into the faction's designs, which made a
+        /// reference cycle that broke loading. Still read from older saves, which hold the line's only copy.
+        /// </summary>
+        public bool ShouldSerialize_productionLine() => false;
 
         [JsonConstructor]
         private IndustryAtb(){}
@@ -49,7 +58,9 @@ namespace Pulsar4X.Industry
             _productionLine = new() {
                 MaxVolume = MaxProductionVolume,
                 IndustryTypeRates = IndustryPoints,
-                Name = componentInstance.Name
+                Name = componentInstance.Name,
+                Sector = componentInstance.Design.TryGetAttribute<SectorAtb>(out var sector) ? sector.Sector : null,
+                Orbital = componentInstance.Design.HasAttribute<OrbitalAtb>() || Pulsar4X.Ships.Stations.IsStation(parentEntity),
             };
 
             if (!parentEntity.TryGetDataBlob<IndustryAbilityDB>(out var db))
@@ -65,7 +76,7 @@ namespace Pulsar4X.Industry
 
         public void OnComponentUninstallation(Entity parentEntity, ComponentInstance componentInstance)
         {
-            var db = parentEntity.GetDataBlob<IndustryAbilityDB>();
+            if (!parentEntity.TryGetDataBlob<IndustryAbilityDB>(out var db)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
             db.ProductionLines.Remove(componentInstance.UniqueID);
         }
 

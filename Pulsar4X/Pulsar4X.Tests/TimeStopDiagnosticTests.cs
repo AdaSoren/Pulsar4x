@@ -48,13 +48,14 @@ public class TimeStopDiagnosticTests
     {
         var store = new ModDataStore();
         new ModLoader().LoadModManifest("Data/basemod/modInfo.json", store);
+        new ModLoader().LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
         var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
         game.Settings.EnableMultiThreading = false;
 
         var system = new StarSystem();
         system.Initialize(game, "Fault System");
-        system.SetActivityState(SystemActivityState.Foreground);
+        system.SetActivityStateInternal(SystemActivityState.Foreground);
 
         var ship = Entity.Create();
         system.AddEntity(ship, new List<BaseDataBlob> { new NameDB("boom") });
@@ -89,6 +90,7 @@ public class TimeStopDiagnosticTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
 
         var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
