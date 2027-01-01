@@ -5,8 +5,6 @@ using Pulsar4X.Orbital;
 using Pulsar4X.Datablobs;
 using Pulsar4X.DataStructures;
 using Pulsar4X.Extensions;
-using System.IO;
-using Newtonsoft.Json.Linq;
 using Pulsar4X.Factions;
 using Pulsar4X.JumpPoints;
 using Pulsar4X.Names;
@@ -15,6 +13,8 @@ using Pulsar4X.Sensors;
 using Pulsar4X.Engine;
 using Pulsar4X.Movement;
 using Pulsar4X.Blueprints;
+using Pulsar4X.Modding;
+using Pulsar4X.Api;
 
 namespace Pulsar4X.Galaxy
 {
@@ -52,9 +52,8 @@ namespace Pulsar4X.Galaxy
                 _systemBodyFactory.GenerateSystemBodiesForStar(game.StartingGameData, newSystem, star, game.TimePulse.GameGlobalDateTime);
             }
 
-            // Generate Jump Points
+            // Jump points come from the galaxy graph when the system is attached (LazyGalaxy.Attach).
             JPSurveyFactory.GenerateJPSurveyPoints(newSystem);
-            JPFactory.GenerateJumpPoints(this, newSystem, stars[0].GetDataBlob<PositionDB>().Root);
 
             // Go through all the created entities and set them to be neutral
             foreach(var entity in newSystem.GetAllEntites())
@@ -63,7 +62,8 @@ namespace Pulsar4X.Galaxy
             }
 
             //add this system to the GameMaster's Known Systems list.
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(newSystem.ID);
+            if (!game.GameMasterFaction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.KnownSystems.Add(newSystem.ID);
             OrbitProcessor.UpdateSystemOrbits(newSystem, game.TimePulse.GameGlobalDateTime); //sets the positions of all the entites.
 
             // Generate Minerals if requested
@@ -78,6 +78,7 @@ namespace Pulsar4X.Galaxy
                 }
             }
 
+            newSystem.BeginRuntimeStream();
             return newSystem;
         }
 
@@ -89,9 +90,10 @@ namespace Pulsar4X.Galaxy
             sol.Initialize(game, "something", -1);
 
             Entity sun = _starFactory.CreateStar(sol, UniversalConstants.Units.SolarMassInKG, UniversalConstants.Units.SolarRadiusInAu, 4.6E9, "G", 5778, 1, SpectralType.G, "something");
-            sun.GetDataBlob<PositionDB>().AbsolutePosition += new Vector3(x, y, 0);
+            if (!sun.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            positionDB.AbsolutePosition += new Vector3(x, y, 0);
 
-            MassVolumeDB sunMVDB = sun.GetDataBlob<MassVolumeDB>();
+            if (!sun.TryGetDataBlob<MassVolumeDB>(out var sunMVDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
 
             SystemBodyInfoDB mercuryBodyDB = new SystemBodyInfoDB { BodyType = BodyType.Terrestrial, SupportsPopulations = true, Albedo = 0.068f }; //Albedo = 0.068f
             MassVolumeDB mercuryMVDB = MassVolumeDB.NewFromMassAndRadius_AU(3.3022E23, Distance.KmToAU(2439.7));
@@ -142,9 +144,9 @@ namespace Pulsar4X.Galaxy
             planetBodyDB.Tectonics = TectonicActivity.EarthLike;
             PositionDB planetPositionDB = new PositionDB(planetOrbitDB.GetPosition(game.TimePulse.GameGlobalDateTime), sun);
             var atmoGasses = new Dictionary<string, float>();
-            atmoGasses.Add(game.StartingGameData.AtmosphericGas["nitrogen"].UniqueID, 0.78f);
-            atmoGasses.Add(game.StartingGameData.AtmosphericGas["oxygen"].UniqueID, 0.12f);
-            atmoGasses.Add(game.StartingGameData.AtmosphericGas["water-vapour"].UniqueID, 0.01f);
+            atmoGasses.Add(game.StartingGameData.AtmosphericGas[CoreIds.Nitrogen].UniqueID, 0.78f);
+            atmoGasses.Add(game.StartingGameData.AtmosphericGas[CoreIds.Oxygen].UniqueID, 0.12f);
+            atmoGasses.Add(game.StartingGameData.AtmosphericGas[CoreIds.WaterVapour].UniqueID, 0.01f);
             AtmosphereDB planetAtmosphereDB = new AtmosphereDB(1f, true, 71, 1f, 1f, 57.2f, atmoGasses);
             sensorProfile = new SensorProfileDB();
             Entity planet = Entity.Create();
@@ -191,9 +193,9 @@ namespace Pulsar4X.Galaxy
             SensorTools.PlanetEmmisionSig(sensorProfile, halleysBodyDB, halleysMVDB);
 
             JPSurveyFactory.GenerateJPSurveyPoints(sol);
-            JPFactory.GenerateJumpPoints(this, sol, sun.GetDataBlob<PositionDB>().Root);
 
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(sol.ID);
+            if (!game.GameMasterFaction.TryGetDataBlob<FactionInfoDB>(out var gameMasterFactionFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            gameMasterFactionFactionInfoDB.KnownSystems.Add(sol.ID);
             return sol;
         }
 
@@ -305,7 +307,6 @@ namespace Pulsar4X.Galaxy
             _systemBodyFactory.MineralGeneration(game.StartingGameData.Minerals.Values.ToList(), sol, halleysComet);
 
             JPSurveyFactory.GenerateJPSurveyPoints(sol);
-            JPFactory.GenerateJumpPoints(this, sol, sun.GetDataBlob<PositionDB>().Root);
 
             // Go through all the created entities and set them to be neutral
             foreach(var entity in sol.GetAllEntites())
@@ -313,85 +314,15 @@ namespace Pulsar4X.Galaxy
                 entity.FactionOwnerID = Game.NeutralFactionId;
             }
 
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(sol.ID);
+            if (!game.GameMasterFaction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.KnownSystems.Add(sol.ID);
             return sol;
-        }
-
-        public StarSystem LoadSystemFromJson(Game game, string folder)
-        {
-            string fileContents = File.ReadAllText(Path.Combine(folder, "systemInfo.json"));
-            var rootJson = JObject.Parse(fileContents);
-            var id = rootJson["id"].ToString();
-            var systemName = rootJson["name"].ToString();
-            var rngSeed = (int?)rootJson["seed"] ?? -1;
-
-            StarSystem system = new StarSystem();
-            system.Initialize(game, systemName, rngSeed, false, id);
-
-            var stars = (JArray?)rootJson["stars"];
-            Entity? rootStar = null;
-            foreach(var starFileName in stars)
-            {
-                var star = StarFactory.Create(system, GalaxyGen.Settings, Path.Combine(folder, starFileName.ToString()));
-                if(rootStar == null)
-                    rootStar = star;
-            }
-
-            if(rootStar != null)
-            {
-                var bodies = (JArray?)rootJson["bodies"];
-                foreach(var bodyFileName in bodies)
-                {
-                    var body = SystemBodyFactory.Create(
-                        game,
-                        system,
-                        rootStar,
-                        GalaxyGen.Settings.J2000,
-                        new SensorProfileDB(),
-                        Path.Combine(folder, bodyFileName.ToString()));
-                }
-            }
-
-            var surveyRings = (JArray?)rootJson["surveyRings"];
-            if(surveyRings != null)
-            {
-                var ringSettings = new Dictionary<double, int>();
-
-                foreach(var ring in surveyRings)
-                {
-                    var radius = (double?)ring["ringRadiusInAU"] ?? 1;
-                    var count = (int?)ring["count"] ?? 1;
-
-                    ringSettings.Add(Distance.AuToMt(radius), count);
-                }
-                JPSurveyFactory.GenerateJPSurveyPoints(system, ringSettings);
-            }
-            else
-            {
-                JPSurveyFactory.GenerateJPSurveyPoints(system);
-            }
-
-            if(rootStar != null)
-            {
-                JPFactory.GenerateJumpPoints(this, system, rootStar.GetDataBlob<PositionDB>().Root);
-            }
-
-            // Go through all the created entities and set them to be neutral
-            foreach(var entity in system.GetAllEntites())
-            {
-                entity.FactionOwnerID = Game.NeutralFactionId;
-            }
-
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(system.ID);
-
-            return system;
         }
 
         public static StarSystem LoadFromBlueprint(Game game, SystemBlueprint systemBlueprint)
         {
-            var galaxyGen = new GalaxyFactory(game.SystemGenSettings);
-
-            int seed = systemBlueprint?.Seed ?? -1;
+            // A pack system without a seed is keyed by its blueprint id, so it gets the same node in every game.
+            int seed = systemBlueprint?.Seed ?? SeedTree.ToInt(SeedTree.Hash("system-blueprint:" + systemBlueprint?.UniqueID));
             StarSystem system = new StarSystem();
             system.Initialize(game, systemBlueprint.Name, seed, false, systemBlueprint.UniqueID);
             Entity? rootStar = null;
@@ -399,15 +330,62 @@ namespace Pulsar4X.Galaxy
             // Load stars
             foreach(var id in systemBlueprint.Stars)
             {
-                var starEntity = StarFactory.CreateFromBlueprint(system, game.SystemGenSettings, game.StartingGameData.Stars[id]);
+                if (!game.StartingGameData.Stars.TryGetValue(id, out var starBlueprint))
+                {
+                    throw new ModLoadException(new ModLoadError(
+                        systemBlueprint.ModNamespace,
+                        systemBlueprint.JsonFileName,
+                        nameof(SystemBlueprint),
+                        systemBlueprint.UniqueID,
+                        nameof(SystemBlueprint.Stars),
+                        id));
+                }
+
+                var starEntity = StarFactory.CreateFromBlueprint(system, game.SystemGenSettings, starBlueprint);
                 if(rootStar == null)
+                {
                     rootStar = starEntity;
+                }
+                else if (starBlueprint.Orbit is { } orbit)
+                {
+                    // A companion star orbits the first, read as a body's orbit is (SystemBodyFactory.CreateFromBlueprint): the
+                    // semi-major axis in km without a suffix, angles in degrees without one, the inclination flattened to pro- or retrograde.
+                    double semiMajorAxis_m = orbit.SemiMajorAxis * 1000.0 ?? orbit.SemiMajorAxis_m ?? orbit.SemiMajorAxis_km * 1000.0
+                                             ?? orbit.SemiMajorAxis_au * UniversalConstants.Units.MetersPerAu ?? 0;
+                    double inclination = Angle.NormaliseRadiansPositive(orbit.EclipticInclination_r ?? orbit.EclipticInclination_d * Math.PI / 180
+                                                                        ?? orbit.EclipticInclination * Math.PI / 180 ?? 0);
+                    inclination = inclination > 0.5 * Math.PI && inclination < 1.5 * Math.PI ? Math.PI : 0;
+                    double loAN = orbit.LoAN_r ?? orbit.LoAN_d * Math.PI / 180 ?? orbit.LoAN * Math.PI / 180 ?? 0;
+                    double aoP = orbit.AoP_r ?? orbit.AoP_d * Math.PI / 180 ?? orbit.AoP * Math.PI / 180 ?? 0;
+                    double meanAnomaly = orbit.MeanAnomaly_r ?? orbit.MeanAnomaly_d * Math.PI / 180 ?? orbit.MeanAnomaly * Math.PI / 180 ?? 0;
+                    if (!rootStar.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+                    if (!starEntity.TryGetDataBlob<MassVolumeDB>(out var starEntityMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+                    var orbitDB = OrbitDB.FromAsteroidFormat_r(rootStar, massVolumeDB.MassDry,
+                        starEntityMassVolumeDB.MassDry, semiMajorAxis_m, orbit.Eccentricity ?? 0, inclination, loAN, aoP,
+                        meanAnomaly, orbit.Epoch ?? game.GalaxyGen.Settings.J2000);
+                    starEntity.SetDataBlob(orbitDB);
+                    if (!starEntity.TryGetDataBlob<PositionDB>(out var position)) throw new KeyNotFoundException(nameof(PositionDB));
+                    position.SetParent(rootStar);
+                    position.MoveType = PositionDB.MoveTypes.Orbit;
+                    position.RelativePosition = orbitDB.GetPosition(game.TimePulse.GameGlobalDateTime);
+                }
             }
 
             // Load bodies
             foreach(var id in systemBlueprint.Bodies)
             {
-                var bodyEntity = SystemBodyFactory.CreateFromBlueprint(game, system, rootStar, new SensorProfileDB(), game.StartingGameData.SystemBodies[id]);
+                if (!game.StartingGameData.SystemBodies.TryGetValue(id, out var bodyBlueprint))
+                {
+                    throw new ModLoadException(new ModLoadError(
+                        systemBlueprint.ModNamespace,
+                        systemBlueprint.JsonFileName,
+                        nameof(SystemBlueprint),
+                        systemBlueprint.UniqueID,
+                        nameof(SystemBlueprint.Bodies),
+                        id));
+                }
+
+                var bodyEntity = SystemBodyFactory.CreateFromBlueprint(game, system, rootStar!, new SensorProfileDB(), bodyBlueprint);
             }
 
             if(systemBlueprint.SurveyRings != null)
@@ -424,10 +402,6 @@ namespace Pulsar4X.Galaxy
                 JPSurveyFactory.GenerateJPSurveyPoints(system);
             }
 
-            if(rootStar != null)
-            {
-                JPFactory.GenerateJumpPoints(galaxyGen.StarSystemFactory, system, rootStar.GetDataBlob<PositionDB>().Root);
-            }
 
             // Go through all the created entities and set them to be neutral
             foreach(var entity in system.GetAllEntites())
@@ -435,7 +409,9 @@ namespace Pulsar4X.Galaxy
                 entity.FactionOwnerID = Game.NeutralFactionId;
             }
 
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(system.ID);
+            if (!game.GameMasterFaction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.KnownSystems.Add(system.ID);
+            system.BeginRuntimeStream();
             return system;
         }
 
@@ -453,7 +429,7 @@ namespace Pulsar4X.Galaxy
 
             Entity sun = _starFactory.CreateStar(system, UniversalConstants.Units.SolarMassInKG, UniversalConstants.Units.SolarRadiusInAu, 4.6E9, "G", 5778, 1, SpectralType.G, "_ecc");
 
-            MassVolumeDB sunMVDB = sun.GetDataBlob<MassVolumeDB>();
+            if (!sun.TryGetDataBlob<MassVolumeDB>(out var sunMVDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
 
 
             double planetSemiMajorAxisAU = 0.387098;
@@ -477,7 +453,8 @@ namespace Pulsar4X.Galaxy
                 Entity planet = Entity.Create();
                 system.AddEntity(planet, new List<BaseDataBlob> { planetPositionDB, planetBodyDB, planetMVDB, planetNameDB, planetOrbitDB });
             }
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(system.ID);
+            if (!game.GameMasterFaction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.KnownSystems.Add(system.ID);
             return system;
         }
 
@@ -491,7 +468,7 @@ namespace Pulsar4X.Galaxy
 
             Entity sun = _starFactory.CreateStar(system, UniversalConstants.Units.SolarMassInKG, UniversalConstants.Units.SolarRadiusInAu, 4.6E9, "G", 5778, 1, SpectralType.G, "_lop");
 
-            MassVolumeDB sunMVDB = sun.GetDataBlob<MassVolumeDB>();
+            if (!sun.TryGetDataBlob<MassVolumeDB>(out var sunMVDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
 
             double planetSemiMajorAxisAU = 0.387098;
             double planetEccentricity = 0.9;// 0.205630;
@@ -513,7 +490,8 @@ namespace Pulsar4X.Galaxy
                 Entity planet = Entity.Create();
                 system.AddEntity(planet, new List<BaseDataBlob> { planetPositionDB, planetBodyDB, planetMVDB, planetNameDB, planetOrbitDB });
             }
-            game.GameMasterFaction.GetDataBlob<FactionInfoDB>().KnownSystems.Add(system.ID);
+            if (!game.GameMasterFaction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.KnownSystems.Add(system.ID);
             return system;
         }
 

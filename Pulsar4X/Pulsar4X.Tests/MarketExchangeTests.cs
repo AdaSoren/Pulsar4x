@@ -25,11 +25,11 @@ public class MarketExchangeTests
         decimal fundsBefore = scene.ShipInfo.Money.GetCurrentFunds();
 
         var action = scene.Exchange(MarketSide.BuyFromMarket, 12);
-        Assert.That(action.IsFinished(), Is.False);
+        Assert.That(action.PollFinished(), Is.False);
 
         scene.Run(action);
 
-        Assert.That(action.IsFinished(), Is.True);
+        Assert.That(action.PollFinished(), Is.True);
         Assert.That(action.Status, Is.Not.EqualTo(ActionStatus.Failed));
         Assert.That(MarketBook.Stock(scene.Ship, scene.ShipIron), Is.EqualTo(12));
         Assert.That(MarketBook.Stock(scene.Market, scene.MarketIron), Is.EqualTo(28));
@@ -37,7 +37,8 @@ public class MarketExchangeTests
         Assert.That(scene.ShipInfo.Money.GetCurrentFunds(), Is.EqualTo(fundsBefore));
         Assert.That(scene.ShipInfo.Money.GetAllTransactions().Count, Is.EqualTo(ledgerBefore));
         Assert.That(scene.ShipInfo.Money.GetTransactionsByCategory(TransactionCategory.Trade), Is.Empty);
-        Assert.That(scene.Ship.GetDataBlob<ActionQueueDB>().ActionList, Is.Empty);
+        if (!scene.Ship.TryGetDataBlob<ActionQueueDB>(out var actionQueueDB)) throw new KeyNotFoundException(nameof(ActionQueueDB));
+        Assert.That(actionQueueDB.ActionList, Is.Empty);
         Assert.That(scene.Ship.HasDataBlob<CargoTransferDB>(), Is.False);
     }
 
@@ -91,6 +92,55 @@ public class MarketExchangeTests
     }
 
     [Test]
+    public void PlayerBuy_IsRefused_WhileFundsAreNegative()
+    {
+        var scene = Scene.Build(sameFaction: false, mutualFriendly: true, marketStock: 20, sell: 20, ask: 10, shipFunds: 1000);
+        var game = scene.Ship.Manager!.Game;
+        game.LocalHumanFactionId = scene.ShipFaction.Id;
+        scene.ShipInfo.Money.AddExpense(scene.Ship.StarSysDateTime, TransactionCategory.Trade, "test drain", 1500);
+        decimal buyer = scene.ShipInfo.Money.GetCurrentFunds();
+        Assert.That(buyer, Is.EqualTo(-500));
+
+        var action = scene.Exchange(MarketSide.BuyFromMarket, 4);
+        scene.Run(action);
+
+        Assert.That(action.Details, Is.EqualTo(FactionSpending.FundsNegative));
+        Assert.That(MarketBook.Stock(scene.Ship, scene.ShipIron), Is.EqualTo(0));
+        Assert.That(MarketBook.Stock(scene.Market, scene.MarketIron), Is.EqualTo(20));
+        Assert.That(scene.ShipInfo.Money.GetCurrentFunds(), Is.EqualTo(buyer));
+        Assert.That(scene.MarketInfo.Money.GetCurrentFunds(), Is.EqualTo(0));
+    }
+
+    [Test]
+    public void PlayerSell_IsStillPaid_WhileFundsAreNegative()
+    {
+        var scene = Scene.Build(sameFaction: false, mutualFriendly: true, marketStock: 0, shipStock: 15, sell: 0, buy: 10, bid: 12, marketFunds: 500);
+        var game = scene.Ship.Manager!.Game;
+        game.LocalHumanFactionId = scene.ShipFaction.Id;
+        scene.ShipInfo.Money.AddExpense(scene.Ship.StarSysDateTime, TransactionCategory.Trade, "test drain", 100);
+
+        var action = scene.Exchange(MarketSide.SellToMarket, 6);
+        scene.Run(action);
+
+        Assert.That(MarketBook.Stock(scene.Ship, scene.ShipIron), Is.EqualTo(9));
+        Assert.That(scene.ShipInfo.Money.GetCurrentFunds(), Is.EqualTo(-100 + 72), "income is never blocked");
+    }
+
+    [Test]
+    public void NpcBuy_IsNotBlocked_WhenAnotherFactionIsThePlayer()
+    {
+        var scene = Scene.Build(sameFaction: false, mutualFriendly: true, marketStock: 20, sell: 20, ask: 10, shipFunds: 1000);
+        scene.Ship.Manager!.Game.LocalHumanFactionId = scene.MarketFaction.Id;
+        scene.MarketInfo.Money.AddExpense(scene.Ship.StarSysDateTime, TransactionCategory.Trade, "test drain", 100);
+
+        var action = scene.Exchange(MarketSide.BuyFromMarket, 4);
+        scene.Run(action);
+
+        Assert.That(MarketBook.Stock(scene.Ship, scene.ShipIron), Is.EqualTo(4));
+        Assert.That(scene.ShipInfo.Money.GetCurrentFunds(), Is.EqualTo(1000 - 40));
+    }
+
+    [Test]
     public void Hostile_SetsTheMessage_AndChangesNothing()
     {
         var scene = Scene.Build(sameFaction: false, mutualFriendly: false, marketStock: 20, sell: 20, ask: 10, shipFunds: 200);
@@ -101,7 +151,7 @@ public class MarketExchangeTests
         scene.Run(action);
 
         Assert.That(action.Details, Is.EqualTo("Trade is not mutual."));
-        Assert.That(action.IsFinished(), Is.True);
+        Assert.That(action.PollFinished(), Is.True);
         Assert.That(MarketBook.Stock(scene.Market, scene.MarketIron), Is.EqualTo(20));
         Assert.That(MarketBook.Stock(scene.Ship, scene.ShipIron), Is.EqualTo(0));
         Assert.That(scene.Listing.SellQuantity, Is.EqualTo(20));
@@ -151,7 +201,8 @@ public class MarketExchangeTests
         var iron = Scene.Build(marketStock: 0, sell: 0).ShipIron;
         long roomFor = 3;
         var bySpace = Scene.Build(marketStock: 100, sell: 100, ask: 10, shipVolume: iron.VolumePerUnit * roomFor);
-        long space = bySpace.Ship.GetDataBlob<CargoStorageDB>().GetFreeUnitSpace(bySpace.ShipIron);
+        if (!bySpace.Ship.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        long space = cargoStorageDB.GetFreeUnitSpace(bySpace.ShipIron);
         Assert.That(space, Is.GreaterThan(0).And.LessThan(50));
         bySpace.Run(bySpace.Exchange(MarketSide.BuyFromMarket, 50));
         Assert.That(MarketBook.Stock(bySpace.Ship, bySpace.ShipIron), Is.EqualTo(space));
@@ -177,7 +228,7 @@ public class MarketExchangeTests
     public void IsFinished_IsFalseBeforeExecute()
     {
         var action = new MarketExchangeAction();
-        Assert.That(action.IsFinished(), Is.False);
+        Assert.That(action.PollFinished(), Is.False);
     }
 
     sealed class Scene
@@ -197,7 +248,7 @@ public class MarketExchangeTests
 
         public void Run(MarketExchangeAction action)
         {
-            Assert.That(action.IsValidCommand(Ship.Manager.Game), Is.True);
+            Assert.That(action.IsValidCommand(Ship.Manager!.Game), Is.True);
             action.Execute(Ship.Manager.ManagerSubpulses.StarSysDateTime);
         }
 
@@ -223,12 +274,13 @@ public class MarketExchangeTests
             var modLoader = new ModLoader();
             var store = new ModDataStore();
             modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+            modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
             var game = new Game(new NewGameSettings { MaxSystems = 1, CreatePlayerFaction = false }, store);
 
             var shipFaction = FactionFactory.CreateFaction(game, "Haulers");
             var marketFaction = sameFaction ? shipFaction : FactionFactory.CreateFaction(game, "Market");
-            var shipInfo = shipFaction.GetDataBlob<FactionInfoDB>();
-            var marketInfo = marketFaction.GetDataBlob<FactionInfoDB>();
+            if (!shipFaction.TryGetDataBlob<FactionInfoDB>(out var shipInfo)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            if (!marketFaction.TryGetDataBlob<FactionInfoDB>(out var marketInfo)) throw new KeyNotFoundException(nameof(FactionInfoDB));
             if (!sameFaction && mutualFriendly)
             {
                 shipInfo.Stances[marketFaction.Id] = FactionStance.Friendly;

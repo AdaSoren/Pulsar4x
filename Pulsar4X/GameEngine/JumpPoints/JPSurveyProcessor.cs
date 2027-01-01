@@ -11,7 +11,7 @@ using Pulsar4X.People;
 
 namespace Pulsar4X.JumpPoints;
 
-public class JPSurveyProcessor : IHotloopProcessor
+public class JPSurveyProcessor : IFullRateHotloopProcessor
 {
     public TimeSpan RunFrequency { get; } = TimeSpan.FromHours(1);
     public TimeSpan FirstRunOffset { get; } = TimeSpan.FromHours(1);
@@ -42,13 +42,13 @@ public class JPSurveyProcessor : IHotloopProcessor
             }
 
             // Make sure the surveyor is within distance of the target
-            var distance =  MoveMath.GetDistanceBetween(entity, jpSurveyableDB.OwningEntity);
+            var distance =  MoveMath.GetDistanceBetween(entity, jpSurveyableDB.OwningEntity!);
             if (distance < 100000) // FIXME: needs to be an attribute of the JPSurveyAbilityDB
             {
-                uint rate = CommanderSkills.SurveyRate(jpSurveyAbilityDB.Speed, entity);
+                uint rate = Pulsar4X.Ships.ShipCrew.ScaleSurvey(entity, CommanderSkills.SurveyRate(jpSurveyAbilityDB.Speed, entity), grav: true);
                 if (rate >= jpSurveyableDB.SurveyPointsRemaining[entity.FactionOwnerID])
                 {
-                    RollToDiscoverJumpPoint(entity.StarSysDateTime, entity, jpSurveyableDB.OwningEntity);
+                    RollToDiscoverJumpPoint(entity.StarSysDateTime, entity, jpSurveyableDB.OwningEntity!);
                     MarkSurveyAsComplete(jpSurveyableDB, entity, entity.StarSysDateTime);
                 }
                 else
@@ -65,7 +65,7 @@ public class JPSurveyProcessor : IHotloopProcessor
 
         foreach (var db in surveyors)
         {
-            ProcessEntity(db.OwningEntity, deltaSeconds);
+            ProcessEntity(db.OwningEntity!, deltaSeconds);
         }
 
         return surveyors.Count;
@@ -79,7 +79,7 @@ public class JPSurveyProcessor : IHotloopProcessor
         // Hide the survey location from the faction that just completed the survey
         jpSurveyableDB.OwningEntity.Manager.HideNeutralEntityFromFaction(surveyingEntity.FactionOwnerID, jpSurveyableDB.OwningEntity.Id);
 
-        EventManager.Instance.Publish(
+        jpSurveyableDB.OwningEntity.Manager.Game.Events.Publish(
             Event.Create(
                 EventType.JumpPointSurveyCompleted,
                 atDateTime,
@@ -91,6 +91,15 @@ public class JPSurveyProcessor : IHotloopProcessor
 
     private void RollToDiscoverJumpPoint(DateTime atDateTime, Entity discoveringEntity, Entity discoveredEntity)
     {
+        // Lazy-galaxy systems: each jump point belongs to one anomaly (JPFactory.CreateGraphJumpPoint), so surveying
+        // anomaly A always finds A's points, whatever was surveyed before. No roll.
+        if (discoveringEntity.Manager?.Game is { } galaxyGame
+            && discoveringEntity.Manager.GetAllDataBlobsOfType<JumpPointDB>().Any(db => db.SurveyAnomalyId != 0))
+        {
+            RevealAssignedJumpPoints(galaxyGame, discoveringEntity.FactionOwnerID, discoveredEntity, atDateTime);
+            return;
+        }
+
         // Roll is see if a jump point is revealed
         var surveyLocationsRemaining = discoveringEntity.Manager.GetAllDataBlobsOfType<JPSurveyableDB>()
                                                         .Where(db => !db.IsSurveyComplete(discoveringEntity.FactionOwnerID))
@@ -99,6 +108,7 @@ public class JPSurveyProcessor : IHotloopProcessor
                                            .Where(db => !db.IsDiscovered.Contains(discoveringEntity.FactionOwnerID))
                                            .ToList();
 
+        // Systems from before the lazy galaxy keep the old roll.
         var chance = (double)jpRemaining.Count / (double)surveyLocationsRemaining.Count;
         var roll = discoveredEntity.Manager.RNGNextDouble();
 
@@ -121,4 +131,27 @@ public class JPSurveyProcessor : IHotloopProcessor
         }
     }
 
+
+    /// <summary>
+    /// Reveals to <paramref name="factionId"/> every jump point assigned to <paramref name="anomaly"/>, in target order.
+    /// Once the faction has found every jump point in the system, the remaining anomalies are hidden from it.
+    /// </summary>
+    internal static void RevealAssignedJumpPoints(Game game, int factionId, Entity anomaly, DateTime atDateTime)
+    {
+        var manager = anomaly.Manager;
+        var assigned = manager.GetAllDataBlobsOfType<JumpPointDB>()
+            .Where(db => db.SurveyAnomalyId == anomaly.Id && !db.IsDiscovered.Contains(factionId) && db.OwningEntity != null)
+            .OrderBy(db => db.TargetStarId ?? int.MaxValue)
+            .ToList();
+        foreach (var jp in assigned)
+            JumpPointReveal.Grant(game, factionId, jp.OwningEntity!, atDateTime);
+
+        bool allFound = manager.GetAllDataBlobsOfType<JumpPointDB>().All(db => db.IsDiscovered.Contains(factionId));
+        if (!allFound) return;
+        foreach (var location in manager.GetAllDataBlobsOfType<JPSurveyableDB>())
+        {
+            if (location.OwningEntity.Id == anomaly.Id || location.IsSurveyComplete(factionId)) continue;
+            manager.HideNeutralEntityFromFaction(factionId, location.OwningEntity.Id);
+        }
+    }
 }

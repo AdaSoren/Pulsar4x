@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using Newtonsoft.Json.Linq;
 using Pulsar4X.Blueprints;
+using Pulsar4X.Colonies;
 using Pulsar4X.Datablobs;
 using Pulsar4X.Engine;
 using Pulsar4X.Factions;
@@ -31,39 +30,9 @@ namespace Pulsar4X.People
                     MinimumTemperatureConstraint = speciesBlueprint.Temperature.Minimum ?? 0,
                     MaximumTemperatureConstraint = speciesBlueprint.Temperature.Maximum ?? 0,
                     BreathableGasSymbol = speciesBlueprint.BreathableGasSymbol ?? "O2",
+                    PortraitPack = string.IsNullOrWhiteSpace(speciesBlueprint.PortraitPack) ? "human" : speciesBlueprint.PortraitPack,
                 }
             });
-
-            return species;
-        }
-
-        public static Entity CreateFromJson(Entity faction, EntityManager system, string filePath)
-        {
-            string fileContents = File.ReadAllText(filePath);
-            var rootJson = JObject.Parse(fileContents);
-
-            var name = rootJson["name"].ToString();
-            var species = Entity.Create();
-
-            system.AddEntity(species, new List<BaseDataBlob>() {
-                new NameDB(name),
-                new SpeciesDB()
-                {
-                    BaseGravity = (double?)rootJson["gravity"]["ideal"] ?? 0,
-                    MinimumGravityConstraint = (double?)rootJson["gravity"]["minimum"] ?? 0,
-                    MaximumGravityConstraint = (double?)rootJson["gravity"]["maximum"] ?? 0,
-                    BasePressure = (double?)rootJson["pressure"]["ideal"] ?? 0,
-                    MinimumPressureConstraint = (double?)rootJson["pressure"]["minimum"] ?? 0,
-                    MaximumPressureConstraint = (double?)rootJson["pressure"]["maximum"] ?? 0,
-                    BaseTemperature = (double?)rootJson["temperature"]["ideal"] ?? 0,
-                    MinimumTemperatureConstraint = (double?)rootJson["temperature"]["minimum"] ?? 0,
-                    MaximumTemperatureConstraint = (double?)rootJson["temperature"]["maximum"] ?? 0,
-                    BreathableGasSymbol = (string?)rootJson["breathableGasSymbol"] ?? "O2",
-                }
-            });
-
-            species.FactionOwnerID = faction.Id;
-            faction.GetDataBlob<FactionInfoDB>().Species.Add(species);
 
             return species;
         }
@@ -76,7 +45,9 @@ namespace Pulsar4X.People
             Entity species = Entity.Create();
             species.FactionOwnerID = faction.Id;
             systemEntityManager.AddEntity(species, blobs);
-            faction.GetDataBlob<FactionInfoDB>().Species.Add(species);
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.Species.Add(species);
+            SpeciesCargo.RegisterOwned(faction);
             return species;
         }
 
@@ -106,7 +77,9 @@ namespace Pulsar4X.People
             Entity species = Entity.Create();
             species.FactionOwnerID = faction.Id;
             globalManager.AddEntity(species, blobs);
-            faction.GetDataBlob<FactionInfoDB>().Species.Add(species);
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionFactionInfoDB.Species.Add(species);
+            SpeciesCargo.RegisterOwned(faction);
             return species;
         }
 
@@ -125,16 +98,18 @@ namespace Pulsar4X.People
             Entity species = Entity.Create();
             species.FactionOwnerID = faction.Id;
             systemEntityManager.AddEntity(species, blobs);
-            faction.GetDataBlob<FactionInfoDB>().Species.Add(species);
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+            factionInfoDB.Species.Add(species);
+            SpeciesCargo.RegisterOwned(faction);
             return species;
         }
 
         private static SpeciesDB CreateSpeciesDB_FromPlanet(Entity planetEntity, Random rng)
         {
 
-            MassVolumeDB masvolinfo = planetEntity.GetDataBlob<MassVolumeDB>();
-            SystemBodyInfoDB sysbodyinfo = planetEntity.GetDataBlob<SystemBodyInfoDB>();
-            AtmosphereDB atmoinfo = planetEntity.GetDataBlob<AtmosphereDB>();
+            if (!planetEntity.TryGetDataBlob<MassVolumeDB>(out var masvolinfo)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            if (!planetEntity.TryGetDataBlob<SystemBodyInfoDB>(out var sysbodyinfo)) throw new KeyNotFoundException(nameof(SystemBodyInfoDB));
+            if (!planetEntity.TryGetDataBlob<AtmosphereDB>(out var atmoinfo)) throw new KeyNotFoundException(nameof(AtmosphereDB));
 
 
             //throw new NotImplementedException();

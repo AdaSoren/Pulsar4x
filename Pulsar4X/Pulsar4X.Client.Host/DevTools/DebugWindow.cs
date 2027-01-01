@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using ImGuiNET;
@@ -42,7 +42,7 @@ namespace Pulsar4X.Client
 
                     if(_selectedEntity != null)
                     {
-                        _selectedEntityName = _selectedEntity.HasDataBlob<NameDB>() ? _selectedEntity.GetDataBlob<NameDB>().GetName(GameLifecycle.Instance!.Faction!) : "Unknown";
+                        _selectedEntityName = _selectedEntity.HasDataBlob<NameDB>() ? (_selectedEntity.TryGetDataBlob<NameDB>(out var nameDB) ? nameDB : throw new KeyNotFoundException(nameof(NameDB))).GetName(GameLifecycle.Instance!.Faction!) : "Unknown";
                         if(SystemState != null && !string.IsNullOrEmpty(_uiState.SelectedStarSystemId))
                         {
                             _uiState.EntityClicked(_selectedEntity.Id, _uiState.SelectedStarSystemId, MouseButtons.Primary);
@@ -54,7 +54,6 @@ namespace Pulsar4X.Client
                         _selectedEntityState = null;
                         _selectedEntityName = null;
                     }
-                    OnSelectedEntityChanged();
                 }
             }
         }
@@ -63,12 +62,8 @@ namespace Pulsar4X.Client
 
         public SystemState? SystemState { get; set; }
 
-        bool _dateChangeSinceLastFrame = true;
-        bool _isRunningFrame = false;
         bool _drawSOI = false;
         bool _drawParentSOI = false;
-        private bool _showDamageWindow = false;
-        private IntPtr _dmgTxtr;
 
         List<(string name, Entity entity)> _factionOwnedEntites = new List<(string name, Entity entity)>();
         List<(string name, Entity entity, string faction)> _allEntites = new List<(string name, Entity entity, string faction)>();
@@ -90,9 +85,9 @@ namespace Pulsar4X.Client
         }
         internal static DebugWindow GetInstance()
         {
-            if(!_uiState.TryGetUniqueWindow<DebugWindow>(out var window))
+            if(!_uiState.WindowManager.TryGetUniqueWindow<DebugWindow>(out var window))
             {
-                window = _uiState.AddUniqueWindow(new DebugWindow());
+                window = _uiState.WindowManager.AddUniqueWindow(new DebugWindow());
             }
 
             if(_uiState.IsGameLoaded)
@@ -120,30 +115,6 @@ namespace Pulsar4X.Client
             }
         }
 
-        private void OnSelectedEntityChanged()
-        {
-            if(SelectedEntity == null) return;
-
-            if (SelectedEntity.HasDataBlob<EntityDamageProfileDB>())
-            {
-                var dmgdb = SelectedEntity.GetDataBlob<EntityDamageProfileDB>();
-                RawBmpTextures.CreateTexture(_uiState.ViewPort.Renderer, dmgdb.DamageProfile, ref _dmgTxtr, SDL.PixelFormat.ARGB8888);
-            }
-            else if(SelectedEntity.HasDataBlob<SensorInfoDB>())
-            {
-
-                var actualEntity = SelectedEntity.GetDataBlob<SensorInfoDB>().DetectedEntity;
-                if (actualEntity.IsValid && actualEntity.HasDataBlob<EntityDamageProfileDB>())
-                {
-                    var dmgdb = SelectedEntity.GetDataBlob<EntityDamageProfileDB>();
-                    RawBmpTextures.CreateTexture(_uiState.ViewPort.Renderer, dmgdb.DamageProfile, ref _dmgTxtr, SDL.PixelFormat.ARGB8888);
-                }
-            }
-            else
-                _dmgTxtr = IntPtr.Zero;
-
-        }
-
         private void UIStateEntityClicked(EntityState entityState, MouseButtons btn)
         {
             if(btn == MouseButtons.Primary)
@@ -163,24 +134,29 @@ namespace Pulsar4X.Client
         {
             if (!IsActive) return;
 
-            _isRunningFrame = true;
-            if(Window.Begin("Debug Window", ref IsActive))
+            using (var w = Window.Scope("Debug Window", ref IsActive))
             {
-                if(ImGui.BeginTabBar("DebugTabs"))
+                if (w.Visible)
                 {
-                    DisplayInfoTab();
-                    DisplayEntitiesTab();
-                    DisplaySystemsTab();
-                    DisplayInstanceProcessorsTab();
-                    DisplayHotLoopProcessorsTab();
+                    var tutorialEditor = TutorialEditorWindow.GetInstance();
+                    bool showTutorialEditor = tutorialEditor.GetActive();
+                    if (ImGui.Checkbox("Tutorial Steps / Editor", ref showTutorialEditor))
+                        tutorialEditor.SetActive(showTutorialEditor);
 
-                    ImGui.EndTabBar();
+                    if(ImGui.BeginTabBar("DebugTabs"))
+                    {
+                        DisplayInfoTab();
+                        DisplayEntitiesTab();
+                        DisplaySystemsTab();
+                        DisplayInstanceProcessorsTab();
+                        DisplayHotLoopProcessorsTab();
+
+                        ImGui.EndTabBar();
+                    }
+            
                 }
             }
-            Window.End();
 
-            _isRunningFrame = false;
-            _dateChangeSinceLastFrame = false;
         }
 
         private void DisplayEntitiesTab()
@@ -231,7 +207,8 @@ namespace Pulsar4X.Client
 
                             if (positionDB.Parent != null)
                             {
-                                ImGui.Text("Parent: " + positionDB.Parent.GetDataBlob<NameDB>().DefaultName);
+                                if (!positionDB.Parent.TryGetDataBlob<NameDB>(out var parentNameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                                ImGui.Text("Parent: " + parentNameDB.DefaultName);
 
                                 ImGui.Text("Distance To Parent: " + Stringify.Distance(positionDB.RelativePosition.Length()));
                             }
@@ -319,10 +296,13 @@ namespace Pulsar4X.Client
                             {
 
 
-                                OrbitDB orbitDB = SelectedEntity.GetDataBlob<OrbitDB>();
+                                if (!SelectedEntity.TryGetDataBlob<OrbitDB>(out var orbitDB)) throw new KeyNotFoundException(nameof(OrbitDB));
 
                                 if (orbitDB == null)
-                                    orbitDB = SelectedEntity.GetDataBlob<OrbitUpdateOftenDB>();
+                                {
+                                    if (!SelectedEntity.TryGetDataBlob<OrbitUpdateOftenDB>(out var orbitUpdateOftenDB)) throw new KeyNotFoundException(nameof(OrbitUpdateOftenDB));
+                                    orbitDB = orbitUpdateOftenDB;
+                                }
                                 //if (_uiState.CurrentSystemDateTime != lastDate)
                                 //{
                                 pos = OrbitMath.GetAbsolutePosition(orbitDB,_uiState.PrimarySystemDateTime);
@@ -343,7 +323,7 @@ namespace Pulsar4X.Client
                                 ImGui.Text("Orbital Period:" + orbitDB.OrbitalPeriod.TotalSeconds);
 
                                 var ke = OrbitMath.KeplerFromOrbitDB(orbitDB);
-                                ImGui.Columns(3);
+                                ImGui.Columns(3, "##debug-entities", true);
                                 ImGui.SetColumnWidth(0, 128);
                                 ImGui.SetColumnWidth(1, 128);
                                 ImGui.SetColumnWidth(2, 128);
@@ -403,12 +383,16 @@ namespace Pulsar4X.Client
 
 
                                 if (orbitDB.Parent != null)
-                                    ImGui.Text("Parent: " + orbitDB.Parent.GetDataBlob<NameDB>().DefaultName);
+                                {
+                                    if (!orbitDB.Parent.TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                                    ImGui.Text("Parent: " + nameDB.DefaultName);
+                                }
                                 if (orbitDB.Children.Count > 0)
                                 {
                                     foreach (var item in orbitDB.Children)
                                     {
-                                        ImGui.Text(item.GetDataBlob<NameDB>().DefaultName);
+                                        if (!item.TryGetDataBlob<NameDB>(out var itemNameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                                        ImGui.Text(itemNameDB.DefaultName);
                                     }
 
                                 }
@@ -437,7 +421,8 @@ namespace Pulsar4X.Client
                                 {
                                     var soiradius = SelectedEntity.GetSOI_AU();
                                     var colour = new SDL.Color() { R = 0, G = 255, B = 0, A = 100 };
-                                    cir = new SimpleCircle(new PositionDBAdapter(SelectedEntity.GetDataBlob<PositionDB>()), soiradius, colour);
+                                    if (!SelectedEntity.TryGetDataBlob<PositionDB>(out var selectedEntityPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+                                    cir = new SimpleCircle(new PositionDBAdapter(selectedEntityPositionDB), soiradius, colour);
 
                                     _uiState.SelectedSysMapRender?.UIWidgets.Add(nameof(cir), cir);
                                 }
@@ -478,7 +463,8 @@ namespace Pulsar4X.Client
                                 ImGui.Text("Max of: " + Stringify.Power(powerDB.TotalOutputMax) + "/s");
                                 if(!string.IsNullOrEmpty(powerDB.TotalFuelUseAtMax.type))
                                 {
-                                    string fueltype = SelectedEntity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetMaterial(powerDB.TotalFuelUseAtMax.type).Name;
+                                    if (!SelectedEntity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+                                    string fueltype = factionInfoDB.Data.CargoGoods.GetMaterial(powerDB.TotalFuelUseAtMax.type).Name;
                                     ImGui.Text("Burning " + powerDB.TotalFuelUseAtMax.maxUse + " of " + fueltype);
                                     ImGui.Text("With " + powerDB.LocalFuel + " remaining reactor fuel");
                                 }
@@ -486,7 +472,8 @@ namespace Pulsar4X.Client
 
                                 foreach (var etype in powerDB.EnergyStored)
                                 {
-                                    string etypename = SelectedEntity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetMaterial(etype.Key).Name;
+                                    if (!SelectedEntity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var getFactionOwnerFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+                                    string etypename = getFactionOwnerFactionInfoDB.Data.CargoGoods.GetMaterial(etype.Key).Name;
                                     ImGui.Text(etypename);
 
                                     ImGui.Text(etype.Value.ToString() + "/" + powerDB.EnergyStoreMax[etype.Key].ToString());
@@ -499,9 +486,10 @@ namespace Pulsar4X.Client
                         {
                             if (ImGui.CollapsingHeader("Warp: ###WarpHeader", ImGuiTreeNodeFlags.CollapsingHeader))
                             {
-                                ImGui.Text("Max Speed: " + warpDB.MaxSpeed);
+                                ImGui.Text("Max Speed: " + Stringify.Velocity(warpDB.MaxSpeed));
                                 //ImGui.Text("Energy type: " + warpDB.EnergyType);
-                                ImGui.Text(SelectedEntity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetMaterial(warpDB.EnergyType).Name);
+                                if (!SelectedEntity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB2)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+                                ImGui.Text(factionInfoDB2.Data.CargoGoods.GetMaterial(warpDB.EnergyType).Name);
 
                                 ImGui.Text("Creation Cost: " + warpDB.BubbleCreationCost.ToString());
                                 ImGui.Text("Sustain Cost: " + warpDB.BubbleSustainCost.ToString());
@@ -517,7 +505,8 @@ namespace Pulsar4X.Client
                             {
                                 ImGui.Text("Manuver Vector: " + nmdb.ManuverDeltaV);
                                 ImGui.Text("Total Manuver DV: " + Stringify.Distance(nmdb.ManuverDeltaVLen) + "/s");
-                                ImGui.Text("Parent Body: " + nmdb.SOIParent.GetDataBlob<NameDB>().DefaultName);
+                                if (!nmdb.SOIParent.TryGetDataBlob<NameDB>(out var sOIParentNameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                                ImGui.Text("Parent Body: " + sOIParentNameDB.DefaultName);
                                 ImGui.Text("Current Vector:");
                                 ImGui.Text("X:" + Stringify.Velocity(nmdb.CurrentVector_ms.X));
                                 ImGui.Text("Y:" + Stringify.Velocity(nmdb.CurrentVector_ms.Y));
@@ -555,7 +544,7 @@ namespace Pulsar4X.Client
                                 ImGui.Text("Current Speed: " + db.CurrentNonNewtonionVectorMS.Length());
                                 ImGui.Text("NewtonionVector " + db.SavedNewtonionVector);
 
-                                ImGui.Text("EDA " + db.PredictedExitTime.ToString());
+                                ImGui.Text("EDA " + DateDisplay.FormatDateTime(db.PredictedExitTime, seconds: true));
                                 double distance = Distance.DistanceBetween(db.EntryPointAbsolute, db.ExitPointAbsolute);
                                 ImGui.Text("Distance " + Stringify.Distance(distance));
                                 ImGui.SameLine();
@@ -566,7 +555,7 @@ namespace Pulsar4X.Client
                                 double speed = ((distance) / totalTime.TotalSeconds);
                                 ImGui.Text("speed2 " + speed);
                                 ImGui.Text("LastDateTime: ");
-                                ImGui.Text(db.LastProcessDateTime.ToString());
+                                ImGui.Text(DateDisplay.FormatDateTime(db.LastProcessDateTime, seconds: true));
                                 ImGui.Text("Time Since Last: ");
                                 var timelen = _uiState.PrimarySystemDateTime - db.LastProcessDateTime;
                                 ImGui.Text(timelen.ToString());
@@ -655,28 +644,8 @@ namespace Pulsar4X.Client
                                 ImGui.Text("Remaining HP: " + dmgDB.Health.ToString());
                             }
                         }
-                        if (_dmgTxtr != IntPtr.Zero)
-                        {
-                            if (ImGui.CollapsingHeader("DamageProfile"))
-                            {
-                                if (ImGui.ImageButton("damageprofileimg", _dmgTxtr.ToTextureRef(), new System.Numerics.Vector2(64, 64)))
-                                {
-                                    //show a full sized scrollable image.
-                                }
-                            }
-                        }
 
-                        if (SelectedEntity.HasDataBlob<EntityDamageProfileDB>())
-                        {
-                            if (ImGui.Checkbox("Show Damage", ref _showDamageWindow))
-                            {
-                                var dv = DamageViewerWindow.GetInstance();
-                                if (dv.CanActive)
-                                    dv.SetActive(_showDamageWindow);
-                                else
-                                    _showDamageWindow = false;
-                            }
-                        }
+                        DoomAsteroidTools(SelectedEntity);
                     }
 
                     ImGui.EndChild();
@@ -694,7 +663,7 @@ namespace Pulsar4X.Client
             {
                 var game = GameLifecycle.Instance!.Game!;
                 ImGui.Text($"Total Systems: {game.Systems.Count}");
-                ImGui.Text($"Global Time: {game.TimePulse.GameGlobalDateTime.ToString(_uiState.GameSettings.GetDateTimeFormat())}");
+                ImGui.Text($"Global Time: {DateDisplay.FormatDateTime(game.TimePulse.GameGlobalDateTime, seconds: true)}");
 
                 int stasisCount = game.Systems.Count(s => s.ActivityState == SystemActivityState.Stasis);
                 int bgCount = game.Systems.Count(s => s.ActivityState == SystemActivityState.Background);
@@ -721,7 +690,7 @@ namespace Pulsar4X.Client
                         ImGui.TableSetColumnIndex(1);
                         ImGui.Text(system.ActivityState.ToString());
                         ImGui.TableSetColumnIndex(2);
-                        ImGui.Text(system.StarSysDateTime.ToString(_uiState.GameSettings.GetDateTimeFormat()));
+                        ImGui.Text(DateDisplay.FormatDateTime(system.StarSysDateTime, seconds: true));
                         ImGui.TableSetColumnIndex(3);
                         var lag = game.TimePulse.GameGlobalDateTime - system.StarSysDateTime;
                         ImGui.Text(lag.TotalSeconds > 0 ? lag.ToString() : "-");
@@ -752,7 +721,7 @@ namespace Pulsar4X.Client
                     var cam = _uiState.Camera;
                     if (cam.IsPinnedToEntity)
                     {
-                        var entyName = SystemState != null && SystemState.StarSystem.TryGetEntityById(_uiState.Camera.PinnedEntityGuid, out var pinnedEntity) ? pinnedEntity.GetDataBlob<NameDB>().GetName(GameLifecycle.Instance!.Faction!) : "<null>";
+                        var entyName = SystemState != null && SystemState.StarSystem.TryGetEntityById(_uiState.Camera.PinnedEntityGuid, out var pinnedEntity) ? (pinnedEntity.TryGetDataBlob<NameDB>(out var pinnedEntityNameDB) ? pinnedEntityNameDB : throw new KeyNotFoundException(nameof(NameDB))).GetName(GameLifecycle.Instance!.Faction!) : "<null>";
                         ImGui.Text("Camera is pinned to:");
                         ImGui.SameLine();
                         ImGui.Text(entyName);
@@ -926,7 +895,7 @@ namespace Pulsar4X.Client
 
                         ImGui.TableNextRow();
                         ImGui.TableSetColumnIndex(0);
-                        ImGui.Text(qi.Time.ToString(_uiState.GameSettings.GetDateTimeFormat()));
+                        ImGui.Text(DateDisplay.FormatDateTime(qi.Time, seconds: true));
                         ImGui.TableSetColumnIndex(1);
                         ImGui.Text(s);
                         ImGui.TableSetColumnIndex(2);
@@ -956,7 +925,7 @@ namespace Pulsar4X.Client
                     {
                         ImGui.TableNextRow();
                         ImGui.TableSetColumnIndex(0);
-                        ImGui.Text(dateTime?.ToString(_uiState.GameSettings.GetDateTimeFormat()) ?? "N/A");
+                        ImGui.Text((dateTime is { } dt ? DateDisplay.FormatDateTime(dt, seconds: true) : "N/A"));
                         ImGui.TableSetColumnIndex(1);
                         ImGui.Text("System");
                         ImGui.TableSetColumnIndex(2);
@@ -975,17 +944,20 @@ namespace Pulsar4X.Client
         private bool EnableDrawSOI()
         {
             if(SelectedEntity == null) return false;
-            var myPos = SelectedEntity.GetDataBlob<PositionDB>();
+            if (!SelectedEntity.TryGetDataBlob<PositionDB>(out var myPos)) throw new KeyNotFoundException(nameof(PositionDB));
 
             if(myPos.Parent == null) return false;
             var parent = myPos.Parent;
-            var cnmve = SelectedEntity.GetDataBlob<NewtonMoveDB>();
+            if (!SelectedEntity.TryGetDataBlob<NewtonMoveDB>(out var cnmve)) throw new KeyNotFoundException(nameof(NewtonMoveDB));
 
             var soiradius = parent.GetSOI_AU();
             var colour = new SDL.Color() { R = 0, G = 255, B = 0, A = 100 };
-            var psoi = new SimpleCircle(new PositionDBAdapter(parent.GetDataBlob<PositionDB>()), soiradius, colour);
-            var pmass = parent.GetDataBlob<MassVolumeDB>().MassDry;
-            var mymass = SelectedEntity.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!parent.TryGetDataBlob<PositionDB>(out var parentPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            var psoi = new SimpleCircle(new PositionDBAdapter(parentPositionDB), soiradius, colour);
+            if (!parent.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var pmass = massVolumeDB.MassDry;
+            if (!SelectedEntity.TryGetDataBlob<MassVolumeDB>(out var selectedEntityMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            var mymass = selectedEntityMassVolumeDB.MassDry;
 
             var sgp = GeneralMath.StandardGravitationalParameter(pmass + mymass);
             var vel = Distance.KmToM(cnmve.CurrentVector_ms);
@@ -1010,7 +982,8 @@ namespace Pulsar4X.Client
 
             var x = soiradius * Math.Cos(θ);
             var y = soiradius * Math.Sin(θ);
-            var psoilin = new SimpleLine(new PositionDBAdapter(parent.GetDataBlob<PositionDB>()), new Orbital.Vector2() { X = x, Y = y }, colour);
+            if (!parent.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            var psoilin = new SimpleLine(new PositionDBAdapter(positionDB), new Orbital.Vector2() { X = x, Y = y }, colour);
 
             _uiState.SelectedSysMapRender?.UIWidgets.Add(nameof(psoi), psoi);
             _uiState.SelectedSysMapRender?.UIWidgets.Add(nameof(psoilin), psoilin);
@@ -1028,9 +1001,9 @@ namespace Pulsar4X.Client
             foreach (var entity in factionEntites.ToArray())
             {
                 string name = entity.Id.ToString();
-                if(entity.HasDataBlob<NameDB>())
+                if (entity.TryGetDataBlob<NameDB>(out var entityNameDB))
                 {
-                    name = entity.GetDataBlob<NameDB>().GetName(GameLifecycle.Instance!.Faction!);
+                    name = entityNameDB.GetName(GameLifecycle.Instance!.Faction!);
                 }
                 _factionOwnedEntites.Add((name, entity));
             }
@@ -1052,8 +1025,10 @@ namespace Pulsar4X.Client
                 if(entity == null || GameLifecycle.Instance?.Game == null)
                     return;
                 string name = entity.Id.ToString();
-                if(entity.HasDataBlob<NameDB>())
-                    name = entity.GetDataBlob<NameDB>().OwnersName;
+                if (entity.TryGetDataBlob<NameDB>(out var nameDB))
+                {
+                    name = nameDB.OwnersName;
+                }
 
                 string factionOwner = Guid.Empty.ToString();
                 if(entity.FactionOwnerID == Game.NeutralFactionId)
@@ -1062,7 +1037,8 @@ namespace Pulsar4X.Client
                 }
                 else if(GameLifecycle.Instance!.Game!.Factions.ContainsKey(entity.FactionOwnerID))
                 {
-                    factionOwner = GameLifecycle.Instance!.Game!.Factions[entity.FactionOwnerID].GetDataBlob<NameDB>().OwnersName;
+                    if (!GameLifecycle.Instance!.Game!.Factions[entity.FactionOwnerID].TryGetDataBlob<NameDB>(out var nameDB2)) throw new KeyNotFoundException(nameof(NameDB));
+                    factionOwner = nameDB2.OwnersName;
                 }
                 _allEntites.Add((name, entity, factionOwner));
             }
@@ -1093,7 +1069,7 @@ namespace Pulsar4X.Client
             for (int i = 0; i < loopto; i++)
             {
                 ImGui.BeginChild("TopItems", new System.Numerics.Vector2(400, heightt));
-                ImGui.Columns(2);
+                ImGui.Columns(2, "##debug-top-" + i, true);
                 ImGui.SetColumnWidth(0, 300);
 
                 ImGui.BeginGroup();
@@ -1123,7 +1099,7 @@ namespace Pulsar4X.Client
                 ImGui.PushStyleVar(ImGuiStyleVar.ChildBorderSize, 0.5f);
                 ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 2f);
                 ImGui.BeginChild("Buttons", new System.Numerics.Vector2(400, hoverHeigt), ImGuiChildFlags.Borders);
-                ImGui.Columns(2);
+                ImGui.Columns(2, "##debug-hover-buttons", true);
                 ImGui.SetColumnWidth(0, 300);
 
                 var queueItem = _listfoo[_hvSelectedIndex];
@@ -1171,7 +1147,7 @@ namespace Pulsar4X.Client
                 for (int i = _hvSelectedIndex + 1; i < _listfoo.Count; i++)
                 {
                     ImGui.BeginChild("Bottom", new System.Numerics.Vector2(400, heightb));
-                    ImGui.Columns(2);
+                    ImGui.Columns(2, "##debug-bottom-" + i, true);
                     ImGui.SetColumnWidth(0, 300);
 
                     ImGui.BeginGroup();
@@ -1278,7 +1254,7 @@ namespace Pulsar4X.Client
 
             ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 4f);
             ImGui.BeginChild("ButtonBoxList", new System.Numerics.Vector2(280, 100), ImGuiChildFlags.Borders, ImGuiWindowFlags.ChildWindow);
-            ImGui.Columns(2);
+            ImGui.Columns(2, "##debug-button-box", true);
             for (int i = 0; i < _listfoo.Count; i++)
             {
 
@@ -1398,9 +1374,37 @@ namespace Pulsar4X.Client
 
         }
 
+        /// <summary>
+        /// Dev tools for a doom asteroid: its state, a scan and a detection (officer comms) for the player's faction, and impact now (no 50-year wait).
+        /// The entity may be the asteroid itself or a sensor contact on it.
+        /// </summary>
+        static void DoomAsteroidTools(Entity selected)
+        {
+            var entity = selected.TryGetDataBlob<SensorInfoDB>(out var contact) ? contact.DetectedEntity : selected;
+            if (!entity.IsValid || !entity.TryGetDataBlob<Pulsar4X.DoomAsteroid.DoomsdayAsteroidDB>(out var doom))
+                return;
+            ImGui.Separator();
+            ImGui.Text($"Doom asteroid: {doom.State}, impact on {doom.TargetName} {doom.PredictedImpactDate:yyyy-MM-dd}");
+            ImGui.Text($"Mass {doom.MassKg:E3} kg ({doom.MassKg / doom.InitialMassKg:P3}), integrity {doom.Integrity:P2}, "
+                       + $"delta-v {doom.DeflectionDeltaVMs * 1000:N3} mm/s, miss {Pulsar4X.DoomAsteroid.DoomAsteroidDamage.PredictedMissDistanceM(doom, entity.StarSysDateTime) / 1000:N0} km");
+            ImGui.Text($"Alien core: {(doom.AlienCoreDestroyed ? "destroyed" : "intact")}, found by {doom.AlienTechFoundBy.Count} faction(s), {doom.HitCount} hits"
+                       + (doom.LastHitOutcome.Length > 0 ? $" (last: {doom.LastHitOutcome})" : "") + "; "
+                       + $"detected by {doom.DetectedBy.Count} faction(s)"
+                       + (doom.LateDiscoveryDate is { } late ? $"; an NPC makes it public {late:yyyy-MM-dd}" : "")
+                       + (doom.LateDiscoveryBy is { } by ? $"; made public by faction {by}" : ""));
+            var faction = GameLifecycle.Instance?.Faction;
+            if (faction != null && ImGui.Button("Scan for alien tech"))
+                Pulsar4X.DoomAsteroid.DoomAsteroidScan.Scan(entity, faction.Id, entity.StarSysDateTime);
+            ImGui.SameLine();
+            if (faction != null && doom.IsThreat && !doom.DetectedBy.ContainsKey(faction.Id) && ImGui.Button("Detect now"))
+                Pulsar4X.DoomAsteroid.DoomAsteroidComms.Detected(entity, faction.Id, entity.StarSysDateTime);
+            ImGui.SameLine();
+            if (doom.IsThreat && ImGui.Button("Impact now"))
+                Pulsar4X.DoomAsteroid.DoomAsteroidProcessor.Impact(entity);
+        }
+
         public override void OnSystemTickChange(DateTime newDate)
         {
-            _dateChangeSinceLastFrame = true;
 
             if(SystemState == null) return;
         }

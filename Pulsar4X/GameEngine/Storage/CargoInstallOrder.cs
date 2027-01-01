@@ -22,7 +22,7 @@ public class CargoInstallOrder : EntityAction
 
     public override bool IsBlocking => true;
 
-    public override string Name { get; } = "Facility Installation";
+    public override string Name => "Facility Installation";
 
     public override string Details
     {
@@ -76,9 +76,10 @@ public class CargoInstallOrder : EntityAction
         {
             InstallOnEntity.AddComponent(facilityComponent);
             ReCalcProcessor.ReCalcAbilities(InstallOnEntity);
-            CargoMath.RemoveCargoByUnit(InstallOnEntity.GetDataBlob<CargoStorageDB>(), facilityComponent, 1);
-            IsRunning = true;
-            _isFinished = true;
+            if (!InstallOnEntity.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            CargoMath.RemoveCargoByUnit(cargoStorageDB, facilityComponent, 1);
+            MarkRunning();
+            Succeed();
         }
     }
 
@@ -86,15 +87,13 @@ public class CargoInstallOrder : EntityAction
     {
         if (CommandHelpers.IsCommandValid(game.GlobalManager, RequestingFactionGuid, EntityCommandingGuid, out factionEntity, out _entityCommanding))
         {
+            if (Pulsar4X.GeoSurveys.GeoSurveyLevels.InstallRefusal(facilityComponent?.Design, InstallOnEntity) != null)
+                return false;
             return true;
         }
         return false;
     }
 
-    internal override bool IsFinished()
-    {
-        return _isFinished;
-    }
     
     
     public override EntityAction Clone()

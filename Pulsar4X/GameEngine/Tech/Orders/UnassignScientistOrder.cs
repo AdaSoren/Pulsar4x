@@ -45,7 +45,7 @@ public class UnassignScientistOrder : EntityAction
 
     internal override void Execute(DateTime atDateTime)
     {
-        _isFinished = true;
+        Succeed();
         if(!_labEntity.TryGetDataBlob<ResearcherDB>(out var researcherDB))
             return;
 
@@ -66,7 +66,7 @@ public class UnassignScientistOrder : EntityAction
         }
 
         // From the lab perspective
-        EventManager.Instance.Publish(
+        _labEntity.Manager.Game.Events.Publish(
             Event.Create(
                     EventType.TechnologyLabScientistUnassigned,
                     atDateTime,
@@ -76,7 +76,7 @@ public class UnassignScientistOrder : EntityAction
                     _labEntity.Id));
 
         // From the scientist perspective
-        EventManager.Instance.Publish(
+        _labEntity.Manager.Game.Events.Publish(
             Event.Create(
                     EventType.ScientistUnassignedFromLab,
                     atDateTime,
@@ -86,10 +86,6 @@ public class UnassignScientistOrder : EntityAction
                     _scientistId));
     }
 
-    internal override bool IsFinished()
-    {
-        return _isFinished;
-    }
 
     internal override bool IsValidCommand(Game game)
     {

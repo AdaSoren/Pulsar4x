@@ -88,7 +88,6 @@ public class MatchOrbitAction : EntityAction
                 && !_entityCommanding.Manager.TryGetGlobalEntityById(TargetEntityGuid, out _targetEntity))
             {
                 Fail("target gone");
-                _isFinished = true;
                 _details = "target gone";
                 return;
             }
@@ -96,7 +95,6 @@ public class MatchOrbitAction : EntityAction
             if (!TryPlanBurns(_entityCommanding, _targetEntity, atDateTime, out var burns, out var reason))
             {
                 Fail(reason);
-                _isFinished = true;
                 _details = reason;
                 return;
             }
@@ -104,12 +102,21 @@ public class MatchOrbitAction : EntityAction
             _burns.Clear();
             _burns.AddRange(burns);
             _next = 0;
-            IsRunning = true;
+            MarkRunning();
             if (_burns.Count == 0)
             {
-                _isFinished = true;
+                Succeed();
                 _details = "Already matching";
                 return;
+            }
+
+            // The departure is the first burn after now (a plane flip burns now). Planned once.
+            foreach (var b in _burns)
+            {
+                if (b.at <= atDateTime)
+                    continue;
+                ShipLogBook.NoteWaitingForWindow(_entityCommanding, atDateTime, b.at);
+                break;
             }
         }
 
@@ -123,7 +130,7 @@ public class MatchOrbitAction : EntityAction
             return;
         if (_next >= _burns.Count)
         {
-            _isFinished = true;
+            Succeed();
             return;
         }
 
@@ -135,7 +142,6 @@ public class MatchOrbitAction : EntityAction
         if (parent == null)
         {
             Status = ActionStatus.Failed;
-            _isFinished = true;
             return;
         }
 
@@ -144,7 +150,7 @@ public class MatchOrbitAction : EntityAction
         NewtonSimpleProcessor.ProcessEntity(_entityCommanding, atDateTime);
         _next++;
         if (_db.IsComplete && _next >= _burns.Count)
-            _isFinished = true;
+            Succeed();
     }
 
     internal static bool TryPlanBurns(
@@ -188,16 +194,36 @@ public class MatchOrbitAction : EntityAction
         double separation = ((Vector3)MoveMath.GetAbsoluteFuturePosition(ship, now)
                              - (Vector3)MoveMath.GetAbsoluteFuturePosition(target, now)).Length();
 
-        // Warp drop-in leaves us dest+offset; that is arrived even if leftover SMA ≠ a.
-        if (separation <= along)
+        // Warp drop-in leaves us dest+offset; that is arrived when the leftover is the same
+        // sense and roughly the same altitude. Retrograde leftovers flip first, then match.
+        double incl = RelativeInclination(shipOrbit, targetOrbit);
+        const double maxIncl = 2.0 * Math.PI / 180.0;
+        if (separation <= along && incl <= maxIncl && IsCoOrbital(shipRadius, targetRadius, target))
             return true;
 
-        if (IsCoOrbital(shipRadius, targetRadius, target) && Math.Abs(phaseAngle) <= phaseTol)
+        if (IsCoOrbital(shipRadius, targetRadius, target) && incl <= maxIncl
+            && Math.Abs(phaseAngle) <= phaseTol)
             return true;
+
+        var startKE = shipOrbit.GetElements();
+        if (incl > maxIncl)
+        {
+            if (!TryPlaneChangeBurn(ship, targetOrbit, sgp, now, startKE, out var flipEnd, out reason))
+                return false;
+            burns.Add((startKE, flipEnd, now));
+            startKE = flipEnd;
+            shipRadius = flipEnd.SemiMajorAxis;
+            // Recompute angles from the post-flip orbit.
+            shipAngle = AngleOfKepler(startKE, now);
+            phaseAngle = NormaliseAngle(targetAngle - shipAngle);
+        }
+
+        if (IsCoOrbital(shipRadius, targetRadius, target) && Math.Abs(phaseAngle) <= phaseTol)
+            return true; // plane-change alone may already be enough
 
         (Vector3 deltaV, double timeInSeconds)[] manuvers;
         if (IsCoOrbital(shipRadius, targetRadius, target))
-            manuvers = OrbitalMath.OrbitPhasingManuvers(shipOrbit.GetElements(), sgp, now, phaseAngle);
+            manuvers = OrbitalMath.OrbitPhasingManuvers(startKE, sgp, now, phaseAngle);
         else
         {
             manuvers = OrbitalMath.HohmannOE(sgp, shipRadius, shipAngle, targetRadius, targetAngle);
@@ -205,13 +231,12 @@ public class MatchOrbitAction : EntityAction
                 manuvers[1].timeInSeconds += manuvers[0].timeInSeconds;
         }
 
-        var startKE = shipOrbit.GetElements();
         foreach (var manuver in manuvers)
         {
             DateTime nodeTime = now + TimeSpan.FromSeconds(manuver.timeInSeconds);
-            var state = OrbitalMath.GetStateVectors(startKE, nodeTime);
+            var state = OrbitalMath.GetStateVectors3D(startKE, nodeTime);
             var position = state.position;
-            var velocity = (Vector3)state.velocity;
+            var velocity = state.velocity;
             var deltaV = OrbitalMath.ProgradeToStateVector(sgp, manuver.deltaV, position, velocity);
             var endKE = OrbitMath.KeplerFromPositionAndVelocity(sgp, position, velocity + deltaV, nodeTime);
             if (!double.IsFinite(endKE.SemiMajorAxis) || !double.IsFinite(endKE.Eccentricity))
@@ -224,6 +249,75 @@ public class MatchOrbitAction : EntityAction
         }
 
         return burns.Count > 0;
+    }
+
+    static bool TryPlaneChangeBurn(
+        Entity ship, OrbitDB targetOrbit, double sgp, DateTime now, KeplerElements startKE,
+        out KeplerElements endKE, out string reason)
+    {
+        endKE = default;
+        reason = string.Empty;
+        var state = OrbitalMath.GetStateVectors3D(startKE, now);
+        var pos = state.position;
+        var vel = state.velocity;
+        double r = pos.Length();
+        if (!(r > 1))
+        {
+            reason = "no usable radius for plane change";
+            return false;
+        }
+        var tgtState = OrbitMath.GetStateVectors(targetOrbit, now);
+        var planeN = Vector3.Cross(tgtState.pos, tgtState.Velocity);
+        if (planeN.Length() < 1e-12)
+        {
+            reason = "target orbit plane is degenerate";
+            return false;
+        }
+        planeN = Vector3.Normalise(planeN);
+        var radial = Vector3.Normalise(pos);
+        var desiredDir = Vector3.Cross(planeN, radial);
+        if (desiredDir.Length() < 1e-12)
+        {
+            reason = "plane-change direction is degenerate";
+            return false;
+        }
+        desiredDir = Vector3.Normalise(desiredDir);
+        double vCirc = Math.Sqrt(sgp / r);
+        if (!double.IsFinite(vCirc) || vCirc <= 0)
+        {
+            reason = "circular speed for plane change is not finite";
+            return false;
+        }
+        var desiredVel = desiredDir * vCirc;
+        endKE = OrbitMath.KeplerFromPositionAndVelocity(sgp, pos, desiredVel, now);
+        if (!double.IsFinite(endKE.SemiMajorAxis) || !double.IsFinite(endKE.Eccentricity)
+            || endKE.Eccentricity > MaxEccentricityForTransfer)
+        {
+            reason = "plane-change solution did not converge";
+            return false;
+        }
+        return true;
+    }
+
+    static double AngleOfKepler(KeplerElements ke, DateTime at)
+    {
+        var state = OrbitalMath.GetStateVectors3D(ke, at);
+        var pos = state.position;
+        var vel = state.velocity;
+        double longitude = Math.Atan2(pos.Y, pos.X);
+        double hz = pos.X * vel.Y - pos.Y * vel.X;
+        return hz < 0 ? -longitude : longitude;
+    }
+
+
+    static double RelativeInclination(OrbitDB a, OrbitDB b)
+    {
+        double cos = Math.Cos(a.Inclination) * Math.Cos(b.Inclination)
+            + Math.Sin(a.Inclination) * Math.Sin(b.Inclination)
+              * Math.Cos(a.LongitudeOfAscendingNode - b.LongitudeOfAscendingNode);
+        if (cos > 1) cos = 1;
+        if (cos < -1) cos = -1;
+        return Math.Acos(cos);
     }
 
     static bool IsCoOrbital(double shipRadius, double targetRadius, Entity target)
@@ -249,8 +343,25 @@ public class MatchOrbitAction : EntityAction
 
     static double AngleOf(Entity entity, DateTime at)
     {
-        var pos = MoveMath.GetRelativeFuturePosition(entity, at);
-        return Math.Atan2(pos.Y, pos.X);
+        // Longitude increases against a retrograde orbit, so phase would point the
+        // wrong way. Measure the angle along the motion instead.
+        Vector3 pos;
+        Vector3 vel;
+        if (entity.TryGetDataBlob<OrbitDB>(out var orbit))
+        {
+            var state = OrbitMath.GetStateVectors(orbit, at);
+            pos = state.pos;
+            vel = state.Velocity;
+        }
+        else
+        {
+            var raw = MoveMath.GetRelativeFutureState(entity, at);
+            pos = raw.pos;
+            vel = raw.Velocity;
+        }
+        double longitude = Math.Atan2(pos.Y, pos.X);
+        double hz = pos.X * vel.Y - pos.Y * vel.X;
+        return hz < 0 ? -longitude : longitude;
     }
 
     static double NormaliseAngle(double radians)
@@ -277,18 +388,17 @@ public class MatchOrbitAction : EntityAction
             _details = $"{_name} (burn {_next + 1}/{_burns.Count})";
     }
 
-    internal override bool IsFinished()
+    protected override void CheckProgress()
     {
-        if (_isFinished)
-            return true;
-        if (IsRunning && _db != null && _db.IsFailed)
+        if (!IsRunning)
+            return;
+        if (_db != null && _db.IsFailed)
         {
             Fail("not enough ΔV");
-            return _isFinished = true;
+            return;
         }
-        if (IsRunning && _next >= _burns.Count && (_db == null || _db.IsComplete))
-            return _isFinished = true;
-        return false;
+        if (_next >= _burns.Count && (_db == null || _db.IsComplete))
+            Succeed();
     }
 
     internal override bool IsValidCommand(Game game)
@@ -317,5 +427,15 @@ public class MatchOrbitAction : EntityAction
         };
         copy.UpdateDetailString();
         return copy;
+    }
+
+    /// <summary>Fuel already burned versus the burn's planned fuel, once the simple-move blob has a total.</summary>
+    public double? TryGetProgress()
+    {
+        if (_db == null)
+            return null;
+        if (_db.IsComplete)
+            return 1.0;
+        return Pulsar4X.Api.OrderProgress.Fraction(_db.FuelBurned, _db.FuelTotal);
     }
 }

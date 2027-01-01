@@ -29,12 +29,18 @@ public interface IClientGalaxy
     /// <summary>Everyone in the faction's service (officers, scientists, administrators).</summary>
     IReadOnlyList<CommanderSnapshot> Commanders { get; }
 
+    /// <summary>Dismissed named leaders waiting in the free-agent pool that this faction may hire.</summary>
+    IReadOnlyList<FreeAgentSnapshot> FreeAgents { get; }
+
     /// <summary>Other factions and the stance this faction has stored toward each of them.</summary>
     IReadOnlyList<FactionStanceRow> Stances { get; }
 
     /// <summary>The faction's game log, oldest first: the backlog pushed on connect plus every
     /// event received since.</summary>
     IReadOnlyList<LogEvent> EventLog { get; }
+
+    /// <summary>The faction's officer comms messages and tutorial state. <see cref="CommsSnapshot.Empty"/> until the first push.</summary>
+    CommsSnapshot Comms { get; }
 }
 
 /// <summary>A single star system within the client galaxy model.</summary>
@@ -45,4 +51,10 @@ public interface IClientSystem
     DateTime DateTime { get; }
     IReadOnlyCollection<EntitySnapshot> Entities { get; }
     EntitySnapshot? GetEntity(int entityId);
+
+    /// <summary>
+    /// Bumped whenever an entity in <see cref="Entities"/> is added, replaced or removed. UI code
+    /// can cache work derived from the entity set and redo it only when this changes.
+    /// </summary>
+    int Version { get; }
 }

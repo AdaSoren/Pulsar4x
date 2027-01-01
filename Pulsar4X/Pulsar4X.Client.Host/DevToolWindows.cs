@@ -12,6 +12,42 @@ namespace Pulsar4X.Client.Host;
 /// </summary>
 public static class DevToolWindows
 {
+    /// <summary>The Design panel's Ground Units, Ground Kit and Ground Groups tabs.</summary>
+    internal static void RegisterGroundDesigners(GlobalUIState state)
+    {
+        state.RegisterDevTool(new DevToolRegistration(
+            DesignTabs.GroundUnit, "Design a new ground unit",
+            () => GroundUnitDesignWindow.GetInstance().ToggleActive(),
+            () => GroundUnitDesignWindow.GetInstance().GetActive(),
+            DevToolPlacement.DesignPanel)
+        {
+            OpenDesign = id => GroundUnitDesignWindow.GetInstance().Open(id),
+            DrawDesigner = () => GroundUnitDesignWindow.GetInstance().DrawEmbedded(),
+        });
+
+        state.RegisterDevTool(new DevToolRegistration(
+            DesignTabs.GroundKit, "Design new ground parts",
+            () => GroundKitDesignWindow.GetInstance().ToggleActive(),
+            () => GroundKitDesignWindow.GetInstance().GetActive(),
+            DevToolPlacement.DesignPanel)
+        {
+            OpenDesign = id => GroundKitDesignWindow.GetInstance().Open(id),
+            DrawDesigner = () => GroundKitDesignWindow.GetInstance().DrawEmbedded(),
+        });
+
+        // The builder of the Ground Forces panel.
+        state.RegisterDevTool(new DevToolRegistration(
+            DesignTabs.GroundGroup, "Put a ground group together",
+            () => GroundForcesWindow.GetInstance().ToggleActive(),
+            () => GroundForcesWindow.GetInstance().GetActive(),
+            DevToolPlacement.DesignPanel)
+        {
+            OpenDesign = id => GroundForcesWindow.GetInstance().EditGroup(id),
+            ResumeDesign = () => GroundForcesWindow.GetInstance().ResumeBuilder(),
+            DrawDesigner = () => GroundForcesWindow.GetInstance().DrawBuilder(),
+        });
+    }
+
     public static void Register(GlobalUIState state)
     {
         state.RegisterDevTool(new DevToolRegistration(
@@ -50,21 +86,63 @@ public static class DevToolWindows
             DevToolPlacement.SettingsList));
 
         state.RegisterDevTool(new DevToolRegistration(
+            "damage-replay", "Show Hit Replay Viewer",
+            () => DamageReplayWindow.GetInstance().ToggleActive(),
+            () => DamageReplayWindow.GetInstance().GetActive(),
+            DevToolPlacement.SettingsList));
+        // A hit line in a ship's log opens the viewer on that hit.
+        ShipLogDisplay.OpenHitReplay = DamageReplayWindow.OpenAt;
+        // And so does a hit of a ground battle's log, in 3D.
+        GroundBattleWindow.OpenHit3D = DamageReplayWindow.OpenIn3D;
+        // The ground unit designer shows what the damage engine shoots at.
+        GroundUnitDesigner.Picture = new GroundDesignViewer();
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "component-shape-editor", "Show Component Shape Editor",
+            () => ComponentShapeEditorWindow.GetInstance().ToggleActive(),
+            () => ComponentShapeEditorWindow.GetInstance().GetActive(),
+            DevToolPlacement.SettingsList));
+
+        state.RegisterDevTool(new DevToolRegistration(
             "debug-gui", "Show Pulsar GUI Debug Window",
             () => DebugGUIWindow.GetInstance().ToggleActive(),
             () => DebugGUIWindow.GetInstance().GetActive(),
             DevToolPlacement.SettingsList));
 
         state.RegisterDevTool(new DevToolRegistration(
-            "performance-window", "Show Pulsar Performance Window",
-            () => PerformanceWindow.GetInstance().ToggleActive(),
-            () => PerformanceWindow.GetInstance().GetActive(),
+            "comms-preview", "Show Comms Preview (officer messages)",
+            () => CommsPreviewWindow.GetInstance().ToggleActive(),
+            () => CommsPreviewWindow.GetInstance().GetActive(),
             DevToolPlacement.SettingsList));
 
         state.RegisterDevTool(new DevToolRegistration(
-            "damage-viewer", "DamageWindow",
-            () => DamageViewerWindow.GetInstance().ToggleActive(),
-            () => DamageViewerWindow.GetInstance().GetActive(),
+            "faction-ai", "Show AI Factions (brain decisions, read-only)",
+            () => FactionAiWindow.GetInstance().ToggleActive(),
+            () => FactionAiWindow.GetInstance().GetActive(),
+            DevToolPlacement.SettingsList));
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "portrait-builder", "Show Portrait Builder",
+            () => PortraitBuilderWindow.GetInstance().ToggleActive(),
+            () => PortraitBuilderWindow.GetInstance().GetActive(),
+            DevToolPlacement.SettingsList));
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "tech-tree-visualiser", "Show Tech Tree Visualiser",
+            () => TechTreeVisualizerWindow.GetInstance().ToggleActive(),
+            () => TechTreeVisualizerWindow.GetInstance().GetActive(),
+            DevToolPlacement.SettingsList));
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "industry-map", "Show Industry Map",
+            () => IndustryMapWindow.GetInstance().ToggleActive(),
+            () => IndustryMapWindow.GetInstance().GetActive(),
+            DevToolPlacement.SettingsList));
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "performance-window", "Show Pulsar Performance Window",
+            () => PerformanceWindow.GetInstance().ToggleActive(),
+            () => PerformanceWindow.GetInstance().GetActive(),
             DevToolPlacement.SettingsList));
 
         state.RegisterDevTool(new DevToolRegistration(
@@ -81,6 +159,19 @@ public static class DevToolWindows
         {
             ToolbarIcon = () => state.Img_DesComponent(),
             Order = 100,
+            OpenDesign = id => ComponentDesignWindow.GetInstance().Open(id, false),
+            DrawDesigner = () => ComponentDesignWindow.GetInstance().DrawEmbedded(false),
+        });
+
+        // The same designer on the colony facilities' templates, with its own draft (the Design panel's Facilities tab).
+        state.RegisterDevTool(new DevToolRegistration(
+            DesignTabs.Facility, "Design a new facility",
+            () => ComponentDesignWindow.GetInstance().ToggleActive(),
+            () => ComponentDesignWindow.GetInstance().GetActive(),
+            DevToolPlacement.DesignPanel)
+        {
+            OpenDesign = id => ComponentDesignWindow.GetInstance().Open(id, true),
+            DrawDesigner = () => ComponentDesignWindow.GetInstance().DrawEmbedded(true),
         });
 
         state.RegisterDevTool(new DevToolRegistration(
@@ -91,7 +182,36 @@ public static class DevToolWindows
         {
             ToolbarIcon = () => state.Img_DesignShip(),
             Order = 110,
+            OpenDesign = id => ShipDesignWindow.GetInstance().Open(id, station: false),
+            ResumeDesign = () => ShipDesignWindow.GetInstance().Resume(station: false),
+            DrawDesigner = () => ShipDesignWindow.GetInstance().DrawEmbedded(station: false),
         });
+
+        // The same designer on stations only, with its own draft (the Design panel's Stations tab).
+        state.RegisterDevTool(new DevToolRegistration(
+            DesignTabs.Station, "Design a new station",
+            () => ShipDesignWindow.GetInstance().ToggleActive(),
+            () => ShipDesignWindow.GetInstance().GetActive(),
+            DevToolPlacement.DesignPanel)
+        {
+            OpenDesign = id => ShipDesignWindow.GetInstance().Open(id, station: true),
+            ResumeDesign = () => ShipDesignWindow.GetInstance().Resume(station: true),
+            DrawDesigner = () => ShipDesignWindow.GetInstance().DrawEmbedded(station: true),
+        });
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "missile-design", "Design a new Missile",
+            () => MissileDesignWindow.GetInstance().ToggleActive(),
+            () => MissileDesignWindow.GetInstance().GetActive(),
+            DevToolPlacement.Toolbar)
+        {
+            ToolbarIcon = () => state.Img_DesignMissile(),
+            Order = 120,
+            OpenDesign = id => MissileDesignWindow.GetInstance().Open(id),
+            DrawDesigner = () => MissileDesignWindow.GetInstance().DrawEmbedded(),
+        });
+
+        RegisterGroundDesigners(state);
 
         state.RegisterDevTool(new DevToolRegistration(
             "components-window", "Show Components Window",
@@ -106,9 +226,25 @@ public static class DevToolWindows
             DevToolPlacement.MainMenu));
 
         state.RegisterDevTool(new DevToolRegistration(
-            "sm-window", "View SM debug info about a body",
+            "sm-window", "Space Master: entities and unlocks",
             () => SMWindow.GetInstance().ToggleActive(),
             () => SMWindow.GetInstance().GetActive(),
+            DevToolPlacement.SMToolbar));
+
+        state.RegisterDevTool(new DevToolRegistration(
+            "ground-war", "Send a test army against your colony (Ground Forces)",
+            () => GroundForcesWindow.GetInstance().Open(GameLifecycle.Instance is { Game: { } game, PlayerFaction: { } player } ? TestGroundWar.Start(game, player) : "No game is running."),
+            () => false,
+            DevToolPlacement.SMToolbar));
+
+        state.RegisterDevTool(new DevToolRegistration(
+            GroundForcesWindow.FreeArmiesTool, "Free armies: they cost nothing and are ready at once (Ground Forces)",
+            () =>
+            {
+                if (GameLifecycle.Instance?.Game is { } game)
+                    game.Settings.FreeArmies = !game.Settings.FreeArmies;
+            },
+            () => GameLifecycle.Instance?.Game?.Settings.FreeArmies == true,
             DevToolPlacement.SMToolbar));
 
         state.RegisterDevTool(new DevToolRegistration(
@@ -122,6 +258,9 @@ public static class DevToolWindows
             },
             () => SMWindow.GetInstance().GetActive(),
             DevToolPlacement.MainMenu));
+
+        // The SM galaxy browser reads the live lazy galaxy through this (read-only; previews run detached).
+        state.SmGalaxySource = new EngineSmGalaxySource(() => GameLifecycle.Instance?.Game);
 
         // The debug window tracks engine game events; rehook whenever a game is created or loaded.
         state.OnGameLoaded += () => DebugWindow.GetInstance().SetGameEvents();

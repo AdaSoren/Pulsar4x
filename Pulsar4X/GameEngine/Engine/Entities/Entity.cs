@@ -10,9 +10,23 @@ using Pulsar4X.Names;
 namespace Pulsar4X.Engine;
 
 [DebuggerDisplay("{DebuggerDisplay}")]
-public class Entity : IHasDataBlobs, IEquatable<Entity>
+public class Entity : IDataBlobContainer, IEquatable<Entity>
 {
-    public int Id { get; private set; }
+    // An entity made outside any game's scope has no id yet (see Create).
+    const int NoId = int.MinValue;
+    int _id;
+
+    public int Id
+    {
+        get
+        {
+            // Read before it was added: take one from the game current on this thread now.
+            if (_id == NoId)
+                _id = EntityIDGenerator.GenerateUniqueID();
+            return _id;
+        }
+        private set => _id = value;
+    }
 
     [JsonIgnore]
     public EntityManager? Manager { get; internal set; }
@@ -23,10 +37,26 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
         Id = id;
     }
 
+    /// <summary>
+    /// A new entity. On a system's processing thread, or inside a game's scope (<see cref="Game.EnterScope"/>, a step,
+    /// a command, a load), it takes its id now, as it always did. Anywhere else (setup code, tests) it takes its id when
+    /// it is added to a manager, from that manager's game, so it can never take an id from another game made on this thread.
+    /// </summary>
     public static Entity Create()
     {
+        if (!Game.HasScope)
+            return new Entity(NoId);
         int entityId = EntityIDGenerator.GenerateUniqueID();
         return new Entity(entityId);
+    }
+
+    /// <summary>Gives an entity made outside any scope its id, from <paramref name="game"/>. Called by <see cref="EntityManager.AddEntity"/>.</summary>
+    internal void TakeIdFrom(Game game)
+    {
+        if (_id != NoId)
+            return;
+        using (game.EnterScope())
+            _id = EntityIDGenerator.GenerateUniqueID();
     }
 
     public static Entity Create(int factionId)
@@ -51,18 +81,6 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
                 return Manager.IsValidEntity(this);
         }
     }*/
-
-    [Obsolete("Use TryGetDataBlob<T>() instead.")]
-    public T GetDataBlob<T>() where T : BaseDataBlob
-    {
-        return Manager.GetDataBlob<T>(Id);
-    }
-
-    [Obsolete("Use TryGetDataBlob<T>() instead.")]
-    public BaseDataBlob GetDataBlob(Type type)
-    {
-        return Manager.GetDataBlob(Id, type);
-    }
 
     public bool HasDataBlob<T>() where T : BaseDataBlob
     {
@@ -125,7 +143,7 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
     public void AddComponent(ComponentInstance componentInstance)
     {
         componentInstance.ParentEntity = this;
-        var instancesDB = GetDataBlob<ComponentInstancesDB>();
+        if (!TryGetDataBlob<ComponentInstancesDB>(out var instancesDB)) throw new KeyNotFoundException(nameof(ComponentInstancesDB));
         instancesDB.AddComponentInstance(componentInstance);
 
         foreach (var atbkvp in componentInstance.Design.AttributesByType)
@@ -133,6 +151,7 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
             atbkvp.Value.OnComponentInstallation(this, componentInstance);
         }
 
+        Pulsar4X.Colonies.Layout.ColonyLayouts.Installed(this, componentInstance);
         ReCalcProcessor.ReCalcAbilities(this);
     }
 
@@ -163,7 +182,7 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
     public void RemoveComponent(ComponentInstance instance)
     {
         instance.ParentEntity = this;
-        var instancesDB = GetDataBlob<ComponentInstancesDB>();
+        if (!TryGetDataBlob<ComponentInstancesDB>(out var instancesDB)) throw new KeyNotFoundException(nameof(ComponentInstancesDB));
 
         foreach (var atbkvp in instance.Design.AttributesByType)
         {
@@ -171,6 +190,10 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
         }
 
         instancesDB.RemoveComponentInstance(instance);
+        Pulsar4X.Colonies.Layout.ColonyLayouts.Removed(this, instance);
+
+        // Re-sum what depends on the installations (infrastructure, the power grid, max population).
+        ReCalcProcessor.ReCalcAbilities(this);
     }
 
     public void Destroy()
@@ -196,7 +219,10 @@ public class Entity : IHasDataBlobs, IEquatable<Entity>
         {
             var v = $"({Id})";
             if (HasDataBlob<NameDB>())
-                v += " " + GetDataBlob<NameDB>().OwnersName;
+            {
+                if (!TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                v += " " + nameDB.OwnersName;
+            }
             return v;
         }
     }
