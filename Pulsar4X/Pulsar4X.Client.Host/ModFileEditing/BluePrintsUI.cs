@@ -9,6 +9,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using Pulsar4X.Blueprints;
+using Pulsar4X.Client.Interface.Menus;
 using Pulsar4X.Client.Interface.Widgets;
 using Pulsar4X.DataStructures;
 using Pulsar4X.Modding;
@@ -18,18 +19,18 @@ namespace Pulsar4X.Client.ModFileEditing;
 public abstract class BluePrintsUI
 {
     private protected int _selecteditem = 0;
-    private protected string[] _itemNames;
-    private protected Blueprint[] _itemBlueprints;
+    private protected string[] _itemNames = null!;
+    private protected Blueprint[] _itemBlueprints = null!;
     private protected ComponentDesignBlueprint[] _componentBlueprints;
-    private protected bool[] _isActive;
+    private protected bool[] _isActive = null!;
     private protected ModDataStore _modDataStore;
     private protected string[] _cargoTypes;
     private protected string[] _techCatTypes;
     private protected string[] _techTypes;
     private protected string[] _industryTypes;
     private protected string[] _units;
-    private protected Blueprint _newEmpty;
-    private protected string _editStr;
+    private protected Blueprint _newEmpty = null!;
+    private protected string _editStr = null!;
     private protected int _editInt;
     private protected string[] _constrGuiHints;
     private protected string[] _mountTypes;
@@ -115,7 +116,7 @@ public abstract class BluePrintsUI
 
             ImGui.BeginChild(label,_childSize, ImGuiChildFlags.Borders);
 
-            ImGui.Columns(2);
+            ImGui.Columns(2, "##blueprints-ui", true);
             ImGui.SetColumnWidth(0,150);
             ImGui.SetColumnWidth(1,500);
 
@@ -145,7 +146,7 @@ public abstract class BluePrintsUI
 
         if (_showFileDialog)
         {
-            if (FileDialog.DisplaySave(ref _fileDialogPath, ref _fileName, ref _showFileDialog))
+            if (FileDialog.DisplaySave(ref _fileDialogPath, ref _fileName, ref _showFileDialog, FileDialogLocations.ModEditorSave()))
             {
                 Save();
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Pulsar4X.Orbital;
 using Pulsar4X.Interfaces;
 using Pulsar4X.Datablobs;
@@ -61,22 +62,29 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         if (db.IsComplete || db.IsFailed)
             return;
 
-        Entity entity = db.OwningEntity;
-        var thrustdb = entity.GetDataBlob<NewtonThrustAbilityDB>();
-        var massdb = entity.GetDataBlob<MassVolumeDB>();
-        CargoDefinitionsLibrary cargoLib = entity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods;
+        Entity entity = db.OwningEntity!;
+        if (!entity.TryGetDataBlob<NewtonThrustAbilityDB>(out var thrustdb)) throw new KeyNotFoundException(nameof(NewtonThrustAbilityDB));
+        if (!entity.TryGetDataBlob<MassVolumeDB>(out var massdb)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+        if (!entity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        CargoDefinitionsLibrary cargoLib = factionInfoDB.Data.CargoGoods;
         var fuelType = cargoLib.GetAny(thrustdb.FuelType);
-        var storage = entity.GetDataBlob<CargoStorageDB>();
-        double fuelOnBoard = storage.GetMassStored(fuelType, false);
+        if (!entity.TryGetDataBlob<CargoStorageDB>(out var storage)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        double fuelOnBoard = storage.GetMassStored(fuelType!, false);
         double mass = massdb.MassTotal;
         double ve = thrustdb.ExhaustVelocity;
         double sgp = GeneralMath.StandardGravitationalParameter(mass + db.ParentMass);
 
+        if (thrustdb.ThrustInNewtons <= 0 || thrustdb.FuelBurnRate <= 0 || ve <= 0)
+        {
+            Fail(db, entity, mass, toDateTime);
+            return;
+        }
+
         if (db.FuelTotal < 0)
         {
-            var startState = OrbitalMath.GetStateVectors(db.StartTrajectory, db.ActionOnDateTime);
-            var targetState = OrbitalMath.GetStateVectors(db.TargetTrajectory, db.ActionOnDateTime);
-            double dvTotal = ((Vector3)targetState.velocity - (Vector3)startState.velocity).Length();
+            var startState = OrbitalMath.GetStateVectors3D(db.StartTrajectory, db.ActionOnDateTime);
+            var targetState = OrbitalMath.GetStateVectors3D(db.TargetTrajectory, db.ActionOnDateTime);
+            double dvTotal = (targetState.velocity - startState.velocity).Length();
             if (!double.IsFinite(dvTotal) || dvTotal < 0.01)
             {
                 Complete(db, entity, mass, toDateTime);
@@ -100,7 +108,10 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         double dt = (toDateTime - db.LastProcessDateTime).TotalSeconds;
         if (dt < 0)
             dt = 0;
-        double fuelThisTick = Math.Min(thrustdb.FuelBurnRate * dt, Math.Min(fuelAvailable, fuelRemaining));
+        double burnRate = thrustdb.FuelBurnRate;
+        if (thrustdb.PowerDraw_kW > 0)
+            burnRate *= NewtonionMovementProcessor.PowerThrottle(entity);
+        double fuelThisTick = Math.Min(burnRate * dt, Math.Min(fuelAvailable, fuelRemaining));
         if (fuelThisTick <= 0)
         {
             db.LastProcessDateTime = toDateTime;
@@ -108,8 +119,9 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         }
 
         db.FuelBurned += fuelThisTick;
-        CargoTransferProcessor.AddRemoveCargoMass(entity, fuelType, -fuelThisTick);
+        CargoTransferProcessor.AddRemoveCargoMass(entity, fuelType!, -fuelThisTick);
         db.LastProcessDateTime = toDateTime;
+        Pulsar4X.Damage.ShipFacing.SetHeading(entity, BurnDirection(db, toDateTime));
 
         double f = db.FuelBurned / db.FuelTotal;
         if (f >= 1 - 1e-6)
@@ -120,6 +132,33 @@ public class NewtonSimpleProcessor : IHotloopProcessor
 
         db.CurrentTrajectory = InterpolateOrbit(
             db.StartTrajectory, db.TargetTrajectory, db.ActionOnDateTime, f, sgp);
+    }
+
+    /// <summary>
+    /// Which way a simple (orbit-to-orbit) burn thrusts now: the velocity change from the start trajectory to the target
+    /// one at the burn's node, kept in the ship's radial/along-track frame and turned to where the ship is now on its
+    /// current trajectory (the node can lie a while back). Zero once the burn is over, or when it has no usable direction.
+    /// SOI-parent frame, world axes, m/s.
+    /// </summary>
+    public static Vector3 BurnDirection(NewtonSimpleMoveDB n, DateTime now)
+    {
+        if (n.IsComplete || n.IsFailed)
+            return Vector3.Zero;
+        var start = OrbitalMath.GetStateVectors3D(n.StartTrajectory, n.ActionOnDateTime);
+        var target = OrbitalMath.GetStateVectors3D(n.TargetTrajectory, n.ActionOnDateTime);
+        var dv = target.velocity - start.velocity;
+        double r0 = Math.Sqrt(start.position.X * start.position.X + start.position.Y * start.position.Y);
+        var at = now > n.ActionOnDateTime ? now : n.ActionOnDateTime;
+        var position = OrbitalMath.GetStateVectors(n.CurrentTrajectory, at).position;
+        double r1 = Math.Sqrt(position.X * position.X + position.Y * position.Y);
+        if (!double.IsFinite(dv.X) || !double.IsFinite(dv.Y) || !(r0 > 0))
+            return Vector3.Zero;
+        if (!double.IsFinite(r1) || !(r1 > 0))
+            return dv;
+        double ux = start.position.X / r0, uy = start.position.Y / r0;
+        double radial = dv.X * ux + dv.Y * uy, along = -dv.X * uy + dv.Y * ux;
+        double nx = position.X / r1, ny = position.Y / r1;
+        return new Vector3(radial * nx - along * ny, radial * ny + along * nx, dv.Z);
     }
 
     static void Complete(NewtonSimpleMoveDB db, Entity entity, double mass, DateTime at)
@@ -141,7 +180,8 @@ public class NewtonSimpleProcessor : IHotloopProcessor
     {
         if (!entity.TryGetDataBlob<NewtonSimpleMoveDB>(out var db) || db.SOIParent == null)
             return;
-        double mass = entity.GetDataBlob<MassVolumeDB>().MassTotal;
+        if (!entity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+        double mass = massVolumeDB.MassTotal;
         Fail(db, entity, mass, at);
     }
 
@@ -154,10 +194,10 @@ public class NewtonSimpleProcessor : IHotloopProcessor
     static KeplerElements InterpolateOrbit(
         KeplerElements start, KeplerElements target, DateTime nodeTime, double f, double sgp)
     {
-        var a = OrbitalMath.GetStateVectors(start, nodeTime);
-        var b = OrbitalMath.GetStateVectors(target, nodeTime);
+        var a = OrbitalMath.GetStateVectors3D(start, nodeTime);
+        var b = OrbitalMath.GetStateVectors3D(target, nodeTime);
         var r = a.position + f * (b.position - a.position);
-        var v = (Vector3)a.velocity + f * ((Vector3)b.velocity - (Vector3)a.velocity);
+        var v = a.velocity + f * (b.velocity - a.velocity);
         return OrbitMath.KeplerFromPositionAndVelocity(sgp, r, v, nodeTime);
     }
 
@@ -167,15 +207,15 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         {
             if (entity.TryGetDataBlob<OrbitDB>(out var orbit))
             {
-                var os = OrbitMath.GetStateVectors(orbit.GetElements(), atDateTime);
-                return (os.position, (Vector3)os.velocity);
+                var os = OrbitMath.GetStateVectors3D(orbit.GetElements(), atDateTime);
+                return (os.position, os.velocity);
             }
             return (Vector3.Zero, Vector3.Zero);
         }
-        var state = OrbitMath.GetStateVectors(db.CurrentTrajectory, atDateTime);
+        var state = OrbitMath.GetStateVectors3D(db.CurrentTrajectory, atDateTime);
         if (!IsFiniteState(state) && db.ActionOnDateTime != atDateTime)
-            state = OrbitMath.GetStateVectors(db.CurrentTrajectory, db.ActionOnDateTime);
-        return (state.position, (Vector3)state.velocity);
+            state = OrbitMath.GetStateVectors3D(db.CurrentTrajectory, db.ActionOnDateTime);
+        return (state.position, state.velocity);
     }
     public static (Vector3 pos, Vector3 vel) GetAbsoluteState(Entity entity, DateTime atDateTime)
     {
@@ -188,11 +228,11 @@ public class NewtonSimpleProcessor : IHotloopProcessor
         return (pos, vel);
     }
 
-    static bool IsFiniteState((Vector3 position, Vector2 velocity) state)
+    static bool IsFiniteState((Vector3 position, Vector3 velocity) state)
     {
         var r = state.position;
         if (!double.IsFinite(r.X) || !double.IsFinite(r.Y) || !double.IsFinite(r.Z)
-            || !double.IsFinite(state.velocity.X) || !double.IsFinite(state.velocity.Y))
+            || !double.IsFinite(state.velocity.X) || !double.IsFinite(state.velocity.Y) || !double.IsFinite(state.velocity.Z))
             return false;
         double len = r.Length();
         return len >= 1 && len <= 1e14;

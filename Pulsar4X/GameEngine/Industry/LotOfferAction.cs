@@ -10,7 +10,7 @@ using Pulsar4X.Storage;
 namespace Pulsar4X.Industry;
 
 /// <summary>
-/// Moves every carried mineral into one office and pays <see cref="CeresStart.LotPrice"/> once.
+/// Moves every carried mineral into one office and pays CeresStart.LotPrice once.
 /// Does not write a market row. A line that cannot move puts the lot back and does not fail the mine.
 /// </summary>
 public class LotOfferAction : EntityAction
@@ -44,7 +44,7 @@ public class LotOfferAction : EntityAction
 
     internal override void Execute(DateTime atDateTime)
     {
-        if (_isFinished)
+        if (IsFinished)
             return;
         if (_entityCommanding == null)
         {
@@ -91,8 +91,15 @@ public class LotOfferAction : EntityAction
         foreach (var line in carried)
             units += line.Units;
 
+        // Crew plan phase 5: the player's office does not buy lots while its balance is negative.
+        if (shipFaction != officeFaction && Pulsar4X.Factions.FactionSpending.IsBlocked(game, officeFaction))
+        {
+            Finish(Pulsar4X.Factions.FactionSpending.FundsNegative);
+            return;
+        }
+
         if (shipFaction != officeFaction
-            && MarketExchangeAction.Affordable(game, officeFaction, CeresStart.LotPrice) < units)
+            && MarketExchangeAction.Affordable(game, officeFaction, CeresStart.LotPrice(game, officeFaction)) < units)
         {
             Finish("Cannot pay");
             return;
@@ -138,7 +145,7 @@ public class LotOfferAction : EntityAction
             && shipFactionEntity.TryGetDataBlob<FactionInfoDB>(out var shipInfo)
             && officeFactionEntity.TryGetDataBlob<FactionInfoDB>(out var officeInfo))
         {
-            decimal amount = CeresStart.LotPrice * units;
+            decimal amount = CeresStart.LotPrice(game, officeInfo.Data) * units;
             string forShip = $"minerals {units} {officeFaction}";
             string forOffice = $"minerals {units} {shipFaction}";
             officeInfo.Money.AddExpense(atDateTime, TransactionCategory.Trade, forOffice, amount);
@@ -150,7 +157,6 @@ public class LotOfferAction : EntityAction
         Finish($"Sold {units} minerals");
     }
 
-    internal override bool IsFinished() => _isFinished;
 
     internal override bool IsValidCommand(Game game)
     {
@@ -174,7 +180,7 @@ public class LotOfferAction : EntityAction
     void Finish(string message)
     {
         _details = message;
-        _isFinished = true;
+        Succeed();
     }
 
     static void Restore(CargoStorageDB shipStore, CargoStorageDB officeStore, List<Line> moved)

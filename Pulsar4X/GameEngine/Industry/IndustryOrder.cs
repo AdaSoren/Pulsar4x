@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using GameEngine.Engine.Orders;
 using Pulsar4X.Engine;
 using Pulsar4X.Factions;
@@ -18,7 +19,7 @@ namespace Pulsar4X.Industry
         }
 
 
-        public override string Details { get; } = "Instant";
+        public override string Details => "Instant";
 
         public enum OrderTypeEnum
         {
@@ -34,6 +35,11 @@ namespace Pulsar4X.Industry
         public bool RepeatJob { get; set; } = false;
         public bool AutoInstall { get; set; } = false;
 
+        /// <summary>
+        /// Plan orders (RunIndustryPlan, RunMarketPlan) set this false. Even when true, feeder jobs are queued only
+        /// while the colony has an industry head seated (<see cref="GameEngine.People.IndustrySeat"/>); the head
+        /// always chains, so there is no per-job choice for a player to make.
+        /// </summary>
         public bool AutoAddSubJobs { get; set; } = true;
         public short Delta { get; set; }
 
@@ -132,25 +138,81 @@ namespace Pulsar4X.Industry
                 {
                     case OrderTypeEnum.NewJob:
                     {
-                        if(AutoAddSubJobs)
+                        if (_entityCommanding.TryGetDataBlob<IndustryAbilityDB>(out var industry)
+                            && industry.ProductionLines.TryGetValue(productionLineID, out var line)
+                            && _factionEntity.TryGetDataBlob<FactionInfoDB>(out var factionInfo)
+                            && factionInfo.IndustryDesigns.TryGetValue(_job.ItemGuid, out var jobDesign)
+                            && !IndustryTools.LineAccepts(line, jobDesign))
+                        {
+                            Fail(IndustryTools.RejectionReason(line, jobDesign));
+                            return;
+                        }
+                        // Engine-side callers (plans, NPCs) come here without the command translator.
+                        if (_factionEntity.TryGetDataBlob<FactionInfoDB>(out var obsoleteInfo)
+                            && obsoleteInfo.IndustryDesigns.TryGetValue(_job.ItemGuid, out var newDesign)
+                            && ObsoleteDesigns.IsObsolete(newDesign))
+                        {
+                            Fail(ObsoleteDesigns.Refusal);
+                            return;
+                        }
+                        if (AutoAddSubJobs && ColonyAutomation.RunsIndustry(_entityCommanding))
                             IndustryTools.AutoAddSubJobs(_entityCommanding, _job);
                         IndustryTools.AddJob(_entityCommanding, productionLineID, _job);
+                        string lineName = productionLineID;
+                        if (!_entityCommanding.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+                        if (industryAbilityDB.ProductionLines.TryGetValue(productionLineID, out var queuedLine)
+                            && !string.IsNullOrEmpty(queuedLine.Name))
+                            lineName = queuedLine.Name;
+                        ShipLogBook.NoteIndustryJob(_entityCommanding, _job.NumberOrdered, _job.Name, lineName, _job.Auto);
                     }
                         break;
                     case OrderTypeEnum.CancelJob:
+                    {
+                        var found = FindQueuedJob();
                         IndustryTools.CancelExsistingJob(_entityCommanding, productionLineID, ItemID);
+                        if (found.job != null)
+                            ShipLogBook.NoteIndustryChange(_entityCommanding, $"cancelled {found.job.Name} on {found.lineName}");
                         break;
+                    }
                     case OrderTypeEnum.EditJob:
+                    {
+                        var found = FindQueuedJob();
                         IndustryTools.EditExsistingJob(_entityCommanding, productionLineID, ItemID, RepeatJob, NumberOrderd, AutoInstall);
+                        if (found.job != null)
+                            ShipLogBook.NoteIndustryChange(_entityCommanding,
+                                $"changed {found.job.Name} on {found.lineName} to {NumberOrderd}{ShipLogBook.IndustryRepeatNote(RepeatJob)}");
                         break;
+                    }
                     case OrderTypeEnum.ChangePriority:
+                    {
+                        var found = FindQueuedJob();
+                        int before = found.job == null ? -1 : found.jobs!.IndexOf(found.job);
                         IndustryTools.ChangeJobPriority(_entityCommanding, productionLineID, ItemID, Delta);
+                        int after = found.job == null ? -1 : found.jobs!.IndexOf(found.job);
+                        // A job already at the end it was pushed to does not move, so it writes nothing.
+                        if (found.job != null && after != before)
+                            ShipLogBook.NoteIndustryChange(_entityCommanding,
+                                $"moved {found.job.Name} {(after < before ? "up" : "down")} on {found.lineName}");
                         break;
+                    }
                 }
 
 
-                IsRunning = true;
+                MarkRunning();
             }
+        }
+
+        // The job this order names (by job id) on its line, with the line's display name, for the colony log.
+        private (IndustryJob? job, List<IndustryJob>? jobs, string lineName) FindQueuedJob()
+        {
+            if (_entityCommanding.TryGetDataBlob<IndustryAbilityDB>(out var industry)
+                && industry.ProductionLines.TryGetValue(productionLineID, out var line))
+            {
+                var job = line.Jobs.Find(j => j.JobID == ItemID);
+                if (job != null)
+                    return (job, line.Jobs, string.IsNullOrEmpty(line.Name) ? productionLineID : line.Name);
+            }
+            return (null, null, productionLineID);
         }
 
         internal override bool IsValidCommand(Game game)
@@ -158,7 +220,7 @@ namespace Pulsar4X.Industry
 
             if (CommandHelpers.IsCommandValid(game.GlobalManager, RequestingFactionGuid, EntityCommandingGuid, out _factionEntity, out _entityCommanding))
             {
-                var factionInfo = _factionEntity.GetDataBlob<FactionInfoDB>();
+                if (!_factionEntity.TryGetDataBlob<FactionInfoDB>(out var factionInfo)) throw new KeyNotFoundException(nameof(FactionInfoDB));
                 //_job.InitialiseJob(factionInfo, _entityCommanding, ItemID, NumberOrderd, RepeatJob);
 
                 /* TODO: should we check this? do we need to?
@@ -177,19 +239,10 @@ namespace Pulsar4X.Industry
             return false;
         }
 
-        internal override bool IsFinished()
+        protected override void CheckProgress()
         {
-            if (_job == null)
-                return _isFinished;
-            if (_job.Auto == false && _job.NumberCompleted == _job.NumberOrdered)
-            {
-                _isFinished = true;
-            }
-            else
-            {
-                _isFinished = false;
-            }
-            return _isFinished;
+            if (_job != null && _job.Auto == false && _job.NumberCompleted == _job.NumberOrdered)
+                Succeed();
         }
 
         public override EntityAction Clone()

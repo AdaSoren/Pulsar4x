@@ -47,6 +47,9 @@ public class SurveyStandingPlan : IGoalPlanner
                 continue;
             if (!MovePlanner.CanMove(subunit, out _))
                 continue;
+            // An automated ship follows hand-downs from a Flag Bridge only (docs/plans/bridge-levels-review.md).
+            if (!CommandGate.FollowsFleet(subunit, managedEntity))
+                continue;
             if (FleetChildDuty.WorkingThisGoal(subunit, goal))
                 continue;
             if (FleetChildDuty.BusyWithOwnWork(subunit, goal))
@@ -113,12 +116,15 @@ public class SurveyStandingPlan : IGoalPlanner
         {
             if (!body.TryGetDataBlob<SystemBodyInfoDB>(out var info) || info.BodyType != BodyType.Asteroid)
                 continue;
-            if (!body.TryGetDataBlob<GeoSurveyableDB>(out var geo) || geo.IsSurveyComplete(ship.FactionOwnerID))
+            if (!body.TryGetDataBlob<GeoSurveyableDB>(out var geo)
+                || !geo.NeedsSurvey(ship.FactionOwnerID, GeoSurveyLevels.ShipSurveyTier(ship)))
                 continue;
             if (!body.TryGetDataBlob<PositionDB>(out var pos))
                 continue;
             double distance = pos.GetDistanceTo_m(origin);
             if (distance > ServeyBodyPlanner.AsteroidSurveyRadius_m)
+                continue;
+            if (GoalMemory.Avoids(ship, body.Id, ship.StarSysDateTime))
                 continue;
             if (distance < best || (distance == best && body.Id < bestId))
             {

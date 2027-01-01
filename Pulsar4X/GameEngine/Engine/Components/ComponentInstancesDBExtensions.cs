@@ -22,6 +22,8 @@ namespace Pulsar4X.Extensions
             if (bodyEntity.TryGetDataBlob<AtmosphereDB>(out var atmosphere))
                 bodyPressureAtm = atmosphere.Pressure;
 
+            double bodyTemperatureC = TemperatureToleranceAtb.BodyTemperature(bodyEntity);
+
             long popSupportValue = 0;
             foreach (var design in infrustructureDesigns)
             {
@@ -31,6 +33,10 @@ namespace Pulsar4X.Extensions
 
                 if (design.TryGetAttribute<PressureToleranceAtb>(out var pressTol)
                     && !pressTol.SupportsBodyPressure(bodyPressureAtm))
+                    continue;
+
+                if (design.TryGetAttribute<TemperatureToleranceAtb>(out var tempTol)
+                    && !tempTol.SupportsBodyTemperature(bodyTemperatureC))
                     continue;
 
                 var componentCapacity = design.GetAttribute<PopulationSupportAtbDB>().PopulationCapacity;
@@ -69,9 +75,9 @@ namespace Pulsar4X.Extensions
             return totalVolume;
         }
 
-        public static int GetTotalEnginePower(this ComponentInstancesDB instancesDB, out Dictionary<string, double> totalFuelUsage)
+        public static double GetTotalEnginePower(this ComponentInstancesDB instancesDB, out Dictionary<string, double> totalFuelUsage)
         {
-            int totalEnginePower = 0;
+            double totalEnginePower = 0;
             totalFuelUsage = new Dictionary<string, double>();
             var designs = instancesDB.GetDesignsByType(typeof(WarpDriveAtb));
 
@@ -84,9 +90,9 @@ namespace Pulsar4X.Extensions
                 {
                     var warpAtb2 = (WarpDriveAtb)instanceInfo.Design.AttributesByType[typeof(WarpDriveAtb)];
                     //var fuelUsage = (ResourceConsumptionAtbDB)instanceInfo.Design.AttributesByType[typeof(ResourceConsumptionAtbDB)];
-                    if (instanceInfo.IsEnabled)
+                    if (instanceInfo.IsEnabled && instanceInfo.IsWorking)
                     {
-                        totalEnginePower += (int)(warpAtb.WarpPower * instanceInfo.HealthPercent);
+                        totalEnginePower += warpAtb.WarpPower * instanceInfo.HealthPercent;
                         //foreach (var item in fuelUsage.MaxUsage)
                         //{
                         //    totalFuelUsage.SafeValueAdd(item.Key, item.Value);

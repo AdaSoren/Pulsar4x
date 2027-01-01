@@ -25,6 +25,13 @@ namespace Pulsar4X.Galaxy
         public BodyType BodyType { get; internal set; }
 
         /// <summary>
+        /// Blueprint Ocean flag: the body has a seabed layer even if hydrosphere extent is below 30.
+        /// Combined with atmosphere in <c>MiningHelper.HasOcean</c>.
+        /// </summary>
+        [JsonProperty]
+        public bool Ocean { get; internal set; }
+
+        /// <summary>
         /// Gets or sets the albedo(Bond).
         /// </summary>
         /// <value>The albedo(Bond)</value>
@@ -104,6 +111,26 @@ namespace Pulsar4X.Galaxy
         // [JsonProperty]
         // public Dictionary<Guid, MineralDepositInfo> Minerals { get; internal set; }
 
+        /// <summary>
+        /// True for a body made from a system blueprint (Sol's bodies): its generated surface is seeded by its name, so it looks
+        /// the same in every game. A generated body is seeded by the game seed and its id (<c>BodySurfaces.ParamsFor</c>).
+        /// </summary>
+        [JsonProperty]
+        public bool FromBlueprint { get; internal set; }
+
+        /// <summary>The blueprint's premade colour map for the map (absolute path; null for none). See <c>SystemBodyBlueprint.Surface</c>.</summary>
+        [JsonProperty]
+        public string? SurfaceTexture { get; internal set; }
+
+        /// <summary>The blueprint's land/sea mask (absolute path; null for none): where it shows sea, the generated surface has sea.</summary>
+        [JsonProperty]
+        public string? SurfaceMask { get; internal set; }
+
+        /// <summary>The blueprint's rings (map-zoom item 6; null for none). A generated giant's rings are not stored: the
+        /// projector makes them from its surface seed (<c>BodyRings.Generated</c>). Visual only.</summary>
+        [JsonProperty]
+        public Pulsar4X.Api.Surfaces.BodyRings? Rings { get; internal set; }
+
         public SystemBodyInfoDB()
         {
         }
@@ -120,6 +147,12 @@ namespace Pulsar4X.Galaxy
             SupportsPopulations = systemBodyDB.SupportsPopulations;
             LengthOfDay = systemBodyDB.LengthOfDay;
             Gravity = systemBodyDB.Gravity;
+            Ocean = systemBodyDB.Ocean;
+            Albedo = systemBodyDB.Albedo;
+            FromBlueprint = systemBodyDB.FromBlueprint;
+            SurfaceTexture = systemBodyDB.SurfaceTexture;
+            SurfaceMask = systemBodyDB.SurfaceMask;
+            Rings = systemBodyDB.Rings;
         }
 
         public override object Clone()
@@ -134,7 +167,8 @@ namespace Pulsar4X.Galaxy
 
         public void SensorUpdate(SensorInfoDB sensorInfo)
         {
-            UpdateDatablob(sensorInfo.DetectedEntity.GetDataBlob<SystemBodyInfoDB>(), sensorInfo);
+            if (!sensorInfo.DetectedEntity.TryGetDataBlob<SystemBodyInfoDB>(out var systemBodyInfoDB)) throw new KeyNotFoundException(nameof(SystemBodyInfoDB));
+            UpdateDatablob(systemBodyInfoDB, sensorInfo);
         }
 
         void UpdateDatablob(SystemBodyInfoDB originalDB, SensorInfoDB sensorInfo)
@@ -160,6 +194,7 @@ namespace Pulsar4X.Galaxy
             SupportsPopulations = originalDB.SupportsPopulations;
             LengthOfDay = originalDB.LengthOfDay;
             Gravity = originalDB.Gravity;
+            Ocean = originalDB.Ocean;
         }
 
         SystemBodyInfoDB(SystemBodyInfoDB originalDB, SensorInfoDB sensorInfo)

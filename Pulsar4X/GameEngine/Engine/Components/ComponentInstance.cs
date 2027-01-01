@@ -57,7 +57,8 @@ namespace Pulsar4X.Components
             internal set
             {
                 _parentEntity = value;
-                ParentInstances = ParentEntity.GetDataBlob<ComponentInstancesDB>();
+                if (!ParentEntity.TryGetDataBlob<ComponentInstancesDB>(out var componentInstancesDB)) throw new KeyNotFoundException(nameof(ComponentInstancesDB));
+                ParentInstances = componentInstancesDB;
             }
         }
         [JsonProperty]
@@ -74,6 +75,12 @@ namespace Pulsar4X.Components
         /// <value>The design entity.</value>
         [JsonProperty]
         public ComponentDesign Design { get; internal set; }
+
+        // JSON: the parent's ComponentInstancesDB may have finished loading before this instance did (a
+        // reference cycle through a refit job); it skipped indexing it, so index it now.
+        [System.Runtime.Serialization.OnDeserialized]
+        private void Deserialized(System.Runtime.Serialization.StreamingContext context)
+            => ParentInstances?.CompleteLoadedInstance(this);
         [JsonProperty]
         public bool IsEnabled { get; internal set; }
         [JsonProperty]
@@ -85,6 +92,26 @@ namespace Pulsar4X.Components
         {
             get { return Design.DestructionPercent; }
         }
+
+        /// <summary>
+        /// True while health is above <see cref="StopWorkingAtPercent"/>. The threshold is clamped to 0..0.99, so a
+        /// design whose DestructionPercent is 1 or more (bad data) still works at full health.
+        /// </summary>
+        public bool IsWorking => HealthPercent > Math.Clamp(StopWorkingAtPercent, 0f, 0.99f);
+
+        /// <summary>
+        /// The component's place in its ship, stable across save and load: the id damage engines report against. Set
+        /// when the ship is built; an instance added without one gets "design id#n" from its ComponentInstancesDB.
+        /// </summary>
+        [JsonProperty]
+        public string? SlotId { get; internal set; }
+
+        /// <summary>
+        /// Fluid tank selector: the UniqueID of the only fluid this tank stores, "" for Any, or null when never set (the
+        /// default: Any, or Waste Water for a treatment plant's holding basin). See <see cref="Pulsar4X.Storage.FluidTanks"/>.
+        /// </summary>
+        [JsonProperty]
+        public string? FluidTankGood { get; set; }
 
         [JsonProperty]
         private Dictionary<Type, ComponentAbilityState> _instanceAbilities = new Dictionary<Type, ComponentAbilityState>();
@@ -164,6 +191,7 @@ namespace Pulsar4X.Components
             IsEnabled = instance.IsEnabled;
             ComponentLoadPercent = instance.ComponentLoadPercent;
             Name = instance.Name;
+            SlotId = instance.SlotId;
         }
 
     }

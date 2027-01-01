@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Pulsar4X.Datablobs;
 using Pulsar4X.Engine;
 using Pulsar4X.Extensions;
@@ -28,19 +29,29 @@ public class WeaponUtils
 
     public static (Vector3 pos, double seconds) PredictTargetPositionAndTime(Vector3 ourPos, DateTime atTime, Entity targetEntity, double weaponVelocity)
     {
-        var tgtPos = targetEntity.GetDataBlob<PositionDB>().AbsolutePosition;
+        if (!targetEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+        var tgtPos = positionDB.AbsolutePosition;
         var vectorToTarget = ourPos - tgtPos;
         var timeToTarget = TimeToTarget(vectorToTarget, weaponVelocity);
-        var futureDate = atTime + TimeSpan.FromSeconds(timeToTarget);
-        var futurePosition = (Vector3)MoveMath.GetAbsoluteFuturePosition(targetEntity, futureDate);
-        return (futurePosition, timeToTarget);
+        return PredictTargetPositionAndTime(timeToTarget, atTime, targetEntity);
     }
 
+    /// <summary>
+    /// The target's position <paramref name="timeToTarget"/> seconds after <paramref name="atTime"/>: where it is now plus
+    /// how far the move maths says it goes in that time. Only the displacement is taken from the prediction: for an
+    /// orbiting ship the Kepler position can sit a kilometre or more off its PositionDB, which at 10 km aimed a laser
+    /// several degrees wide.
+    /// </summary>
     public static (Vector3 pos, double seconds) PredictTargetPositionAndTime(double timeToTarget, DateTime atTime, Entity targetEntity)
     {
+        if (!targetEntity.TryGetDataBlob<PositionDB>(out var targetEntityPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+        var now = targetEntityPositionDB.AbsolutePosition;
+        if (!(timeToTarget > 0))
+            return (now, timeToTarget);
         var futureDate = atTime + TimeSpan.FromSeconds(timeToTarget);
-        var futurePosition = (Vector3)MoveMath.GetAbsoluteFuturePosition(targetEntity, futureDate);
-        return (futurePosition, timeToTarget);
+        var predictedNow = (Vector3)MoveMath.GetAbsoluteFuturePosition(targetEntity, atTime);
+        var predictedThen = (Vector3)MoveMath.GetAbsoluteFuturePosition(targetEntity, futureDate);
+        return (now + (predictedThen - predictedNow), timeToTarget);
     }
 
     public static double ToHitChance(Vector3 launchPosition, Vector3 targetPosition, double projectileSpeed, double baseHitChance)

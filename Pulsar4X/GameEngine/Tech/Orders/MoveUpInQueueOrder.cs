@@ -40,7 +40,7 @@ public class MoveUpInQueueOrder : EntityAction
 
     internal override void Execute(DateTime atDateTime)
     {
-        _isFinished = true;
+        Succeed();
         if(!_labEntity.TryGetDataBlob<ResearcherDB>(out var researcherDB))
             return;
 
@@ -49,7 +49,7 @@ public class MoveUpInQueueOrder : EntityAction
 
         researcherDB.TechQueue.TryMoveUp(_techId);
 
-        EventManager.Instance.Publish(
+        _labEntity.Manager.Game.Events.Publish(
             Event.Create(
                     EventType.TechnologyMovedInQueue,
                     atDateTime,
@@ -59,10 +59,6 @@ public class MoveUpInQueueOrder : EntityAction
                     _labEntity.Id));
     }
 
-    internal override bool IsFinished()
-    {
-        return _isFinished;
-    }
 
     internal override bool IsValidCommand(Game game)
     {

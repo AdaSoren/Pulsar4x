@@ -27,6 +27,12 @@ public class MoveDownInConstructionQueueOrder : EntityAction
     {
         _colonyEntity = colonyEntity;
         _job = job;
+        RequestingFactionGuid = colonyEntity.FactionOwnerID;
+        EntityCommandingGuid = colonyEntity.Id;
+        CreatedDate = colonyEntity.StarSysDateTime;
+        // Run at once, like AddToConstructionQueueOrder: IsFinished is always true, so in the action
+        // queue the processor would mark it done and never Execute it.
+        UseActionLanes = false;
     }
 
     public static MoveDownInConstructionQueueOrder Create(Entity colonyEntity, LocalConstructionJob job)
@@ -59,13 +65,11 @@ public class MoveDownInConstructionQueueOrder : EntityAction
             queueList.RemoveAt(index);
             queueList.Insert(index + 1, _job);
             constructionDB.BuildQueue = new Queue<LocalConstructionJob>(queueList);
+            // Today's points go to the queue head first, so the order sets the scrap draw.
+            Pulsar4X.Energy.ColonyPowerProcessor.RefreshDemand(_colonyEntity);
         }
     }
 
-    internal override bool IsFinished()
-    {
-        return true;
-    }
 
     internal override bool IsValidCommand(Game game)
     {

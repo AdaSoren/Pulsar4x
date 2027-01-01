@@ -21,6 +21,15 @@ namespace Pulsar4X.Engine.Auth
             return authorizedPlayer == game.SpaceMaster || CheckAuthorization(authorizedPlayer, entity);
         }
 
+        /// <summary>
+        /// True only for the space master's token. SM commands (spawning and editing ships) check this, not
+        /// <see cref="IsAuthorized"/>, because a player's own entities pass that one.
+        /// </summary>
+        public static bool IsSpaceMaster(Game game, AuthenticationToken? authToken)
+        {
+            return game != null && authToken != null && game.SpaceMaster.IsTokenValid(authToken);
+        }
+
         private static bool CheckAuthorization(Player authorizedPlayer, Entity entity)
         {
             // Get the datablob mask to avoid unnecessary validation checks on method calls.
@@ -110,13 +119,13 @@ namespace Pulsar4X.Engine.Auth
                 dataBlobTypes.Contains(typeof(JumpPointDB)))
             {
                 // Entity systemBody
-                var entityPositionDB = entity.GetDataBlob<PositionDB>();
+                if (!entity.TryGetDataBlob<PositionDB>(out var entityPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
 
                 List<int> factions = FactionsWithAccess(authorizedPlayer, AccessRole.SystemKnowledge);
                 foreach (int factionId in factions)
                 {
                     var faction = entity.Manager.Game.Factions[factionId];
-                    var factionInfoDB = faction.GetDataBlob<FactionInfoDB>();
+                    if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
                     foreach (var knownSystem in factionInfoDB.KnownSystems)
                     {
                         if (knownSystem == entity.Manager.ManagerID)

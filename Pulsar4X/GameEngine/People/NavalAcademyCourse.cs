@@ -7,6 +7,7 @@ using Pulsar4X.Events;
 using Pulsar4X.Factions;
 using Pulsar4X.Messaging;
 using Pulsar4X.Ships;
+using Pulsar4X.Api;
 
 namespace Pulsar4X.People;
 
@@ -16,9 +17,9 @@ namespace Pulsar4X.People;
 /// </summary>
 public static class NavalAcademyCourse
 {
-    public const string LargerClassesTech = "tech-academy-larger-classes";
-    public const string InstructionTech = "tech-academy-better-instruction";
-    public const string CandidateSearchTech = "tech-academy-candidate-search";
+    public const string LargerClassesTech = CoreIds.AcademyLargerClassesTech;
+    public const string InstructionTech = CoreIds.AcademyInstructionTech;
+    public const string CandidateSearchTech = CoreIds.AcademyCandidateSearchTech;
 
     public static int SchoolMean(int months, int instruction)
         => Math.Clamp(100 + (months - 24) + instruction, 0, 300);
@@ -51,8 +52,108 @@ public static class NavalAcademyCourse
             return 0;
         int used = 0;
         foreach (var cohort in row.Cohorts)
+        {
+            if (cohort.Kind == AcademyCourseKind.Crew)
+                continue;
             used += cohort.Kind == AcademyCourseKind.Command ? 1 : cohort.Count;
+        }
         return used;
+    }
+
+    /// <summary>Crew-course seats taken. Crew seats are separate from the officer seats.</summary>
+    public static int CrewSeatsUsed(NavalAcademy row)
+    {
+        if (row.Cohorts == null)
+            return 0;
+        int used = 0;
+        foreach (var cohort in row.Cohorts)
+            if (cohort.Kind == AcademyCourseKind.Crew)
+                used += cohort.Count;
+        return used;
+    }
+
+    /// <summary>The next crew cohort to graduate, or null.</summary>
+    public static AcademyCohort? NextCrewCohort(NavalAcademy row)
+    {
+        AcademyCohort? next = null;
+        if (row.Cohorts == null)
+            return null;
+        foreach (var cohort in row.Cohorts)
+            if (cohort.Kind == AcademyCourseKind.Crew && (next == null || cohort.GraduationDate < next.Value.GraduationDate))
+                next = cohort;
+        return next;
+    }
+
+    /// <summary>Null when a crew course of <paramref name="count"/> may start; otherwise why not.</summary>
+    public static string? CrewRefusal(Entity colony, NavalAcademy row, int count, int speciesId = -1)
+    {
+        if (row.CrewSeats <= 0 || row.CrewCourseMonths <= 0)
+            return "This academy has no crew seats.";
+        // Crew plan phase 5: no new courses while the player's balance is negative.
+        if (Pulsar4X.Factions.FactionSpending.IsBlocked(colony))
+            return Pulsar4X.Api.FundsText.PausedFundsNegative;
+        if (count < 1)
+            return "Enrol at least one trainee.";
+        int free = row.CrewSeats - CrewSeatsUsed(row);
+        if (count > free)
+            return "This crew course needs " + count + " seats. " + free + " are free.";
+        if (!colony.TryGetDataBlob<ColonyInfoDB>(out var info))
+            return "The colony has no population.";
+        long people = speciesId >= 0
+            ? (info.Population.TryGetValue(speciesId, out long have) ? have : 0)
+            : PopulationOf(info);
+        if (people < count)
+            return "The colony has " + people + " people. This crew course needs " + count + ".";
+        // Multi-faction phase 5: trainees come from civilians, not from staff at work.
+        long civilians = Pulsar4X.Colonies.Workforce.Civilians(colony);
+        if (civilians < count)
+            return "The colony has " + civilians + " civilians free (the rest are at work). This crew course needs " + count + ".";
+        return null;
+    }
+
+    /// <summary>
+    /// Starts a crew course: <paramref name="count"/> colonists leave the population now and join the
+    /// colony's crew pool when the course ends. One colonist per trainee. A species id of -1 takes the
+    /// largest population first.
+    /// </summary>
+    public static string? TryTrainCrew(Entity colony, int componentId, int count, int speciesId = -1)
+    {
+        if (!TryAcademy(colony, componentId, out var db, out int index, out var reason))
+            return reason;
+        var row = db.Academies[index];
+        var refusal = CrewRefusal(colony, row, count, speciesId);
+        if (refusal != null)
+            return refusal;
+        if (!colony.TryGetDataBlob<ColonyInfoDB>(out var info)) throw new KeyNotFoundException(nameof(ColonyInfoDB));
+
+        int species;
+        if (speciesId >= 0)
+        {
+            info.Population[speciesId] -= count;
+            if (info.Population[speciesId] <= 0)
+                info.Population.Remove(speciesId);
+            species = speciesId;
+        }
+        else
+        {
+            species = TakePeople(info, count);
+        }
+
+        var cohort = new AcademyCohort
+        {
+            CohortId = TakeId(ref row),
+            Kind = AcademyCourseKind.Crew,
+            Count = count,
+            PopulationTaken = count,
+            SpeciesId = species,
+            OfficerId = -1,
+            GraduationDate = colony.StarSysDateTime.AddDays(row.CrewCourseMonths * 30),
+        };
+        row.Cohorts.Add(cohort);
+        db.Academies[index] = row;
+        Schedule(colony, cohort.GraduationDate);
+        Publish(colony, personnel: false);
+        return null;
     }
 
     /// <summary>Null when the course may run. Otherwise the sentence the button shows.</summary>
@@ -93,6 +194,12 @@ public static class NavalAcademyCourse
             if (row.NextCohortId <= 1)
                 row.NextCohortId = 2;
         }
+        // A row saved before crew courses has no crew seats: give it the stock crew course.
+        if (row.CrewCourseMonths <= 0 && row.CrewSeats <= 0)
+        {
+            row.CrewSeats = NavalAcademyAtb.DefaultCrewSeats;
+            row.CrewCourseMonths = NavalAcademyAtb.DefaultCrewCourseMonths;
+        }
         row.CourseKind = AcademyCourseKind.Idle;
         row.OfficerId = -1;
         row.PopulationTaken = 0;
@@ -105,6 +212,8 @@ public static class NavalAcademyCourse
     {
         if (!TryAcademy(colony, componentId, out var db, out int index, out var reason))
             return reason;
+        if (Pulsar4X.Factions.FactionSpending.IsBlocked(colony))
+            return Pulsar4X.Api.FundsText.PausedFundsNegative;
         if (count < 1)
             return "A class needs at least one recruit.";
         if (!colony.TryGetDataBlob<ColonyInfoDB>(out var info))
@@ -197,7 +306,7 @@ public static class NavalAcademyCourse
         }
 
         var cohort = row.Cohorts[found];
-        if (cohort.Kind == AcademyCourseKind.Class)
+        if (cohort.Kind == AcademyCourseKind.Class || cohort.Kind == AcademyCourseKind.Crew)
             ReturnPeople(colony, cohort.PopulationTaken, cohort.SpeciesId);
         row.Cohorts.RemoveAt(found);
         db.Academies[index] = row;
@@ -232,6 +341,8 @@ public static class NavalAcademyCourse
                     continue;
                 if (cohort.Kind == AcademyCourseKind.Class)
                     GraduateClass(colony, row, cohort, at);
+                else if (cohort.Kind == AcademyCourseKind.Crew)
+                    GraduateCrew(colony, cohort, at);
                 else
                     GraduateCommand(colony, row, cohort, at);
                 row.Cohorts.RemoveAt(i);
@@ -250,7 +361,7 @@ public static class NavalAcademyCourse
         {
             foreach (var colony in system.GetAllEntitiesWithDataBlob<NavalAcademyDB>())
             {
-                var db = colony.GetDataBlob<NavalAcademyDB>();
+                if (!colony.TryGetDataBlob<NavalAcademyDB>(out var db)) throw new KeyNotFoundException(nameof(NavalAcademyDB));
                 for (int i = 0; i < db.Academies.Count; i++)
                 {
                     var row = db.Academies[i];
@@ -279,7 +390,8 @@ public static class NavalAcademyCourse
         {
             foreach (var ship in system.GetAllEntitiesWithDataBlob<ShipInfoDB>())
             {
-                if (ship.GetDataBlob<ShipInfoDB>().CommanderID == officer.Id)
+                if (!ship.TryGetDataBlob<ShipInfoDB>(out var shipInfoDB)) throw new KeyNotFoundException(nameof(ShipInfoDB));
+                if (shipInfoDB.CommanderID == officer.Id)
                     return true;
             }
         }
@@ -330,7 +442,7 @@ public static class NavalAcademyCourse
         return id;
     }
 
-    static int TakePeople(ColonyInfoDB info, int count)
+    internal static int TakePeople(ColonyInfoDB info, int count)
     {
         int species = -1;
         int left = count;
@@ -375,21 +487,24 @@ public static class NavalAcademyCourse
         if (colony.Manager?.Game == null)
             return;
         var game = colony.Manager.Game;
+        // The colony's system stream, not game.RNG: this runs inside a system's processors, which can run on
+        // several threads at once, and a shared stream would be drawn in a different order every run.
+        var rng = colony.Manager.RNG;
         var generator = new GaussianRandom();
         int instruction = InstructionOf(colony);
         double mean = 100 + (row.TrainingPeriodInMonths - 24) + instruction;
         for (int i = 0; i < cohort.Count; i++)
         {
-            var commander = CommanderFactory.CreateAcademyGraduate(game);
+            var commander = CommanderFactory.CreateAcademyGraduate(game, rng);
             commander.CommissionedOn = at;
             commander.RankedOn = at;
-            commander.ExperienceCap = generator.NextBellCurve(game.RNG, 0, 300, mean, 33.333);
+            commander.ExperienceCap = generator.NextBellCurve(rng, 0, 300, mean, 33.333);
             if (commander.ExperienceCap > 30)
             {
                 double mu = 1 + (row.TrainingPeriodInMonths / 48.0) * 27;
                 double sigma = mu / 6.0;
                 commander.Experience = generator.NextBellCurve(
-                    game.RNG, 0, Math.Min(commander.ExperienceCap, 30), mu, sigma);
+                    rng, 0, Math.Min(commander.ExperienceCap, 30), mu, sigma);
             }
             else
             {
@@ -397,6 +512,20 @@ public static class NavalAcademyCourse
             }
             CommanderFactory.Create(colony.Manager, colony.FactionOwnerID, commander);
         }
+    }
+
+    static void GraduateCrew(Entity colony, AcademyCohort cohort, DateTime at)
+    {
+        ColonyCrewPoolDB.Of(colony).Add(cohort.SpeciesId, cohort.Count);
+        if (colony.Manager == null)
+            return;
+        colony.Manager.Game.Events.Publish(Event.Create(
+            EventType.CrewGraduated,
+            at,
+            cohort.Count + " crew graduated into the pool",
+            colony.FactionOwnerID,
+            colony.Manager.ManagerID,
+            colony.Id));
     }
 
     static void GraduateCommand(Entity colony, NavalAcademy row, AcademyCohort cohort, DateTime at)
@@ -418,7 +547,7 @@ public static class NavalAcademyCourse
         commander.Rank = rank;
         commander.RankedOn = at;
         string name = string.IsNullOrWhiteSpace(commander.Name) ? "An officer" : commander.Name;
-        EventManager.Instance.Publish(Event.Create(
+        colony.Manager.Game.Events.Publish(Event.Create(
             EventType.OfficerPromoted,
             at,
             name + " promoted to rank " + rank,
@@ -441,14 +570,14 @@ public static class NavalAcademyCourse
     {
         if (colony.Manager == null)
             return;
-        MessagePublisher.Instance.Publish(Message.Create(
+        _ = colony.Manager.Game.Messages.Publish(Message.Create(
             MessageTypes.EntityChanged,
             colony.Id,
             colony.Manager.ManagerID,
             colony.FactionOwnerID));
         if (!personnel)
             return;
-        MessagePublisher.Instance.Publish(Message.Create(
+        _ = colony.Manager.Game.Messages.Publish(Message.Create(
             MessageTypes.PersonnelChanged,
             colony.Id,
             colony.Manager.ManagerID,

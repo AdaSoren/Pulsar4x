@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Pulsar4X.Datablobs;
 using Newtonsoft.Json;
 using Pulsar4X.Orbital;
@@ -54,12 +55,21 @@ namespace Pulsar4X.Movement
             _ke = ke;
         }
 
-        internal void UpdateKeplerElements()
+        internal void UpdateKeplerElements() => UpdateKeplerElements(OwningEntity.StarSysDateTime);
+
+        /// <summary>
+        /// Re-derives the elements from the current position and velocity, with <paramref name="dateTime"/> as their epoch:
+        /// the time the position and velocity are at. A mover integrated ahead of the manager's clock (the
+        /// <see cref="NewtonianMovementProcessor"/> steps a second at a time inside one pulse) must pass the time it
+        /// integrated to, or a client that propagates the elements to the clock draws it that far ahead.
+        /// </summary>
+        internal void UpdateKeplerElements(DateTime dateTime)
         {
-            double myMass = OwningEntity.GetDataBlob<MassVolumeDB>().MassTotal;
+            if (!OwningEntity.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            double myMass = massVolumeDB.MassTotal;
             var sgp = GeneralMath.StandardGravitationalParameter(myMass + ParentMass);
-            var pos = OwningEntity.GetDataBlob<PositionDB>().RelativePosition;
-            var dateTime = OwningEntity.StarSysDateTime;
+            if (!OwningEntity.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            var pos = positionDB.RelativePosition;
             _ke = OrbitMath.KeplerFromPositionAndVelocity(sgp, pos, CurrentVector_ms, dateTime);
         }
 
@@ -77,7 +87,8 @@ namespace Pulsar4X.Movement
             CurrentVector_ms = velocity_ms;
             SOIParent = sphereOfInfluenceParent;
             ManuverDeltaV = manuverDeltaV;
-            ParentMass = SOIParent.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!SOIParent.TryGetDataBlob<MassVolumeDB>(out var sOIParentMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            ParentMass = sOIParentMassVolumeDB.MassDry;
             LastProcessDateTime = sphereOfInfluenceParent.Manager.ManagerSubpulses.StarSysDateTime;
         }
 
@@ -90,7 +101,8 @@ namespace Pulsar4X.Movement
         {
             CurrentVector_ms = velocity_ms;
             SOIParent = sphereOfInfluenceParent;
-            ParentMass = SOIParent.GetDataBlob<MassVolumeDB>().MassDry;
+            if (!SOIParent.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+            ParentMass = massVolumeDB.MassDry;
             LastProcessDateTime = sphereOfInfluenceParent.Manager.ManagerSubpulses.StarSysDateTime;
 
         }
@@ -127,7 +139,8 @@ namespace Pulsar4X.Movement
                 UpdateKeplerElements();
             }
 
-            _position = OwningEntity.GetDataBlob<PositionDB>().RelativePosition2;
+            if (!OwningEntity.TryGetDataBlob<PositionDB>(out var owningEntityPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+            _position = owningEntityPositionDB.RelativePosition2;
         }
 
         public KeplerElements GetElements()
