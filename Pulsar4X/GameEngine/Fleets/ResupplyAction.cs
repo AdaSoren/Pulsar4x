@@ -8,7 +8,7 @@ public class ResupplyAction : EntityAction
 {
     public override string Name => "Resupply";
     public override string Details => "Resupply the fleet, must be at a location where supplies are availablle.";
-        public override ActionLaneTypes ActionLanes { get; } = ActionLaneTypes.InteractWithSelf | ActionLaneTypes.InteractWithEntitySameFleet;
+        public override ActionLaneTypes ActionLanes => ActionLaneTypes.InteractWithSelf | ActionLaneTypes.InteractWithEntitySameFleet;
 
     public override bool IsBlocking => true;
 
@@ -17,10 +17,6 @@ public class ResupplyAction : EntityAction
         get { return _entityCommanding; }
     }
 
-    internal override bool IsFinished()
-    {
-        return _isFinished;
-    }
 
     internal override void Execute(DateTime atDateTime)
     {
@@ -47,7 +43,7 @@ public class ResupplyAction : EntityAction
             CreatedDate = this.CreatedDate,
             ActionOnDate = this.ActionOnDate,
             ActionedOnDate = this.ActionedOnDate,
-            IsRunning = this.IsRunning
+            Status = this.Status
         };
 
         return command;

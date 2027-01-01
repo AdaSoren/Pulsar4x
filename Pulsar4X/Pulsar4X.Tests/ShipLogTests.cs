@@ -37,7 +37,7 @@ namespace Pulsar4X.Tests;
 public class ShipLogTests
 {
     static readonly Game Game = InitializeGame();
-    StarSystem _sys;
+    StarSystem _sys = null!;
     DateTime _epoch;
 
     static Game InitializeGame()
@@ -45,6 +45,7 @@ public class ShipLogTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
         var game = new Game(new NewGameSettings(), store);
         game.Settings.EnforceSingleThread = true;
         game.Settings.StrictNewtonion = true;
@@ -55,7 +56,7 @@ public class ShipLogTests
     public void SetUp()
     {
         foreach (var sys in Game.Systems)
-            sys.SetActivityState(SystemActivityState.Stasis);
+            sys.SetActivityStateInternal(SystemActivityState.Stasis);
         _sys = new StarSystem();
         _sys.Initialize(Game, "Sol", -1);
         _sys.IncrementExternalObserver(priority: true);
@@ -70,11 +71,12 @@ public class ShipLogTests
         AgentProcessor.AssignGoal(ship, goal);
 
         Assert.That(goal.Status, Is.EqualTo(GoalStatus.Active), goal.Message);
-        var book = ship.GetDataBlob<ShipLogDB>();
+        if (!ship.TryGetDataBlob<ShipLogDB>(out var book)) throw new KeyNotFoundException(nameof(ShipLogDB));
         var own = book.Entries.Where(entry => entry.Kind == ShipLogKind.Own).ToList();
         Assert.That(own.Select(entry => entry.Text), Is.EqualTo(new[] { "Ordered: Move to Mars." }));
 
-        var queued = ship.GetDataBlob<ActionQueueDB>().ActionsFor(goal);
+        if (!ship.TryGetDataBlob<ActionQueueDB>(out var actionQueueDB)) throw new KeyNotFoundException(nameof(ActionQueueDB));
+        var queued = actionQueueDB.ActionsFor(goal);
         var actions = book.Entries.Where(entry => entry.Kind == ShipLogKind.Action).ToList();
         Assert.That(actions.Count, Is.EqualTo(queued.Count));
         Assert.That(actions.Count, Is.GreaterThan(0));
@@ -87,29 +89,15 @@ public class ShipLogTests
         Assert.That(book.Entries.Count, Is.EqualTo(count), "a second wake with the work unchanged adds nothing");
 
         var before = book.Entries.Select(entry => (entry.Kind, entry.Text, entry.At)).ToList();
-        int cargoIds = Game.EntityIDCounter;
-        int nextId = EntityIDGenerator.NextId;
         int shipId = ship.Id;
-        try
-        {
-            string json = Game.Save(Game);
-            EntityIDGenerator.NextId = 0;
-            Game.EntityIDCounter = 0;
-            var loaded = Game.Load(json);
-            var loadedSys = loaded.Systems.Single(system => system.ManagerID == _sys.ManagerID);
-            Assert.That(loadedSys.TryGetEntityById(shipId, out var loadedShip), Is.True);
-            var loadedBook = loadedShip.GetDataBlob<ShipLogDB>();
-            Assert.That(
-                loadedBook.Entries.Select(entry => (entry.Kind, entry.Text, entry.At)),
-                Is.EqualTo(before));
-        }
-        finally
-        {
-            if (Game.EntityIDCounter < cargoIds)
-                Game.EntityIDCounter = cargoIds;
-            if (EntityIDGenerator.NextId < nextId)
-                EntityIDGenerator.NextId = nextId;
-        }
+        string json = Game.Save(Game);
+        var loaded = Game.Load(json);
+        var loadedSys = loaded.Systems.Single(system => system.ManagerID == _sys.ManagerID);
+        Assert.That(loadedSys.TryGetEntityById(shipId, out var loadedShip), Is.True);
+        if (!loadedShip.TryGetDataBlob<ShipLogDB>(out var loadedBook)) throw new KeyNotFoundException(nameof(ShipLogDB));
+        Assert.That(
+            loadedBook.Entries.Select(entry => (entry.Kind, entry.Text, entry.At)),
+            Is.EqualTo(before));
 
         var stranger = FactionFactory.CreateFaction(Game, "log-stranger-" + Guid.NewGuid().ToString("N"));
         var projector = new GameProjector(Game);
@@ -121,13 +109,28 @@ public class ShipLogTests
     }
 
     [Test]
+    public void FireDamageBetweenFights_WritesAFireAboardLine_OnlyWhenSomethingWasDamaged()
+    {
+        var (ship, _) = MakeMoveShip("Burning");
+        var result = Pulsar4X.Damage.Abstractions.DamageResult.Empty("damagesim3d", Pulsar4X.Damage.Abstractions.DamageStatus.Completed);
+        ShipCombatLog.NoteFireDamage(ship, new Pulsar4X.Damage.DamageApplication(result, 0, 0, 0, false), _epoch);
+        ShipCombatLog.NoteFireDamage(ship, new Pulsar4X.Damage.DamageApplication(result, 2, 0, 1, false), _epoch);
+
+        var book = ShipLogBook.BookOf(ship);
+        var fire = book.Entries.Where(entry => entry.Text.StartsWith("Fire aboard", StringComparison.Ordinal)).ToList();
+        Assert.That(fire.Select(entry => entry.Text), Is.EqualTo(new[] { "Fire aboard: 2 components damaged, 1 destroyed." }));
+        Assert.That(fire[0].Kind, Is.EqualTo(ShipLogKind.Own));
+        Assert.That(fire[0].Category, Is.EqualTo(LogCategory.Incoming));
+    }
+
+    [Test]
     public void EmptyChairPlot_WritesAnActionLineAndNoGoalLine()
     {
         var (ship, mars) = MakeMoveShip("Plotter");
         var warp = WarpMoveAction.CreateWarpOnly(ship, mars, _epoch);
         Assert.That(Game.OrderHandler.HandleOrder(warp), Is.True);
 
-        var book = ship.GetDataBlob<ShipLogDB>();
+        if (!ship.TryGetDataBlob<ShipLogDB>(out var book)) throw new KeyNotFoundException(nameof(ShipLogDB));
         Assert.That(book.Entries.Select(entry => entry.Kind), Is.EqualTo(new[] { ShipLogKind.Action }));
         Assert.That(book.Entries[0].Text, Does.StartWith("Warp Move"));
     }
@@ -147,12 +150,13 @@ public class ShipLogTests
             ComponentMountType = ComponentMountType.ShipCargo | ComponentMountType.PlanetInstallation,
         };
         var crate = new ComponentInstance(design);
-        Assert.That(colony.GetDataBlob<CargoStorageDB>().AddCargoByUnit(crate, 1), Is.EqualTo(1));
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        Assert.That(cargoStorageDB.AddCargoByUnit(crate, 1), Is.EqualTo(1));
 
         AgentProcessor.AssignGoal(colony, new Goal(GoalType.RunIndustry) { Name = "Fit the mine" });
         Assert.That(Game.OrderHandler.HandleOrder(AddToConstructionQueueOrder.CreateMount(colony, crate)), Is.True);
 
-        var book = colony.GetDataBlob<ShipLogDB>();
+        if (!colony.TryGetDataBlob<ShipLogDB>(out var book)) throw new KeyNotFoundException(nameof(ShipLogDB));
         Assert.That(book.Entries.Select(entry => entry.Kind), Is.EqualTo(new[] { ShipLogKind.Own, ShipLogKind.Action }));
         Assert.That(book.Entries[0].Text, Is.EqualTo("Ordered: Fit the mine."));
         Assert.That(book.Entries[1].Text, Is.EqualTo("Install Mine."));
@@ -164,8 +168,10 @@ public class ShipLogTests
         var faction = FactionFactory.CreateFaction(Game, "log-captain-" + Guid.NewGuid().ToString("N"));
         var courier = SeatedShip(faction, "Courier");
         var relay = SeatedShip(faction, "Relay");
-        faction.GetDataBlob<FleetDB>().AddChild(courier);
-        faction.GetDataBlob<FleetDB>().AddChild(relay);
+        if (!faction.TryGetDataBlob<FleetDB>(out var fleetDB)) throw new KeyNotFoundException(nameof(FleetDB));
+        fleetDB.AddChild(courier);
+        if (!faction.TryGetDataBlob<FleetDB>(out var factionFleetDB)) throw new KeyNotFoundException(nameof(FleetDB));
+        factionFleetDB.AddChild(relay);
 
         var ada = CommanderFactory.Create(_sys, faction.Id, new CommanderDB("Ada", 6, CommanderTypes.Navy));
         var translator = new CommandTranslator(Game);
@@ -186,7 +192,8 @@ public class ShipLogTests
         var cleared = translator.Translate(faction, relay, new AssignCaptainCommand(relay.Id, -1));
         Assert.That(cleared.Accepted, Is.True, cleared.RejectionReason);
         Assert.That(Texts(relay), Is.EqualTo(new[] { "Captain Ada took command.", "Captain Ada left command." }));
-        Assert.That(relay.GetDataBlob<ShipLogDB>().Entries.All(entry => entry.Kind == ShipLogKind.Own), Is.True);
+        if (!relay.TryGetDataBlob<ShipLogDB>(out var shipLogDB)) throw new KeyNotFoundException(nameof(ShipLogDB));
+        Assert.That(shipLogDB.Entries.All(entry => entry.Kind == ShipLogKind.Own), Is.True);
     }
 
     [Test]
@@ -201,12 +208,13 @@ public class ShipLogTests
         var ada = CommanderFactory.Create(_sys, faction.Id, new CommanderDB("Ada", 1, CommanderTypes.Civilian));
         Assert.That(Game.OrderHandler.HandleOrder(AssignAdministratorOrder.Create(colony, ada.Id, "admin")), Is.True);
         Assert.That(Texts(colony), Is.EqualTo(new[] { "Ada took the post." }));
-        Assert.That(colony.GetDataBlob<ShipLogDB>().Entries[0].Kind, Is.EqualTo(ShipLogKind.Own));
+        if (!colony.TryGetDataBlob<ShipLogDB>(out var colonyShipLogDB)) throw new KeyNotFoundException(nameof(ShipLogDB));
+        Assert.That(colonyShipLogDB.Entries[0].Kind, Is.EqualTo(ShipLogKind.Own));
 
         var lab = Entity.Create(faction.Id);
         _sys.AddEntity(lab, new List<BaseDataBlob>
         {
-            new ResearcherDB(null) { LocationId = colony.Id },
+            new ResearcherDB(null!) { LocationId = colony.Id },
         });
         var bea = CommanderFactory.Create(_sys, faction.Id, new CommanderDB("Bea", 1, CommanderTypes.Scientist));
         Assert.That(Game.OrderHandler.HandleOrder(AssignScientistOrder.Create(lab, bea.Id)), Is.True);
@@ -229,19 +237,21 @@ public class ShipLogTests
         var earth = AddBody(sol, "Earth", 5.972e24, 6_371_000, 1.0);
         var mars = AddBody(sol, "Mars", 0.64174e24, 3_396_200, 1.524);
         mars.SetDataBlob(new GeoSurveyableDB { PointsRequired = 100 });
-        var leo = earth.GetDataBlob<MassVolumeDB>().RadiusInM + 200_000;
+        if (!earth.TryGetDataBlob<MassVolumeDB>(out var massVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+        var leo = massVolumeDB.RadiusInM + 200_000;
         var earthAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(earth, _epoch);
         var ship = MakeSurveyShip(earth, earthAbs + new Vector3(leo, 0, 0), faction, "Prospect");
 
         var fleet = FleetFactory.Create(_sys, faction.Id, "Survey Fleet");
-        fleet.GetDataBlob<FleetDB>().AddChild(ship);
+        if (!fleet.TryGetDataBlob<FleetDB>(out var fleetFleetDB)) throw new KeyNotFoundException(nameof(FleetDB));
+        fleetFleetDB.AddChild(ship);
 
         var goal = new Goal(GoalType.ServeyBodies) { TargetEntityID = mars.Id };
         AgentProcessor.AssignGoal(fleet, goal);
         Assert.That(goal.Status, Is.EqualTo(GoalStatus.Active), goal.Message);
 
-        var fleetBook = fleet.GetDataBlob<ShipLogDB>();
-        var shipBook = ship.GetDataBlob<ShipLogDB>();
+        if (!fleet.TryGetDataBlob<ShipLogDB>(out var fleetBook)) throw new KeyNotFoundException(nameof(ShipLogDB));
+        if (!ship.TryGetDataBlob<ShipLogDB>(out var shipBook)) throw new KeyNotFoundException(nameof(ShipLogDB));
         Assert.That(fleetBook.Entries.Any(entry => entry.Kind == ShipLogKind.Action), Is.False);
         Assert.That(fleetBook.Entries.Any(entry => entry.Kind == ShipLogKind.To && entry.Text == "To Prospect — Survey Mars."), Is.True);
         Assert.That(shipBook.Entries.Select(entry => entry.Text), Is.EqualTo(new[] { "From Survey Fleet — Survey Mars." }));
@@ -251,14 +261,16 @@ public class ShipLogTests
         Assert.That(fleetBook.Entries.Count, Is.EqualTo(fleetCount), "a second wake with the work unchanged adds nothing");
 
         AgentProcessor.RunAgentNow(ship);
-        Assert.That(ship.GetDataBlob<GoalsDB>().ActiveGoal!.Status, Is.EqualTo(GoalStatus.Active),
-            ship.GetDataBlob<GoalsDB>().ActiveGoal!.Message);
+        if (!ship.TryGetDataBlob<GoalsDB>(out var goalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+        Assert.That(goalsDB.ActiveGoal!.Status, Is.EqualTo(GoalStatus.Active),
+            (ship.TryGetDataBlob<GoalsDB>(out var shipGoalsDB) ? shipGoalsDB : throw new KeyNotFoundException(nameof(GoalsDB))).ActiveGoal!.Message);
         var shipActions = shipBook.Entries.Where(entry => entry.Kind == ShipLogKind.Action).Select(entry => entry.Text).ToList();
         Assert.That(shipActions.Count, Is.GreaterThan(0));
         Assert.That(fleetBook.Entries.Select(entry => entry.Text), Has.No.Member(shipActions[0]));
 
         int beforeFinish = fleetBook.Entries.Count;
-        ship.GetDataBlob<ActionQueueDB>().ActionList.Clear();
+        if (!ship.TryGetDataBlob<ActionQueueDB>(out var shipActionQueueDB)) throw new KeyNotFoundException(nameof(ActionQueueDB));
+        shipActionQueueDB.ActionList.Clear();
         AgentProcessor.RunAgentNow(ship);
 
         Assert.That(shipBook.Entries.Any(entry => entry.Kind == ShipLogKind.Own && entry.Text == "Mars surveyed."), Is.True);
@@ -282,7 +294,8 @@ public class ShipLogTests
         order.FailNow("not enough ΔV");
         order.FailNow("not enough ΔV");
         Assert.That(Texts(ship), Is.EqualTo(new[] { "Warp Move to Mars — not enough ΔV." }));
-        Assert.That(ship.GetDataBlob<ShipLogDB>().Entries[0].Kind, Is.EqualTo(ShipLogKind.Action));
+        if (!ship.TryGetDataBlob<ShipLogDB>(out var shipShipLogDB)) throw new KeyNotFoundException(nameof(ShipLogDB));
+        Assert.That(shipShipLogDB.Entries[0].Kind, Is.EqualTo(ShipLogKind.Action));
 
         new FailedOrder(fleet).FailNow("not enough ΔV");
         Assert.That(fleet.HasDataBlob<ShipLogDB>(), Is.False);
@@ -326,14 +339,15 @@ public class ShipLogTests
         var sol = TestingUtilities.BasicSol(_sys);
         var earth = AddBody(sol, "Earth", 5.972e24, 6_371_000, 1.0);
         var mars = AddBody(sol, "Mars", 0.64174e24, 3_396_200, 1.524);
-        var leo = earth.GetDataBlob<MassVolumeDB>().RadiusInM + 200_000;
+        if (!earth.TryGetDataBlob<MassVolumeDB>(out var earthMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+        var leo = earthMassVolumeDB.RadiusInM + 200_000;
         var earthAbs = (Vector3)MoveMath.GetAbsoluteFuturePosition(earth, _epoch);
         var ship = MakeFueledShip(earth, earthAbs + new Vector3(leo, 0, 0), faction, name);
         return (ship, mars);
     }
 
     static List<string> Texts(Entity entity)
-        => entity.GetDataBlob<ShipLogDB>().Entries.Select(entry => entry.Text).ToList();
+        => (entity.TryGetDataBlob<ShipLogDB>(out var entityShipLogDB) ? entityShipLogDB : throw new KeyNotFoundException(nameof(ShipLogDB))).Entries.Select(entry => entry.Text).ToList();
 
     Entity SeatedShip(Entity faction, string name)
     {
@@ -362,7 +376,8 @@ public class ShipLogTests
 
     Entity AddBody(Entity parent, string name, double mass, double radius, double smaAu)
     {
-        var orbit = OrbitDB.FromAsteroidFormat(parent, parent.GetDataBlob<MassVolumeDB>().MassDry, mass, smaAu, 0, 0, 0, 0, 0, _epoch);
+        if (!parent.TryGetDataBlob<MassVolumeDB>(out var parentMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+        var orbit = OrbitDB.FromAsteroidFormat(parent, parentMassVolumeDB.MassDry, mass, smaAu, 0, 0, 0, 0, 0, _epoch);
         var body = Entity.Create();
         var pos = new PositionDB();
         _sys.AddEntity(body, new BaseDataBlob[]
@@ -414,15 +429,17 @@ public class ShipLogTests
             ExhaustVelocity = 10_000,
             FuelBurnRate = 1e9 / 10_000,
         };
-        double wet = ship.GetDataBlob<MassVolumeDB>().MassTotal;
+        if (!ship.TryGetDataBlob<MassVolumeDB>(out var shipMassVolumeDB)) throw new KeyNotFoundException(nameof(MassVolumeDB));
+        double wet = shipMassVolumeDB.MassTotal;
         double dry = wet / Math.Exp(20_000 / thrust.ExhaustVelocity);
         thrust.SetFuel(Math.Max(wet - dry, 1), wet);
         ship.SetDataBlob(thrust);
 
-        var data = faction.GetDataBlob<FactionInfoDB>().Data;
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        var data = factionInfoDB.Data;
         data.Unlock("methalox");
         var fuel = data.CargoGoods.GetAny("methalox");
-        thrust.FuelType = fuel.UniqueID;
+        thrust.FuelType = fuel!.UniqueID;
         var storage = new CargoStorageDB(fuel.CargoTypeID, 1e12);
         storage.AddCargoByUnit(fuel, 1_000_000);
         ship.SetDataBlob(storage);
@@ -445,7 +462,6 @@ public class ShipLogTests
         public override string Details => "Warping";
         internal override bool IsValidCommand(Game game) => true;
         internal override void Execute(DateTime atDateTime) { }
-        internal override bool IsFinished() => Status == ActionStatus.Failed;
         public override EntityAction Clone() => new FailedOrder(_ship);
         public void FailNow(string why) => Fail(why);
     }

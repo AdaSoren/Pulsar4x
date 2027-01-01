@@ -14,7 +14,7 @@ namespace Pulsar4X.Client
 
         private SDL.FRect _dropDownRect = new ();
 
-        private IOrderedEnumerable<IGrouping<UserOrbitSettings.OrbitBodyType, EntityLabel>> _subEntities;
+        private IOrderedEnumerable<IGrouping<UserOrbitSettings.OrbitBodyType, EntityLabel>> _subEntities = null!;
 
         public EntityLabelExtCombo(GlobalUIState state, EntitySnapshot entity, string systemId, IEnumerable<EntityLabel>? subEntities = null)
             : base(state, entity, systemId)
@@ -48,7 +48,6 @@ namespace Pulsar4X.Client
             return base.OnPointerExit(sevent);
         }
 
-        private bool _clickedAlt = false;
         public override bool OnPointerDown(SDL.Event sevent)
         {
             return base.OnPointerDown(sevent);
@@ -56,7 +55,7 @@ namespace Pulsar4X.Client
         public override bool OnPointerUp(SDL.Event sevent)
         {
             if (sevent.Button.Button == 3)
-                _clickedAlt = true;
+                _state.RequestMapContextMenu(EntityId);
             return base.OnPointerUp(sevent);
         }
 
@@ -75,40 +74,34 @@ namespace Pulsar4X.Client
                 return () => Displays.SystemBody(entity, system, _state);
             if (entity.GetView<StarView>() is { } star)
                 return () => Displays.Star(star);
+            if (entity.GetView<JumpPointView>() is { } jump)
+                return () => Displays.JumpPoint(jump, _state);
             return null;
         }
 
         protected override void DrawExt(IntPtr rendererPtr, Camera camera)
         {
-            // Alt click
-            if (_clickedAlt)
-            {
-                _state.ContextMenu = new EntityContextMenu(_state, EntityId);
-                ImGui.OpenPopup(_name + "##Alt");
-                _clickedAlt = false;
-            }
-            if(ImGui.BeginPopupContextItem(_name + "##Alt"))
-            {
-                _state.ContextMenu.Display();
-                ImGui.EndPopup();
-            }
-
             // Hover window
             if (_hoverOpen)
             {
                 var pos = new System.Numerics.Vector2(Rect.X + Rect.Width, Rect.Y - Rect.Height);
                 ImGui.SetNextWindowPos(pos, ImGuiCond.Always);
 
-                ImGui.Begin(_name + "##Hover", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize);
+                // Window ID keyed on the entity id ("###" ignores the visible name), so two
+                // grouped labels whose lead entities share a name (e.g. several "Torpedo"
+                // missiles) don't collapse into one ImGui window.
+                ImGui.Begin($"{_name}###MapLabelHover{EntityId}", ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize);
 
                 // Close window if not hovered on label or window
                 if (! _hovered && ! ImGui.IsWindowHovered())
                     _hoverOpen = false;
 
+                ImGui.PushID(EntityId);
                 if(ImGui.MenuItem("View " + _name))
                 {
                     _state.EntityClicked(EntityId, SystemId, MouseButtons.Primary);
                 }
+                ImGui.PopID();
                 ImGui.Separator();
 
                 var count = _subEntities.Count();
@@ -121,11 +114,14 @@ namespace Pulsar4X.Client
                     // Add a type header if there are multiple types
                     if(count > 1)
                     {
-                        ImGui.TextDisabled(itm.Key.ToString());
+                        PlainText.Disabled(itm.Key.ToString());
                     }
 
                     foreach(var s in itm)
                     {
+                        // Sub-entities often share a display name (identical missiles), so
+                        // scope each item by entity id to keep ImGui IDs unique.
+                        ImGui.PushID(s.EntityId);
                         if(ImGui.MenuItem(s.Name))
                         {
                             _state.EntityClicked(s.EntityId, SystemId, MouseButtons.Primary);
@@ -134,11 +130,12 @@ namespace Pulsar4X.Client
                         {
                             DisplayHelpers.DescriptiveTooltipRaw(
                                     s.Name,
-                                    s.BodyType.ToString(),
+                                    s.TypeName,
                                     "",
                                     TooltipCallback(s.EntityId),
                                     hideDescriptionColor: true);
                         }
+                        ImGui.PopID();
                     }
 
                     // Add separator between groups (but not after the last one)
@@ -169,7 +166,7 @@ namespace Pulsar4X.Client
                 // Display the tooltip
                 DisplayHelpers.DescriptiveTooltipRaw(
                         _name,
-                        BodyType.ToString(),
+                        TypeName,
                         "",
                         TooltipCallback(EntityId),
                         hideDescriptionColor: true);

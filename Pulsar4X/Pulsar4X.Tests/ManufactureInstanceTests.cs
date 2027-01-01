@@ -33,6 +33,7 @@ public class ManufactureInstanceTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
         var game = new Game(new NewGameSettings { MaxSystems = 4, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
         return game;
@@ -42,7 +43,7 @@ public class ManufactureInstanceTests
     public void QuietSystems()
     {
         foreach (var sys in Game.Systems)
-            sys.SetActivityState(SystemActivityState.Stasis);
+            sys.SetActivityStateInternal(SystemActivityState.Stasis);
     }
 
     [Test]
@@ -53,7 +54,8 @@ public class ManufactureInstanceTests
         var design = FactoryDesign();
         var job = new IndustryJob(design);
         job.InitialiseJob(2, false);
-        colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs.Add(job);
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        industryAbilityDB.ProductionLines[LineId].Jobs.Add(job);
 
         Complete(colony, design, job);
         Complete(colony, design, job);
@@ -62,11 +64,13 @@ public class ManufactureInstanceTests
         Assert.That(stored, Has.Count.EqualTo(2));
         Assert.That(stored.Select(instance => instance.ID).Distinct().Count(), Is.EqualTo(2));
         Assert.That(stored.All(instance => instance.Design == design), Is.True);
-        var store = colony.GetDataBlob<CargoStorageDB>().TypeStores["general-storage"];
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        var store = cargoStorageDB.TypeStores["general-storage"];
         Assert.That(store.CurrentStoreInUnits.ContainsKey(design.ID), Is.False);
         Assert.That(stored.All(instance => store.CurrentStoreInUnits[instance.ID] == 1), Is.True);
         Assert.That(MountedCount(colony), Is.EqualTo(0));
-        Assert.That(colony.GetDataBlob<LocalConstructionDB>().BuildQueue, Is.Empty);
+        if (!colony.TryGetDataBlob<LocalConstructionDB>(out var localConstructionDB)) throw new KeyNotFoundException(nameof(LocalConstructionDB));
+        Assert.That(localConstructionDB.BuildQueue, Is.Empty);
     }
 
     [Test]
@@ -83,12 +87,13 @@ public class ManufactureInstanceTests
             new QueueIndustryJobCommand(colony.Id, LineId, design.UniqueID, 1, false, true));
         Assert.That(queued.Accepted, Is.True, queued.RejectionReason);
 
-        var job = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs.Single();
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var colonyIndustryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var job = colonyIndustryAbilityDB.ProductionLines[LineId].Jobs.Single();
         Assert.That(job.InstallOn, Is.SameAs(colony));
         Complete(colony, design, job);
 
         var stored = StoredInstances(colony).Single();
-        var construction = colony.GetDataBlob<LocalConstructionDB>();
+        if (!colony.TryGetDataBlob<LocalConstructionDB>(out var construction)) throw new KeyNotFoundException(nameof(LocalConstructionDB));
         var queuedMount = construction.BuildQueue.Peek();
         Assert.That(construction.BuildQueue.Count, Is.EqualTo(1));
         Assert.That(queuedMount.Instance, Is.SameAs(stored));
@@ -109,7 +114,7 @@ public class ManufactureInstanceTests
 
         Complete(colony, design, job);
 
-        var construction = colony.GetDataBlob<LocalConstructionDB>();
+        if (!colony.TryGetDataBlob<LocalConstructionDB>(out var construction)) throw new KeyNotFoundException(nameof(LocalConstructionDB));
         var queued = construction.BuildQueue.Peek();
         Assert.That(construction.BuildQueue.Count, Is.EqualTo(1));
         Assert.That(queued.Instance, Is.Null);
@@ -134,9 +139,10 @@ public class ManufactureInstanceTests
         var colony = Colony(world, withOffice: true);
         var design = SiteOnlyDesign();
         var instance = new ComponentInstance(design);
-        Assert.That(colony.GetDataBlob<CargoStorageDB>().AddCargoByUnit(instance, 1), Is.EqualTo(1));
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var colonyCargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        Assert.That(colonyCargoStorageDB.AddCargoByUnit(instance, 1), Is.EqualTo(1));
 
-        var construction = colony.GetDataBlob<LocalConstructionDB>();
+        if (!colony.TryGetDataBlob<LocalConstructionDB>(out var construction)) throw new KeyNotFoundException(nameof(LocalConstructionDB));
         construction.BuildQueue.Enqueue(new LocalConstructionJob(design, instance));
         Assert.That(construction.BuildQueue.Peek().PointCost, Is.EqualTo(1));
 
@@ -153,7 +159,7 @@ public class ManufactureInstanceTests
         var world = NewSystem();
         var colony = Colony(world, withOffice: true);
         var design = SiteOnlyDesign();
-        var construction = colony.GetDataBlob<LocalConstructionDB>();
+        if (!colony.TryGetDataBlob<LocalConstructionDB>(out var construction)) throw new KeyNotFoundException(nameof(LocalConstructionDB));
         var queued = new LocalConstructionJob(design);
         queued.ResourcesRemaining.Clear();
         queued.PointsAccumulated = 25;
@@ -180,7 +186,8 @@ public class ManufactureInstanceTests
             new QueueIndustryJobCommand(colony.Id, LineId, design.UniqueID, 1, false, true));
         Assert.That(queued.Accepted, Is.True, queued.RejectionReason);
 
-        var job = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs.Single();
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var job = industryAbilityDB.ProductionLines[LineId].Jobs.Single();
         Assert.That(job.InstallOn, Is.Null);
         job.InstallOn = colony;
         Complete(colony, design, job);
@@ -219,7 +226,8 @@ public class ManufactureInstanceTests
         var job = new IndustryJob(design);
         job.InitialiseJob(1, false);
         job.InstallOn = colony;
-        colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs.Add(job);
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        industryAbilityDB.ProductionLines[LineId].Jobs.Add(job);
 
         Complete(colony, design, job);
 
@@ -227,7 +235,8 @@ public class ManufactureInstanceTests
         Assert.That(stored, Has.Count.EqualTo(1));
         Assert.That(stored.Single().Design, Is.SameAs(design));
         Assert.That(MountedCount(colony), Is.EqualTo(0));
-        Assert.That(colony.GetDataBlob<LocalConstructionDB>().BuildQueue, Is.Empty);
+        if (!colony.TryGetDataBlob<LocalConstructionDB>(out var colonyLocalConstructionDB)) throw new KeyNotFoundException(nameof(LocalConstructionDB));
+        Assert.That(colonyLocalConstructionDB.BuildQueue, Is.Empty);
     }
 
     [Test]
@@ -237,16 +246,18 @@ public class ManufactureInstanceTests
         Unlock(world.Info, "stainless-steel");
         var colony = Colony(world, withOffice: false);
         var material = (ProcessedMaterial)world.Info.IndustryDesigns["stainless-steel"];
-        var line = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId];
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var line = industryAbilityDB.ProductionLines[LineId];
         line.IndustryTypeRates["refining"] = 500;
         var job = new IndustryJob(material);
         job.InitialiseJob(1, false);
         line.Jobs.Add(job);
 
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
         material.OnConstructionComplete(
-            colony, colony.GetDataBlob<CargoStorageDB>(), LineId, job, material);
+            colony, cargoStorageDB, LineId, job, material);
 
-        var storage = colony.GetDataBlob<CargoStorageDB>();
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var storage)) throw new KeyNotFoundException(nameof(CargoStorageDB));
         Assert.That(storage.GetUnitsStored(material, false), Is.EqualTo(material.OutputAmount));
         Assert.That(StoredInstances(colony), Is.Empty);
         Assert.That(MountedCount(colony), Is.EqualTo(0));
@@ -277,6 +288,31 @@ public class ManufactureInstanceTests
         Assert.That(disabled.AutoInstallReason, Does.Contain("no installation points"));
     }
 
+    [Test]
+    public void ProductionRow_CarriesTheTemplateNameAndDescription()
+    {
+        var world = NewSystem();
+        Unlock(world.Info, "stainless-steel");
+        world.Info.Data.Unlock("automine");
+        var template = world.Info.Data.ComponentTemplates["automine"];
+        if (!world.Faction.TryGetDataBlob<FactionTechDB>(out var factionTechDB)) throw new KeyNotFoundException(nameof(FactionTechDB));
+        var designer = new ComponentDesigner(template, world.Info.Data, factionTechDB);
+        designer.Name = "Test RoboMiner";
+        var design = designer.CreateDesign(world.Faction);
+        world.Info.IndustryDesigns[design.UniqueID] = design;
+        var projector = new GameProjector(Game);
+        var colony = Colony(world, withOffice: true);
+
+        var miner = FactoryRow(projector, colony, design.UniqueID);
+        Assert.That(miner.TemplateName, Is.EqualTo("Prefab RoboMiner"));
+        Assert.That(miner.Description, Is.EqualTo(template.Formulas["Description"]));
+        Assert.That(miner.Description, Does.StartWith("A freightable unmanned resources collector"));
+
+        var steel = MaterialRow(projector, colony);
+        Assert.That(steel.TemplateName, Is.Empty);
+        Assert.That(steel.Description, Is.EqualTo("Refined Iron"));
+    }
+
     static ConstructibleItemView FactoryRow(GameProjector projector, Entity colony, string designId)
     {
         var industry = projector.ProjectEntity(colony, colony.FactionOwnerID).GetView<IndustryView>();
@@ -293,18 +329,20 @@ public class ManufactureInstanceTests
 
     static void Complete(Entity colony, ComponentDesign design, IndustryJob job)
     {
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
         design.OnConstructionComplete(
-            colony, colony.GetDataBlob<CargoStorageDB>(), LineId, job, design);
+            colony, cargoStorageDB, LineId, job, design);
     }
 
     static List<ComponentInstance> StoredInstances(Entity colony)
     {
-        var store = colony.GetDataBlob<CargoStorageDB>().TypeStores["general-storage"];
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        var store = cargoStorageDB.TypeStores["general-storage"];
         return store.GetCargoables().Values.OfType<ComponentInstance>().ToList();
     }
 
     static int MountedCount(Entity colony)
-        => colony.GetDataBlob<ComponentInstancesDB>().AllComponents.Count;
+        => (colony.TryGetDataBlob<ComponentInstancesDB>(out var componentInstancesDB) ? componentInstancesDB : throw new KeyNotFoundException(nameof(ComponentInstancesDB))).AllComponents.Count;
 
     static ComponentDesign SiteOnlyDesign()
     {
@@ -343,8 +381,9 @@ public class ManufactureInstanceTests
         var faction = FactionFactory.CreateFaction(Game, "Manufacture-" + Guid.NewGuid().ToString("N"));
         var system = new StarSystem();
         system.Initialize(Game, "Manufacture-" + Guid.NewGuid().ToString("N"), -1);
-        system.SetActivityState(SystemActivityState.Stasis);
-        return new World { System = system, Faction = faction, Info = faction.GetDataBlob<FactionInfoDB>() };
+        system.SetActivityStateInternal(SystemActivityState.Stasis);
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        return new World { System = system, Faction = faction, Info = factionInfoDB };
     }
 
     static void Unlock(FactionInfoDB info, string id)
@@ -381,7 +420,8 @@ public class ManufactureInstanceTests
 
         var colony = Entity.Create(world.Faction.Id);
         world.System.AddEntity(colony, blobs);
-        colony.GetDataBlob<IndustryAbilityDB>().ProductionLines["refinery"] = new IndustryAbilityDB.ProductionLine
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        industryAbilityDB.ProductionLines["refinery"] = new IndustryAbilityDB.ProductionLine
         {
             Name = "Refinery",
             IndustryTypeRates = new Dictionary<string, int> { ["refining"] = 500 },

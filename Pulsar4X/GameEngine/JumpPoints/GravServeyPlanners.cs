@@ -35,7 +35,7 @@ public class ScanAnomalyPlan : IGoalPlanner
         PlanResult plan = PlanResult.Fail("unknown fail");
         if (!ship.HasOrChildHasAbility<JPSurveyAbilityDB>())
         {
-            plan = PlanResult.Fail("no Grav-survey capability");
+            plan = PlanResult.Fail("no Grav-survey capability", FailCause.Unit);
         }
         else if (!ship.TryGetDataBlob<ActionQueueDB>(out var actionQueue))
         {
@@ -65,18 +65,21 @@ public class ScanAnomalyPlan : IGoalPlanner
                 else
                     plan = PlanResult.Continue(new List<EntityAction>()); // still running
             }
+            else if (MoveRefuelStop.TryPlan(ship, targetEntity, goal, ship.StarSysDateTime, out var refuel))
+                plan = refuel;
             else if (MovePlanner.TryBuildMoveActions(
                          ship,
                          targetEntity,
                          out var moveActions,
-                         out var moveReason))
+                         out var moveReason,
+                         goal))
             {
                 moveActions.Add(new JPSurveyOrder(ship, targetEntity));
                 plan = PlanResult.Continue(moveActions);
             }
             else
             {
-                plan = PlanResult.Fail(moveReason);
+                plan = PlanResult.Fail(moveReason, FailCause.Unreachable);
             }
         }
         
@@ -112,10 +115,14 @@ public class ScanAnomalyPlan : IGoalPlanner
                 continue;
             if (!MovePlanner.CanMove(subunit, out _))
                 continue;
+            // An automated ship follows hand-downs from a Flag Bridge only (docs/plans/bridge-levels-review.md).
+            if (!CommandGate.FollowsFleet(subunit, fleet))
+                continue;
 
             if (FleetChildDuty.WorkingThisGoal(subunit, goal))
             {
-                claimedPoiIds.Add(subunit.GetDataBlob<GoalsDB>().ActiveGoal!.TargetEntityID);
+                if (!subunit.TryGetDataBlob<GoalsDB>(out var goalsDB)) throw new KeyNotFoundException(nameof(GoalsDB));
+                claimedPoiIds.Add(goalsDB.ActiveGoal!.TargetEntityID);
                 continue;
             }
 
@@ -152,8 +159,10 @@ public class ScanAnomalyPlan : IGoalPlanner
             double bestDist = double.MaxValue;
             foreach (var poi in remaining)
             {
-                double d = ship.GetDataBlob<PositionDB>()
-                    .GetDistanceTo_m(poi.GetDataBlob<PositionDB>());
+                if (!ship.TryGetDataBlob<PositionDB>(out var positionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+                if (!poi.TryGetDataBlob<PositionDB>(out var poiPositionDB)) throw new KeyNotFoundException(nameof(PositionDB));
+                double d = positionDB
+                    .GetDistanceTo_m(poiPositionDB);
                 if (d < bestDist)
                 {
                     bestDist = d;
@@ -179,7 +188,7 @@ public class ScanAnomalyPlan : IGoalPlanner
     /// </summary>
     static List<Entity> CollectAnomalies(Entity target, CommandSpanKind span, int factionId)
     {
-        if (span == CommandSpanKind.System && target.HasDataBlob<StarInfoDB>() && target.Manager != null)
+        if (span >= CommandSpanKind.System && target.HasDataBlob<StarInfoDB>() && target.Manager != null)
         {
             var list = new List<Entity>();
             foreach (var anomaly in target.Manager.GetAllEntitiesWithDataBlob<JPSurveyableDB>())
@@ -193,7 +202,7 @@ public class ScanAnomalyPlan : IGoalPlanner
         return CommandSpan.Expand(target, span, e => CanScan(e, factionId));
     }
 
-    static bool CanScan(Entity targetEntity, int factionID)
+    internal static bool CanScan(Entity targetEntity, int factionID)
     {
         if (targetEntity.HasDataBlob<StarInfoDB>())
             return false;

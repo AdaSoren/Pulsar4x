@@ -35,7 +35,27 @@ public class CargoTransferOrder : EntityAction
 
     public override bool IsBlocking => true;
 
-    public override string Name { get; } = "Cargo Transfer";
+    /// <summary>
+    /// Concurrent transfers 1222: another transfer may run beside this one unless both are between the same two ends and move a
+    /// good in common (fuel beside cargo at one colony runs; two orders for the same ore at one colony wait their turn). Moves and
+    /// other orders still wait for every transfer ahead of them.
+    /// </summary>
+    internal override bool RunsAlongside(EntityAction later)
+    {
+        if (later is not CargoTransferOrder other || TransferData == null || other.TransferData == null)
+            return false;
+        bool samePair = (TransferData.PrimaryEntity == other.TransferData.PrimaryEntity && TransferData.SecondaryEntity == other.TransferData.SecondaryEntity)
+            || (TransferData.PrimaryEntity == other.TransferData.SecondaryEntity && TransferData.SecondaryEntity == other.TransferData.PrimaryEntity);
+        if (!samePair)
+            return true;
+        foreach (var (mine, _) in TransferData.OrderedToTransfer)
+            foreach (var (theirs, _) in other.TransferData.OrderedToTransfer)
+                if (mine != null && theirs != null && mine.ID == theirs.ID)
+                    return false;
+        return true;
+    }
+
+    public override string Name => "Cargo Transfer";
 
     public override string Details
     {
@@ -47,7 +67,7 @@ public class CargoTransferOrder : EntityAction
             else
                 otherEntity = TransferData.PrimaryEntity.GetName(RequestingFactionGuid);
             string detailStr = "With " + otherEntity + ".";
-            if (!IsRunning)
+            if (Status == ActionStatus.Queued)
                 detailStr += " Waiting to start";
             else
             {
@@ -68,7 +88,7 @@ public class CargoTransferOrder : EntityAction
         base.Rehydrate(game);
         if (Status == ActionStatus.Failed || Status != ActionStatus.Running)
             return;
-        if (_entityCommanding == null || !_entityCommanding.HasDataBlob<CargoTransferDB>())
+        if (_entityCommanding == null || !_entityCommanding.TryGetDataBlob<CargoTransferDB>(out var running) || running.LineOf(TransferData) == null)
             Fail("The cargo transfer is missing.");
     }
 
@@ -103,6 +123,22 @@ public class CargoTransferOrder : EntityAction
     }
 
     /// <summary>
+    /// Orders <paramref name="collector"/> (a ship with a shuttlebay) to take everything out of a salvage crate, or the cargo and
+    /// fuel out of a wreck. Both are neutral, so any faction may do this; a crate removes itself once emptied, a wreck once nothing
+    /// else is left in it either.
+    /// </summary>
+    /// <returns>False when <paramref name="crate"/> is not a crate or a wreck, is empty, or an order was refused.</returns>
+    public static bool CreateCollectCommands(int faction, Entity collector, Entity crate)
+    {
+        if (!(CargoCrates.IsCrate(crate) || Pulsar4X.Salvage.Wrecks.IsWreck(crate)) || !collector.HasDataBlob<CargoStorageDB>())
+            return false;
+        var items = CargoCrates.Contents(crate);
+        if (items.Count == 0)
+            return false;
+        return CreateCommands(faction, collector, crate, items);
+    }
+
+    /// <summary>
     /// Build a bilateral refuel transfer without enqueueing. Receiver is primary (WaitTillFull).
     /// Planner returns <paramref name="primary"/> in its action list and submits secondary separately
     /// so the supplier participates while move actions stay ordered ahead of the receiver's transfer.
@@ -116,7 +152,10 @@ public class CargoTransferOrder : EntityAction
     {
         long amount = 0;
         if (condition == Conditionals.WaitTillFull)
-            amount = CargoMath.GetFreeUnitSpace(receiver.GetDataBlob<CargoStorageDB>(), fuel);
+        {
+            if (!receiver.TryGetDataBlob<CargoStorageDB>(out var receiverCargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            amount = CargoMath.GetFreeUnitSpace(receiverCargoStorageDB, fuel);
+        }
 
         var itemList = new List<(ICargoable item, long amount)> { (fuel, amount) };
         var cargoData = new CargoTransferDataDB(receiver, supplier, itemList);
@@ -225,6 +264,34 @@ public class CargoTransferOrder : EntityAction
         return count;
     }
 
+    /// <summary>
+    /// Cargo drop pods 1219: units of the goods <paramref name="itemId"/> this transfer escrowed, open or packed in drop pods (each pack
+    /// counted as the goods it holds). <paramref name="packed"/> is true when any went as packs.
+    /// </summary>
+    internal long TakenGoods(int itemId, out bool packed)
+    {
+        packed = false;
+        if (TransferData == null)
+            return 0;
+        long count = 0;
+        foreach (var held in new[] { TransferData.EscroHeldInPrimary, TransferData.EscroHeldInSecondary })
+        {
+            foreach (var tup in held)
+            {
+                if (tup.item == null)
+                    continue;
+                if (tup.item.ID == itemId)
+                    count += tup.count;
+                else if (tup.item is PackedCargo pack && pack.Contents.ID == itemId && tup.count > 0)
+                {
+                    count += tup.count * pack.UnitsPerPack;
+                    packed = true;
+                }
+            }
+        }
+        return count;
+    }
+
     internal bool HasData(CargoTransferDataDB data) => ReferenceEquals(TransferData, data);
 
     /// <summary>
@@ -264,7 +331,8 @@ public class CargoTransferOrder : EntityAction
         long amount = 0;
         if (condition == Conditionals.WaitTillFull)
         {
-            amount = CargoMath.GetFreeUnitSpace(primaryEntity.GetDataBlob<CargoStorageDB>(), item);
+            if (!primaryEntity.TryGetDataBlob<CargoStorageDB>(out var primaryEntityCargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            amount = CargoMath.GetFreeUnitSpace(primaryEntityCargoStorageDB, item);
         }
 
         List<(ICargoable item, long amount)> itemList = new List<(ICargoable item, long amount)>();
@@ -296,7 +364,8 @@ public class CargoTransferOrder : EntityAction
     public static bool CreateRefuelFleetCommand(Entity cargoFromEntity, Entity fleet)
     {
         var fleetOwner = fleet.GetFactionOwner;
-        var cargoLibrary = fleetOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods;
+        if (!fleetOwner.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        var cargoLibrary = factionInfoDB.Data.CargoGoods;
         bool anyIssued = false;
         if(fleet.TryGetDataBlob<FleetDB>(out var fleetDB))
         {
@@ -307,7 +376,7 @@ public class CargoTransferOrder : EntityAction
                 if(ship.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB))
                 {
                     var fuelInfo = ship.GetFuelInfo(cargoLibrary);
-                    ICargoable fuel = fuelInfo.Item1;
+                    ICargoable fuel = fuelInfo.Item1!;
 
                     CreateCommands(fleet.FactionOwnerID, ship, cargoFromEntity, fuel, Conditionals.WaitTillFull);
                     anyIssued = true;
@@ -328,10 +397,9 @@ public class CargoTransferOrder : EntityAction
     {
         if (!IsRunning)
         {
-            CargoTransferDB transferDB = new CargoTransferDB(TransferData);
-            transferDB.ParentStorageDB = EntityCommanding.GetDataBlob<CargoStorageDB>();
-            EntityCommanding.SetDataBlob(transferDB);
-            IsRunning = true;
+            // Concurrent transfers 1222: a line beside any transfer this end already runs.
+            CargoTransferDB.Start(EntityCommanding, TransferData, atDateTime);
+            MarkRunning();
         }
     }
 
@@ -341,28 +409,35 @@ public class CargoTransferOrder : EntityAction
         {
             return true;
         }
+        // A salvage crate or a wreck belongs to no one: any faction may use it as the other half of a transfer.
+        if (!IsPrimaryEntity
+            && game.Factions.ContainsKey(RequestingFactionGuid)
+            && game.GlobalManager.TryGetGlobalEntityById(EntityCommandingGuid, out var crate)
+            && (CargoCrates.IsCrate(crate) || Pulsar4X.Salvage.Wrecks.IsWreck(crate)))
+        {
+            _entityCommanding = crate;
+            return true;
+        }
         return false;
     }
 
-    internal override bool IsFinished()
+    protected override void CheckProgress()
     {
         if(!IsRunning)
-            return _isFinished = false;
+            return;
 
         switch (Condition)
         {
             case Conditionals.TakeAvailibleAtOrder:
             {
                 if (AmountLeftToXfer() > 0)
-                    _isFinished = false;
-                else
-                    _isFinished = true;
+                    return;
                 break;
             }
             case Conditionals.WaitTillFull:
             {
                 if (AmountLeftToXfer() > 0)
-                    _isFinished = false;
+                    return;
                 else //if we've transfered everything from the inital order, check if we can fit more
                 {
                     for (int index = 0; index < TransferData.OrderedToTransfer.Count; index++)
@@ -372,32 +447,29 @@ public class CargoTransferOrder : EntityAction
                         TransferData.UpdateEscro(tup.item, amount);
                     }
                     if (AmountLeftToXfer() > 0)
-                        _isFinished = false;
-                    else
-                        _isFinished = true;
+                        return;
                 }
                 break;
             }
             case Conditionals.WailTillEmpty:
                 throw new NotImplementedException();
-                break;
             case Conditionals.TakeAvailible:
                 throw new NotImplementedException();
-                break;
             default:
                 throw new ArgumentOutOfRangeException();
         }
-        // ActionQueueProcessor queries IsFinished more than once per pass (status, then
-        // queue removal). The first true result detaches the transfer; later queries must
-        // not look the blob up again.
-        if(_isFinished && _entityCommanding.HasDataBlob<CargoTransferDB>())
+        // Finishing detaches the transfer, once: a finished order is not checked again.
+        // Prefab drop pods 1219: only this order's own transfer. A finished order asked again after the next transfer on the same
+        // entity started took that one's blob away, and the next transfer sat in escrow for ever.
+        Succeed();
+        if(CargoTransferDB.End(_entityCommanding, TransferData))
         {
-            //TransferData.PrimaryStorageDB.EscroItems.Remove(TransferData);
-            //TransferData.SecondaryStorageDB.EscroItems.Remove(TransferData);
-            _entityCommanding.GetDataBlob<CargoStorageDB>().EscroItems.Remove(TransferData);
-            _entityCommanding.RemoveDataBlob<CargoTransferDB>();
+            if (!_entityCommanding.TryGetDataBlob<CargoStorageDB>(out var entityCommandingCargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+            entityCommandingCargoStorageDB.EscroItems.Remove(TransferData);
+            // A salvage crate with nothing left in it goes away, and so does a wreck with nothing left to salvage.
+            CargoCrates.DestroyIfEmpty(_entityCommanding);
+            Pulsar4X.Salvage.Wrecks.RemoveIfSpent(_entityCommanding);
         }
-        return _isFinished;
     }
 
     long AmountLeftToXfer()
@@ -412,6 +484,27 @@ public class CargoTransferOrder : EntityAction
             amount += tup.count;
         }
         return amount;
+    }
+
+    /// <summary>
+    /// Units already moved versus the original order. Null when there is no
+    /// measurable total (including a WaitTillFull top-up that exceeds it).
+    /// </summary>
+    public double? TryGetProgress()
+    {
+        if (TransferData == null)
+            return null;
+        long total = 0;
+        foreach (var tup in TransferData.OrderedToTransfer)
+            total += tup.amount >= 0 ? tup.amount : -tup.amount;
+        long left = AmountLeftToXfer();
+        if (left < 0)
+            left = 0;
+        if (total <= 0)
+            return left == 0 && Status is ActionStatus.Running or ActionStatus.Succeeded ? 1.0 : null;
+        if (left > total)
+            return null;
+        return Pulsar4X.Api.OrderProgress.Fraction(total - left, total);
     }
 
     public override EntityAction Clone()

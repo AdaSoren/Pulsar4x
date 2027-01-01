@@ -4,6 +4,7 @@ using Pulsar4X.Engine;
 using Pulsar4X.Engine.Orders;
 using Pulsar4X.Events;
 using Pulsar4X.Extensions;
+using Pulsar4X.GeoSurveys;
 
 namespace Pulsar4X.Colonies;
 
@@ -41,20 +42,23 @@ public class CreateColonyOrder : EntityAction
         throw new NotImplementedException();
     }
 
-    internal override bool IsFinished()
+    protected override void CheckProgress()
     {
-        _isFinished = TargetSystemBody.IsOrHasColony().Item1;
-        return _isFinished;
+        // Scoped to this faction: another faction's colony on the same body does not count.
+        if (TargetSystemBody.TryGetFactionColonyOnBody(RequestingFactionGuid, out _))
+            Succeed();
     }
 
     internal override void Execute(DateTime atDateTime)
     {
         var colony = ColonyFactory.CreateColony(_entityCommanding, Species, TargetSystemBody);
         var colonyName = colony.GetName(RequestingFactionGuid);
-        EventManager.Instance.Publish(
+        colony.Manager.Game.Events.Publish(
             Event.Create(
                 EventType.ColonyCreated,
-                atDateTime,
+                // The commanding entity is the faction, whose global manager's clock stays at the game
+                // start; the colony's own system clock is the real date it was founded.
+                TargetSystemBody.StarSysDateTime,
                 $"{colonyName} has been created",
                 RequestingFactionGuid,
                 _entityCommanding.Manager.ManagerID,
@@ -63,6 +67,12 @@ public class CreateColonyOrder : EntityAction
 
     internal override bool IsValidCommand(Game game)
     {
+        // A faction founds at most one colony per body. Other factions' colonies do not block it.
+        if (TargetSystemBody.TryGetFactionColonyOnBody(RequestingFactionGuid, out _))
+            return false;
+        // Bodies with a survey record need at least L1 (Surface). Earth (no GeoSurveyableDB) is exempt.
+        if (!GeoSurveyLevels.CanFoundColony(TargetSystemBody, RequestingFactionGuid))
+            return false;
         return true;
     }
 }

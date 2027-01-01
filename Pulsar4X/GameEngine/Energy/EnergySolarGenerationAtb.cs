@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using Newtonsoft.Json;
+using Pulsar4X.Colonies;
 using Pulsar4X.Components;
 using Pulsar4X.Engine;
 using Pulsar4X.Factions;
 using Pulsar4X.Interfaces;
 using Pulsar4X.Sensors;
 using Pulsar4X.Storage;
+using Pulsar4X.Api;
 
 namespace Pulsar4X.Energy;
 
@@ -24,7 +27,7 @@ public class EnergySolarGenerationAtb : IComponentDesignAttribute
     public double BestEfficiency { get; internal set; }//sensitivity at ideal wavelength
 
     /// <summary>
-    /// The sensitivity at worst detectable wavelengths, lower is better, should be higher than BestSensitivity_kW
+    /// The sensitivity at worst detectable wavelengths, lower is better, should be higher than BestSensitivity_W
     /// </summary>
     [JsonProperty]
     public double WorstEfficiency { get; internal set; } // sensitivity at worst detectable wavelengths
@@ -34,7 +37,7 @@ public class EnergySolarGenerationAtb : IComponentDesignAttribute
 
     public EnergySolarGenerationAtb(double peakWaveLength, double bandwidth, double bestEfficiency, double worstEfficiency, double area)
     {
-        EnergyTypeID = "electricity";
+        EnergyTypeID = CoreIds.Electricity;
         Area_m2 = area;
         AbsorptionWaveformCapability = new EMWaveForm(peakWaveLength - bandwidth * 0.5,peakWaveLength, peakWaveLength + bandwidth * 0.5);
         BestEfficiency = bestEfficiency;
@@ -43,8 +46,12 @@ public class EnergySolarGenerationAtb : IComponentDesignAttribute
 
     public void OnComponentInstallation(Entity parentEntity, ComponentInstance componentInstance)
     {
+        // A colony's panels feed its grid; ColonyPowerProcessor reads the installed designs.
+        if (parentEntity.HasDataBlob<ColonyInfoDB>())
+            return;
+
         string resourceID = EnergyTypeID;
-        ICargoable? energyCargoable = parentEntity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoGoods.GetAny(resourceID);
+        ICargoable? energyCargoable = EnergyGenAbilityDB.FindEnergyType(parentEntity, resourceID);
         EnergyGenAbilityDB genDB;
         if (!parentEntity.HasDataBlob<EnergyGenAbilityDB>())
         {
@@ -54,8 +61,9 @@ public class EnergySolarGenerationAtb : IComponentDesignAttribute
         }
         else
         {
-            genDB = parentEntity.GetDataBlob<EnergyGenAbilityDB>();
-
+            if (!parentEntity.TryGetDataBlob<EnergyGenAbilityDB>(out var energyGenAbilityDB)) throw new KeyNotFoundException(nameof(EnergyGenAbilityDB));
+            genDB = energyGenAbilityDB;
+            EnergyGenProcessor.CatchUp(parentEntity, genDB);
 
             if (genDB.EnergyType == null)
                 genDB.EnergyType = energyCargoable;
@@ -65,13 +73,19 @@ public class EnergySolarGenerationAtb : IComponentDesignAttribute
         }
         
         genDB.SolarPanels.Add(this); 
-        
+        EnergyGenHotloopProcessor.RefreshSolar(parentEntity, genDB);
     }
 
     public void OnComponentUninstallation(Entity parentEntity, ComponentInstance componentInstance)
     {
-        var genDB = parentEntity.GetDataBlob<EnergyGenAbilityDB>();
+        if (parentEntity.HasDataBlob<ColonyInfoDB>())
+            return;
+        if (!parentEntity.TryGetDataBlob<EnergyGenAbilityDB>(out var genDB))
+            return;
+        EnergyGenProcessor.CatchUp(parentEntity, genDB);
         genDB.SolarPanels.Remove(this);
+        // Recompute from the panels left now rather than at the next hourly pass.
+        EnergyGenHotloopProcessor.RefreshSolar(parentEntity, genDB);
     }
 
     public string AtbName()

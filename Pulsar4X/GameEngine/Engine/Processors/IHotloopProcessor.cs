@@ -46,4 +46,17 @@ namespace Pulsar4X.Interfaces
         /// <value>The type of the get parameter.</value>
         Type GetParameterType { get; }
     }
+
+    /// <summary>
+    /// A hotloop processor that runs at its own <see cref="IHotloopProcessor.RunFrequency"/> whatever the system's
+    /// activity state: the Background <see cref="Pulsar4X.Engine.ManagerSubPulse.FrequencyMultiplier"/> (10x) is not
+    /// applied to it. Used by combat passes (weapons, planetary defences, Newtonian movement, missile guidance, combat
+    /// orbits) and fixed-step daily/hourly economy, colony, survey and progression passes whose work is one
+    /// <see cref="IHotloopProcessor.RunFrequency"/> per pass (so unfocused systems keep the same economic and combat
+    /// rate as the focused system). Time-based analytical/polling passes (orbits, sensors, warp, cargo transfers with
+    /// PaidUpTo) still take the Background multiplier. Processors sleep while nothing of their datablob type is set.
+    /// </summary>
+    public interface IFullRateHotloopProcessor : IHotloopProcessor
+    {
+    }
 }

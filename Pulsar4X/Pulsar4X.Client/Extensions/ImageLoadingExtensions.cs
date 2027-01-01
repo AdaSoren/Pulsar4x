@@ -31,6 +31,7 @@ namespace Pulsar4X.Client
                 Console.WriteLine($"Loading image: {path}");
 #endif
                 IntPtr texture = Image.LoadTexture(_uiState.ViewPort.Renderer, path);
+                Rendering.SdlTextureTracker.TrackCreate(texture, "Images");
                 if (texture == IntPtr.Zero)
                 {
                     Console.WriteLine($"Failed to load image: {SDL.GetError()}");
@@ -127,6 +128,11 @@ namespace Pulsar4X.Client
             return _uiState.ImgByName("DesOrd", "DesignOrdnanceIco");
         }
 
+        public static IntPtr Img_DesignMissile(this GlobalUIState _uiState)
+        {
+            return _uiState.ImgByName("DesMissile", "DesignMissileIco");
+        }
+
         public static IntPtr Img_GalaxyMap(this GlobalUIState _uiState)
         {
             //LoadImg("GalMap", Path.Combine(rf, "GalaxyMapIco.bmp"));
@@ -175,6 +181,11 @@ namespace Pulsar4X.Client
             return _uiState.ImgByName("Pin", "PinIco");
         }
 
+        public static IntPtr Img_ZoomToThis(this GlobalUIState _uiState)
+        {
+            return _uiState.ImgByName("ZoomToThis", "ZoomToThisIco");
+        }
+
         public static IntPtr Img_Rename(this GlobalUIState _uiState)
         {
             //LoadImg("Rename", Path.Combine(rf, "RenameIco.bmp"));
@@ -216,11 +227,6 @@ namespace Pulsar4X.Client
         public static IntPtr Img_Discord(this GlobalUIState _uiState)
         {
             return _uiState.ImgByName("discord", "discord-mark-white", ".png");
-        }
-
-        public static IntPtr Img_Character(this GlobalUIState _uiState)
-        {
-            return _uiState.ImgByName("character", "character", ".png");
         }
         #endregion
     }

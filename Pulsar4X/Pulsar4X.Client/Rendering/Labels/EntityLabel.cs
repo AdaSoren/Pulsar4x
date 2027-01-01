@@ -15,12 +15,16 @@ namespace Pulsar4X.Client
         public string SystemId { get; }
         internal UserOrbitSettings.OrbitBodyType BodyType { get; }
         public string Name => _name;
+        /// <summary>What the tooltip says the entity is.</summary>
+        internal string TypeName { get; }
 
         public byte Priority { get { return 120; } }
 
         protected readonly GlobalUIState _state;
         private readonly IPosition _position;
         private readonly double _radiusAU;
+        // The least radius the leader keeps clear of, pixels: a jump point's flat icon.
+        private readonly float _leastRadiusPx;
 
         protected virtual void DrawExt(IntPtr rendererPtr, Camera camera) {}
         protected virtual void OnFrameUpdateExt(Matrix matrix, Camera camera) {}
@@ -32,6 +36,14 @@ namespace Pulsar4X.Client
         protected SDL.FRect _nameRect = new ();
 
         public RectangleF Rect = new ();
+
+        /// <summary>Set each frame by the map when the tilted view hides this label behind a nearer planet's disc
+        /// (<see cref="Rendering.MapDistanceCull.HiddenBehindDisc"/>): it is not drawn and cannot be clicked.</summary>
+        internal bool Occluded;
+
+        /// <summary>The entity's position, metres, and where it was on screen at the last frame update (the leader's start).</summary>
+        internal Orbital.Vector3 WorldPosition_m => _position.AbsolutePosition;
+        internal Orbital.Vector2 AnchorScreen { get; private set; }
 
         // Start of the diagonal leader (just outside the body) and the elbow
         // where the 45° leader meets the horizontal underline beneath the label.
@@ -71,10 +83,22 @@ namespace Pulsar4X.Client
             EntityId = entity.Id;
             SystemId = systemId;
             BodyType = UserOrbitSettings.FromBodyKind(entity.Kind);
-            _name = entity.GetView<NameView>()?.Name ?? "Unknown";
+            // A doom body or debris cloud carries its chance of hitting (the snapshot, and so the label, is remade as it changes).
+            _name = (entity.GetView<NameView>()?.Name ?? "Unknown") + DoomAsteroidDisplay.LabelSuffix(entity);
+            if (entity.GetView<ContactView>() is { IsGhost: true } ghost)
+            {
+                _ghost = ghost;
+                _ghostName = _name;
+                TagGhost();
+            }
             _position = new SnapshotPosition(state, systemId, entity.Id);
-            _radiusAU = entity.GetView<MassVolumeView>() is { } massVolume
-                ? Distance.MToAU(massVolume.RadiusMetres)
+            var jumpPoint = entity.GetView<JumpPointView>();
+            TypeName = jumpPoint == null ? BodyType.ToString() : jumpPoint.IsStabilized ? "Stabilized jump point" : "Unstabilized jump point";
+            if (jumpPoint != null)
+                _leastRadiusPx = 1.4f * (float)Rendering.JumpPointLook.IconMinPx;
+            // A jump point has no size of its own: the label keeps clear of its drawn rift.
+            _radiusAU = jumpPoint != null ? Distance.MToAU(Rendering.MapLod.JumpPointRadiusM * Rendering.JumpPointLook.Reach(jumpPoint.IsStabilized))
+                : entity.GetView<MassVolumeView>() is { } massVolume ? Distance.MToAU(massVolume.RadiusMetres)
                 : 0;
 
             _color = entity.Relation switch
@@ -83,17 +107,46 @@ namespace Pulsar4X.Client
                 OwnerRelation.Owned or OwnerRelation.Friendly => Styles.Theme.Text.ToSDLColor(),
                 _ => Styles.BadColor.ToSDLColor(),
             };
+            if (_ghost != null)
+                _color = new SDL.Color { R = (byte)(_color.R * 0.6), G = (byte)(_color.G * 0.6), B = (byte)(_color.B * 0.6), A = _color.A };
 
-            if (Styles.SDLDefaultFont != IntPtr.Zero)
+            MeasureName();
+        }
+
+        // A ghost's label says how long ago it was last seen, which goes on changing with no word from the server.
+        private readonly ContactView? _ghost;
+        private readonly string _ghostName = "";
+
+        /// <summary>Puts the ghost's age after its name. True when the text changed.</summary>
+        private bool TagGhost()
+        {
+            if (_ghost == null || _state.GameClient?.Galaxy.Time is not { } time)
+                return false;
+            string name = _ghostName + " · " + SensorContactPanel.GhostTag(_ghost, time.GameDateTime);
+            if (name == _name)
+                return false;
+            _name = name;
+            return true;
+        }
+
+        // Label font generation the cached name texture and size were made for.
+        private int _labelFontGeneration;
+
+        /// <summary>Measures the name with the current label font. Called on creation and whenever the UI scale changes the font size.</summary>
+        private void MeasureName()
+        {
+            _labelFontGeneration = Styles.LabelFontGeneration;
+            _nameRect.W = 0;
+            _nameRect.H = 0;
+            if (Styles.SDLLabelFont != IntPtr.Zero)
             {
-                _nameRect.H = SDL3.TTF.GetFontHeight(Styles.SDLDefaultFont);
+                _nameRect.H = SDL3.TTF.GetFontHeight(Styles.SDLLabelFont);
                 if (!string.IsNullOrEmpty(_name))
                 {
-                    SDL3.TTF.GetStringSize(Styles.SDLDefaultFont, _name, 0, out int w, out _);
+                    SDL3.TTF.GetStringSize(Styles.SDLLabelFont, _name, 0, out int w, out _);
                     _nameRect.W = w;
                 }
             }
-
             OnPaddingUpdate();
         }
 
@@ -109,6 +162,7 @@ namespace Pulsar4X.Client
 
             var p = _nameTexture;
             _nameTexture = IntPtr.Zero;
+            Pulsar4X.Client.Rendering.SdlTextureTracker.TrackDestroy(p);
             SDL.DestroyTexture(p);
         }
 
@@ -133,6 +187,7 @@ namespace Pulsar4X.Client
         }
 
         private bool _pressed = false;
+        private bool _behindCamera = false;
         public virtual bool OnPointerDown(SDL.Event sevent)
         {
             _pressed = true;
@@ -151,12 +206,27 @@ namespace Pulsar4X.Client
 
         public virtual bool Contains(System.Drawing.PointF point)
         {
+            if (Occluded)
+                return false;
             return Rect.Contains(point);
         }
 
         public void OnFrameUpdate(Matrix matrix, Camera camera)
         {
-            var point = camera.ViewCoordinate_m(_position.AbsolutePosition);
+            if (TagGhost() || _labelFontGeneration != Styles.LabelFontGeneration)
+            {
+                // The text or (with the UI scale) the label font size changed: drop the old text image and re-measure.
+                DestroyName();
+                MeasureName();
+            }
+
+            var worldPos = _position.AbsolutePosition;
+            _behindCamera = _radiusAU > 0
+                ? camera.IsBehindCamera(worldPos, Distance.AuToMt(_radiusAU))
+                : camera.IsPointBehindCamera(worldPos);
+            var (sphere, scale) = camera.SphereOnScreen(worldPos);
+            var point = _radiusAU > 0 ? sphere : camera.ViewCoordinateV2_m(worldPos);
+            AnchorScreen = point;
 
             float anchorX = (float)point.X;
             float anchorY = (float)point.Y;
@@ -164,7 +234,7 @@ namespace Pulsar4X.Client
             // Diagonal distance from body center to the elbow must clear the
             // body's on-screen radius. The leader rises by `offset` in both X
             // and Y, so its length along the diagonal is offset*sqrt(2).
-            float viewRadius = camera.ViewDistance(_radiusAU);
+            float viewRadius = MathF.Max(_leastRadiusPx, (float)(_radiusAU * camera.ZoomLevel * scale));
             const float invSqrt2 = 0.70710678f;
             float offset = MathF.Max(MinLeaderOffset, (viewRadius + BodyEdgeGap) * invSqrt2);
 
@@ -188,10 +258,11 @@ namespace Pulsar4X.Client
         private bool RenderName(IntPtr rendererPtr)
         {
             IntPtr textSurface = SDL3.TTF.RenderTextSolid(
-                    Styles.SDLDefaultFont,
+                    Styles.SDLLabelFont,
                     _name,
                     0,
                     _color);
+            Pulsar4X.Client.Rendering.SdlTextureTracker.TrackSurfaceCreate(textSurface, "EntityLabel");
 
             if (textSurface == IntPtr.Zero) {
                 Trace.WriteLine("EntityLabel: failed to create surface");
@@ -199,14 +270,17 @@ namespace Pulsar4X.Client
             }
 
             _nameTexture = SDL.CreateTextureFromSurface(rendererPtr, textSurface);
+            Pulsar4X.Client.Rendering.SdlTextureTracker.TrackCreate(_nameTexture, "EntityLabel");
 
             if (_nameTexture == IntPtr.Zero) {
+                Pulsar4X.Client.Rendering.SdlTextureTracker.TrackSurfaceDestroy(textSurface);
                 SDL.DestroySurface(textSurface);
 
                 Trace.WriteLine("EntityLabel: failed to create texture from surface");
                 return false;
             }
 
+            Pulsar4X.Client.Rendering.SdlTextureTracker.TrackSurfaceDestroy(textSurface);
             SDL.DestroySurface(textSurface);
 
             return true;
@@ -214,7 +288,7 @@ namespace Pulsar4X.Client
 
         public void Draw(IntPtr rendererPtr, Camera camera)
         {
-            if (rendererPtr == IntPtr.Zero ||
+            if (_behindCamera || Occluded || rendererPtr == IntPtr.Zero ||
                     ! camera.IsOnScreen(Rect.X, Rect.Y, Rect.Width, Rect.Height))
                 return;
 
@@ -253,8 +327,8 @@ namespace Pulsar4X.Client
             byte lr, lg, lb, la;
             SDL.GetRenderDrawColor(rendererPtr, out lr, out lg, out lb, out la);
             SDL.SetRenderDrawColor(rendererPtr, _color.R, _color.G, _color.B, _color.A);
-            SDL.RenderLine(rendererPtr, _lineStartX, _lineStartY, _elbowX, _elbowY);
-            SDL.RenderLine(rendererPtr, _elbowX, _elbowY, _elbowX + _nameRect.W, _elbowY);
+            DrawPrimitive.RenderLineClipped(rendererPtr, camera, _lineStartX, _lineStartY, _elbowX, _elbowY);
+            DrawPrimitive.RenderLineClipped(rendererPtr, camera, _elbowX, _elbowY, _elbowX + _nameRect.W, _elbowY);
             SDL.SetRenderDrawColor(rendererPtr, lr, lg, lb, la);
 
             SDL.RenderTexture(rendererPtr, _nameTexture, IntPtr.Zero, in _nameRect);

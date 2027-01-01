@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using ImGuiNET;
 using Pulsar4X.Client;
 using Pulsar4X.Client.Interface;
@@ -23,8 +24,10 @@ public static class CargoStorageDBDisplay
         {
             foreach(var (sid, storageType) in storage.TypeStores)
             {
-                string header = entity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoTypes[sid].Name + " Storage";
-                string headerId = entity.GetFactionOwner.GetDataBlob<FactionInfoDB>().Data.CargoTypes[sid].UniqueID.ToString();
+                if (!entity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+                string header = factionInfoDB.Data.CargoTypes[sid].Name + " Storage";
+                if (!entity.GetFactionOwner.TryGetDataBlob<FactionInfoDB>(out var getFactionOwnerFactionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+                string headerId = getFactionOwnerFactionInfoDB.Data.CargoTypes[sid].UniqueID.ToString();
                 double freeVolume = storage.GetFreeVolume(sid);
                 double percent = ((storageType.MaxVolume - freeVolume) / storageType.MaxVolume) * 100;
                 header += " (" + percent.ToString("0.#") + "% full)";
@@ -32,7 +35,7 @@ public static class CargoStorageDBDisplay
                 ImGui.PushID(entity.Id.ToString());
                 if(ImGui.CollapsingHeader(header + "###" + headerId, flags))
                 {
-                    ImGui.Columns(2);
+                    ImGui.Columns(2, "##cargo-store-" + headerId, true);
                     DisplayHelpers.PrintRow("Total Volume", Stringify.VolumeLtr(storageType.MaxVolume));
                     DisplayHelpers.PrintRow("Available Volume", Stringify.VolumeLtr(freeVolume), null, null, false);
                     ImGui.Columns(1);
