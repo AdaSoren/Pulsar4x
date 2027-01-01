@@ -4,22 +4,89 @@
     "Payload": {
       "UniqueID": "conventional-engine",
       "Name": "Conventional Rocket Engine",
+      "ThrusterSound": { "RumbleHz": 38, "RumbleLevel": 0.75, "HissLevel": 0.35, "HissCutoffHz": 2400, "Flicker": 0.1, "FlickerHz": 6 },
       "Formulas": {
         "Description": "A Newtonian Thruster",
         "Mass": "PropertyValue('Mass')",
         "Volume": "Max(1, [Mass] / 150)",
         "HTK": "0.5",
         "CrewReq": "0",
-        "ResearchCost": "[Mass] * 0.5",
-        "CreditCost": "[Mass]",
-        "BuildPointCost": "[Mass]"
+        "ResearchCost": "Min(500, 50 * Pow([Mass] / 250, 0.5))",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 250, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 250, 0.15)"
       },
       "ResourceCost": {
-        "stainless-steel": "[Mass] * 0.15",
-        "titanium": "[Mass] * .25",
-        "aluminium": "[Mass] * .3",
-        "tungsten": "[Mass] * .05",
-        "copper": "[Mass] * .25"
+        "pressure-vessel": "[Mass] * 0.30",
+        "precision-assembly": "[Mass] * 0.35",
+        "fluid-system": "[Mass] * 0.20",
+        "light-structure": "[Mass] * 0.15"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.7
+        },
+        "Placement": {
+          "Exposure": "External",
+          "Faces": "Aft",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "nozzle",
+            "Side": "Aft",
+            "Op": "bell",
+            "X": 0.0,
+            "W": 0.52,
+            "H": 1.0,
+            "Resources": {
+              "pressure-vessel": 0.6,
+              "light-structure": 1.0
+            },
+            "ArmorLineX": 0.48,
+            "Bond": "Bolted"
+          },
+          {
+            "Id": "chamber",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.52,
+            "W": 0.185,
+            "H": 0.375,
+            "Resources": {
+              "pressure-vessel": 1.0,
+              "precision-assembly": 0.2
+            }
+          },
+          {
+            "Id": "turbopumps",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.705,
+            "W": 0.295,
+            "H": 0.625,
+            "Resources": {
+              "precision-assembly": 1.0,
+              "fluid-system": 1.0
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "thrust-frame",
+            "Kind": "thrust",
+            "X": 1.0,
+            "Y": 0.5,
+            "Faces": "Fore"
+          },
+          {
+            "Id": "fuel-feed",
+            "Kind": "fuel",
+            "X": 0.8,
+            "Y": 0.0,
+            "Faces": "Port"
+          }
+        ]
       },
       "ComponentType": "Engine",
       "MountType": "ShipComponent, ShipCargo, Fighter",
@@ -38,13 +105,15 @@
         },
         {
           "Name": "Exhaust Velocity",
+          "Better": "Higher",
           "Units": "m/s",
-          "DescriptionFormula": "'Specific Impulse in m/s, can be increased by research'",
+          "DescriptionFormula": "'Specific Impulse in m/s: the thrust from each kg/s of fuel. Raised by Rocket Engine Exhaust Velocity and Rocket Engine Fuel Consumption'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "ExhaustVelocityLookup(PropertyValue('Fuel Type')) + TechData('tech-conventional-engine-exhaust-velocity')"
+          "PropertyFormula": "(ExhaustVelocityLookup(PropertyValue('Fuel Type')) + TechData('tech-conventional-engine-exhaust-velocity')) / TechData('tech-conventional-engine-fuel-consumption')"
         },
         {
           "Name": "Thrust",
+          "Better": "Higher",
           "Units": "N",
           "DescriptionFormula": "'The maximum thrust output of this engine'",
           "GuiHint": "GuiTextDisplay",
@@ -61,8 +130,9 @@
         },
         {
           "Name": "Fuel Consumption",
+          "Better": "Lower",
           "Units": "kg/s",
-          "DescriptionFormula": "'Fuel Consumption per second'",
+          "DescriptionFormula": "'Fuel Consumption per second at full thrust. Rocket Engine Fuel Consumption lowers it for the same thrust'",
           "GuiHint": "GuiTextDisplay",
           "PropertyFormula": "[Mass] * 0.3 * TechData('tech-conventional-engine-fuel-consumption')"
         },
@@ -90,22 +160,102 @@
     "Payload": {
       "UniqueID": "scntr-engine",
       "Name": "Solid Core Nuclear Thermal Engine",
+      "ThrusterSound": { "RumbleHz": 30, "RumbleLevel": 0.8, "HissLevel": 0.45, "HissCutoffHz": 3200, "Flicker": 0.04, "FlickerHz": 3 },
       "Formulas": {
         "Description": "A Newtonian Thruster",
         "Mass": "PropertyValue('Mass')",
         "Volume": "[Mass] / 48",
         "HTK": "0.5",
         "CrewReq": "0",
-        "ResearchCost": "[Mass] * 0.7",
-        "CreditCost": "[Mass]",
-        "BuildPointCost": "[Mass]"
+        "ResearchCost": "Min(2000, 200 * Pow([Mass] / 2000, 0.5))",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 2000, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 2000, 0.15)"
       },
       "ResourceCost": {
-        "stainless-steel": "[Mass] * 0.15",
-        "titanium": "[Mass] * .25",
-        "graphite": "[Mass] * .3",
-        "tungsten": "[Mass] * .25",
-        "plastic": "[Mass] * .05"
+        "pressure-vessel": "[Mass] * 0.20",
+        "superalloy": "[Mass] * 0.25",
+        "precision-assembly": "[Mass] * 0.20",
+        "fluid-system": "[Mass] * 0.10",
+        "graphite": "[Mass] * 0.25"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.1
+        },
+        "Placement": {
+          "Exposure": "External",
+          "Faces": "Aft",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "nozzle",
+            "Side": "Aft",
+            "Op": "bell",
+            "X": 0.0,
+            "W": 0.52,
+            "H": 1.0,
+            "Resources": {
+              "pressure-vessel": 0.6
+            },
+            "ArmorLineX": 0.48,
+            "Bond": "Bolted"
+          },
+          {
+            "Id": "reactor-core",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.52,
+            "W": 0.22,
+            "H": 0.44,
+            "Resources": {
+              "graphite": 1.0,
+              "pressure-vessel": 0.4,
+              "superalloy": 1.0
+            }
+          },
+          {
+            "Id": "shadow-shield",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.74,
+            "W": 0.075,
+            "H": 0.56,
+            "Resources": {
+              "pressure-vessel": 0.2,
+              "superalloy": 0.5
+            }
+          },
+          {
+            "Id": "turbopumps",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.815,
+            "W": 0.185,
+            "H": 0.56,
+            "Resources": {
+              "precision-assembly": 1.0,
+              "fluid-system": 1.0
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "thrust-frame",
+            "Kind": "thrust",
+            "X": 1.0,
+            "Y": 0.5,
+            "Faces": "Fore"
+          },
+          {
+            "Id": "fuel-feed",
+            "Kind": "fuel",
+            "X": 0.85,
+            "Y": 0.0,
+            "Faces": "Port"
+          }
+        ]
       },
       "ComponentType": "Engine",
       "MountType": "ShipComponent, ShipCargo, Fighter",
@@ -133,6 +283,7 @@
         },
         {
           "Name": "Exhaust Velocity",
+          "Better": "Higher",
           "Units": "m/s",
           "DescriptionFormula": "'Specific Impulse in m/s, can be increased by research'",
           "GuiHint": "GuiTextDisplay",
@@ -140,6 +291,7 @@
         },
         {
           "Name": "Thrust",
+          "Better": "Higher",
           "Units": "N",
           "DescriptionFormula": "'The maximum thrust output of this engine'",
           "GuiHint": "GuiTextDisplay",
@@ -147,6 +299,7 @@
         },
         {
           "Name": "Fuel Consumption",
+          "Better": "Lower",
           "Units": "kg/s",
           "DescriptionFormula": "'Fuel Consumption per second'",
           "GuiHint": "GuiTextDisplay",
@@ -176,19 +329,96 @@
       "UniqueID": "alcubierre-warp-drive",
       "Name": "Alcubierre Warp Drive",
       "Formulas": {
-        "Description": "Warps a ship through non-newtonion space",
+        "Description": "Warps a ship through non-Newtonian space, below light speed",
         "Mass": "PropertyValue('Mass')",
-        "Volume": "Max(1, PropertyValue('Mass'))",
+        "Volume": "Max(1, [Mass] / 250)",
         "HTK": "0.5",
-        "CrewReq": "[Mass]",
-        "ResearchCost": "[Mass] * 1",
-        "CreditCost": "[Mass]",
-        "BuildPointCost": "[Mass]"
+        "CrewReq": "Max(1, 0.01 * Pow([Mass], 0.7))",
+        "ResearchCost": "Min(5000, 500 * Pow(PropertyValue('Engine Power') / 62500000, 0.5))",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 2500, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 2500, 0.15)"
       },
       "ResourceCost": {
-        "copper": "[Mass] * 0.25",
-        "aluminium": "[Mass] * 0.25",
-        "stainless-steel": "[Mass] * 0.5"
+        "structural-steel": "[Mass] * 0.25",
+        "precision-assembly": "[Mass] * 0.20",
+        "magnet-coil": "[Mass] * 0.25",
+        "power-harness": "[Mass] * 0.15",
+        "advanced-control-unit": "[Mass] * 0.15"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "field-coils-port",
+            "Side": "Port",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.9,
+            "H": 0.22,
+            "DriveH": { "Property": "Efficiency vs Power", "Ref": 1, "Exponent": 0.4, "Min": 0.6, "Max": 1.36, "Ceiling": 0.3 },
+            "Resources": {
+              "power-harness": 1.0,
+              "magnet-coil": 1.0
+            }
+          },
+          {
+            "Id": "field-coils-starboard",
+            "Side": "Starboard",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.9,
+            "H": 0.22,
+            "DriveH": { "Property": "Efficiency vs Power", "Ref": 1, "Exponent": 0.4, "Min": 0.6, "Max": 1.36, "Ceiling": 0.3 },
+            "Resources": {
+              "power-harness": 1.0,
+              "magnet-coil": 1.0
+            }
+          },
+          {
+            "Id": "power-core",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.0,
+            "W": 0.6,
+            "H": 0.4,
+            "Resources": {
+              "structural-steel": 1.0,
+              "power-harness": 0.4,
+              "magnet-coil": 0.4,
+              "advanced-control-unit": 1.0
+            }
+          },
+          {
+            "Id": "field-projector",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.6,
+            "W": 0.4,
+            "H": 0.4,
+            "Resources": {
+              "precision-assembly": 1.0,
+              "structural-steel": 0.4
+            },
+            "Form": "Sphere"
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "power",
+            "Kind": "power",
+            "X": 0.0,
+            "Y": 0.5,
+            "Faces": "Aft"
+          }
+        ]
       },
       "ComponentType": "Engine",
       "MountType": "ShipComponent, ShipCargo, Fighter",
@@ -206,7 +436,7 @@
           "PropertyFormula": "2500"
         },
         {
-          "Name": "Efficency vs Power",
+          "Name": "Efficiency vs Power",
           "Units": "EvP",
           "DescriptionFormula": "'More Powerful engines are less efficient for a given size'",
           "GuiHint": "GuiSelectionMaxMin",
@@ -217,37 +447,730 @@
         },
         {
           "Name": "Engine Power",
+          "Better": "Higher",
           "Units": "EP",
           "DescriptionFormula": "'Move Power for ship'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "PropertyValue('Efficency vs Power') * [Mass] * 1000"
+          "PropertyFormula": "PropertyValue('Efficiency vs Power') * [Mass] * 25000"
         },
         {
           "Name": "Bubble Creation Energy Cost",
+          "Better": "Lower",
           "Units": "KJ",
-          "DescriptionFormula": "'Kilojoules to raise the bubble. At level 0 a 2 tonne drive takes two thirds of the freighter batteries.'",
+          "DescriptionFormula": "'Kilojoules to raise the bubble. At level 0 a 2 tonne drive at 1 EvP takes 2 GJ, two thirds of the freighter batteries.'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "PropertyValue('Engine Power') * TechData('tech-alcubierre-bubble-creation-cost') * 2 / 3"
+          "PropertyFormula": "PropertyValue('Engine Power') * TechData('tech-alcubierre-bubble-creation-cost') * 0.04"
         },
         {
           "Name": "Bubble Sustain Energy Cost",
+          "Better": "Lower",
           "Units": "KW",
-          "DescriptionFormula": "'Kilowatts to hold the bubble. A 2 tonne drive at level 0 is 15 kW, the same as the stock reactor.'",
+          "DescriptionFormula": "'Kilowatts to hold the bubble. A 2 tonne drive at 1 EvP and level 0 is 30 kW, two stock 2 tonne reactors.'",
           "GuiHint": "GuiTextDisplay",
-          "PropertyFormula": "PropertyValue('Engine Power') * TechData('tech-alcubierre-sustain-cost') * 15 / 2000000"
+          "PropertyFormula": "PropertyValue('Engine Power') * TechData('tech-alcubierre-sustain-cost') * 0.0000006"
         },
         {
           "Name": "Bubble Collapse Energy Returned",
+          "Better": "Higher",
           "Units": "KJ",
           "DescriptionFormula": "'How much energy we get back from collapsing the warp bubble'",
           "GuiHint": "GuiTextDisplay",
           "PropertyFormula": "PropertyValue('Bubble Creation Energy Cost') * TechData('tech-alcubierre-collapse-efficiency')"
         },
         {
+          "Name": "Gravitational Coupling",
+          "Better": "Lower",
+          "Units": "",
+          "DescriptionFormula": "'How hard an uphill warp draws on the reactor. Level 0 is 0.0001. Zero means no climb.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "0.0001 * TechData('tech-alcubierre-gravitational-coupling')"
+        },
+        {
+          "Name": "Bleed Fraction",
+          "Better": "Higher",
+          "Units": "",
+          "DescriptionFormula": "'Fraction of drive speed kept on a downhill warp.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "TechData('tech-alcubierre-bleed')"
+        },
+        {
           "Name": "db",
           "GuiHint": "None",
-          "PropertyFormula": "AtbConstrArgs(PropertyValue('Engine Power'), 'electricity', PropertyValue('Bubble Creation Energy Cost'), PropertyValue('Bubble Sustain Energy Cost'), -PropertyValue('Bubble Collapse Energy Returned'))",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Engine Power'), 'electricity', PropertyValue('Bubble Creation Energy Cost'), PropertyValue('Bubble Sustain Energy Cost'), -PropertyValue('Bubble Collapse Energy Returned'), PropertyValue('Gravitational Coupling'), PropertyValue('Bleed Fraction'))",
           "AttributeType": "Pulsar4X.Movement.WarpDriveAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "ftl-warp-drive",
+      "Name": "Superluminal Warp Drive",
+      "Formulas": {
+        "Description": "Warps a ship faster than light behind a Casimir Lattice wall of negative energy. No gravitational coupling, so it does not slow uphill. The bubble cannot be steered or slowed until exit.",
+        "Mass": "PropertyValue('Mass')",
+        "Volume": "Max(1, [Mass] / 250)",
+        "HTK": "0.5",
+        "CrewReq": "Max(2, 0.02 * Pow([Mass], 0.7))",
+        "ResearchCost": "Min(20000, 2000 * Pow(PropertyValue('Engine Power') / 8750000000, 0.5))",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 50000, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 50000, 0.15)"
+      },
+      "ResourceCost": {
+        "casimir-lattice": "[Mass] * 0.30",
+        "zero-g-alloy": "[Mass] * 0.20",
+        "carbon-fibre": "[Mass] * 0.10",
+        "precision-assembly": "[Mass] * 0.15",
+        "magnet-coil": "[Mass] * 0.15",
+        "advanced-control-unit": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 2.0
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "field-coils-port",
+            "Side": "Port",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.9,
+            "H": 0.22,
+            "DriveH": { "Property": "Efficiency vs Power", "Ref": 1, "Exponent": 0.4, "Min": 0.6, "Max": 1.36, "Ceiling": 0.3 },
+            "Resources": {
+              "magnet-coil": 1.0
+            }
+          },
+          {
+            "Id": "field-coils-starboard",
+            "Side": "Starboard",
+            "Op": "rect",
+            "X": 0.05,
+            "W": 0.9,
+            "H": 0.22,
+            "DriveH": { "Property": "Efficiency vs Power", "Ref": 1, "Exponent": 0.4, "Min": 0.6, "Max": 1.36, "Ceiling": 0.3 },
+            "Resources": {
+              "magnet-coil": 1.0
+            }
+          },
+          {
+            "Id": "power-core",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.0,
+            "W": 0.6,
+            "H": 0.4,
+            "Resources": {
+              "zero-g-alloy": 1.0,
+              "carbon-fibre": 1.0,
+              "magnet-coil": 0.4,
+              "advanced-control-unit": 1.0
+            }
+          },
+          {
+            "Id": "field-projector",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.6,
+            "W": 0.4,
+            "H": 0.4,
+            "Resources": {
+              "casimir-lattice": 1.0,
+              "precision-assembly": 1.0,
+              "zero-g-alloy": 0.4,
+              "carbon-fibre": 0.4
+            },
+            "Form": "Sphere"
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "power",
+            "Kind": "power",
+            "X": 0.0,
+            "Y": 0.5,
+            "Faces": "Aft"
+          }
+        ]
+      },
+      "ComponentType": "Engine",
+      "MountType": "ShipComponent, ShipCargo",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "component-construction",
+      "Properties": [
+        {
+          "Name": "Mass",
+          "Units": "kg",
+          "DescriptionFormula": "'Mass of the engine'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "MaxFormula": "500000",
+          "MinFormula": "5000",
+          "StepFormula": "100",
+          "PropertyFormula": "50000"
+        },
+        {
+          "Name": "Efficiency vs Power",
+          "Units": "EvP",
+          "DescriptionFormula": "'More Powerful engines are less efficient for a given size'",
+          "GuiHint": "GuiSelectionMaxMin",
+          "MaxFormula": "TechData('tech-conventional-engine-max-power')",
+          "MinFormula": "TechData('tech-conventional-engine-min-power')",
+          "StepFormula": "0.1",
+          "PropertyFormula": "1"
+        },
+        {
+          "Name": "Engine Power",
+          "Better": "Higher",
+          "Units": "EP",
+          "DescriptionFormula": "'Move Power for ship'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Efficiency vs Power') * [Mass] * 175000 * TechData('tech-ftl-exotic-wall-density')"
+        },
+        {
+          "Name": "Bubble Creation Energy Cost",
+          "Better": "Lower",
+          "Units": "KJ",
+          "DescriptionFormula": "'Kilojoules to raise the bubble. The lattice wall does the heavy lifting: per unit of speed it is a fiftieth of the Alcubierre drive at level 0.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Engine Power') * 0.0008 * TechData('tech-ftl-field-efficiency')"
+        },
+        {
+          "Name": "Bubble Sustain Energy Cost",
+          "Better": "Lower",
+          "Units": "KW",
+          "DescriptionFormula": "'Kilowatts to hold the bubble.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Engine Power') * 0.00000008 * TechData('tech-ftl-field-efficiency')"
+        },
+        {
+          "Name": "Bubble Collapse Energy Returned",
+          "Better": "Higher",
+          "Units": "KJ",
+          "DescriptionFormula": "'How much energy we get back from collapsing the warp bubble'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Bubble Creation Energy Cost') * TechData('tech-alcubierre-collapse-efficiency')"
+        },
+        {
+          "Name": "Gravitational Coupling",
+          "Better": "Lower",
+          "Units": "",
+          "DescriptionFormula": "'How hard an uphill warp draws on the reactor. The superluminal bubble has none, so it does not climb.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "0"
+        },
+        {
+          "Name": "Bleed Fraction",
+          "Better": "Higher",
+          "Units": "",
+          "DescriptionFormula": "'Fraction of drive speed kept on a downhill warp.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "TechData('tech-alcubierre-bleed')"
+        },
+        {
+          "Name": "db",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Engine Power'), 'electricity', PropertyValue('Bubble Creation Energy Cost'), PropertyValue('Bubble Sustain Energy Cost'), -PropertyValue('Bubble Collapse Energy Returned'), PropertyValue('Gravitational Coupling'), PropertyValue('Bleed Fraction'))",
+          "AttributeType": "Pulsar4X.Movement.WarpDriveAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "jump-drive",
+      "Name": "Jump Drive",
+      "Formulas": {
+        "Description": "Takes a ship through a jump point. Warp brings it to the gate; this takes it through. Energy hungry: each jump draws from the ship's batteries in proportion to its dry mass. All numbers are placeholders, Tweaker to tune.",
+        "Mass": "PropertyValue('Mass')",
+        "Volume": "Max(1, [Mass] / 250)",
+        "HTK": "0.5",
+        "CrewReq": "0",
+        "ResearchCost": "[Mass] * 1 * Pow(PropertyValue('Mass') / 1000, 0.3)",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 1000, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 1000, 0.15)"
+      },
+      "ResourceCost": {
+        "structural-steel": "[Mass] * 0.30",
+        "precision-assembly": "[Mass] * 0.15",
+        "magnet-coil": "[Mass] * 0.25",
+        "power-harness": "[Mass] * 0.15",
+        "advanced-control-unit": "[Mass] * 0.15"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.5,
+          "Height": 0.8
+        },
+        "Placement": {
+          "Exposure": "Internal",
+          "Faces": "None",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cuboid",
+        "Zones": [
+          {
+            "Id": "capacitor-banks",
+            "Side": "Aft",
+            "Op": "rect",
+            "X": 0.0,
+            "W": 0.4,
+            "H": 1.0,
+            "Resources": {
+              "power-harness": 0.6,
+              "magnet-coil": 0.6,
+              "advanced-control-unit": 1.0
+            }
+          },
+          {
+            "Id": "containment",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.4,
+            "W": 0.6,
+            "H": 1.0,
+            "Thickness": 0.08,
+            "Resources": {
+              "structural-steel": 1.0
+            },
+            "Form": "Sphere"
+          },
+          {
+            "Id": "field-generator",
+            "Side": "Center",
+            "Op": "disc",
+            "X": 0.5,
+            "W": 0.4,
+            "H": 0.7,
+            "Resources": {
+              "precision-assembly": 1.0,
+              "power-harness": 0.6,
+              "magnet-coil": 0.6
+            },
+            "Form": "Sphere"
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "power",
+            "Kind": "power",
+            "X": 0.0,
+            "Y": 0.5,
+            "Faces": "Aft"
+          }
+        ]
+      },
+      "ComponentType": "Engine",
+      "MountType": "ShipComponent, ShipCargo, Fighter",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "component-construction",
+      "Properties": [
+        {
+          "Name": "Mass",
+          "Units": "kg",
+          "DescriptionFormula": "'Mass of the drive. A bigger drive jumps a heavier hull. (Placeholder range, Tweaker to tune.)'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "MaxFormula": "50000",
+          "MinFormula": "100",
+          "StepFormula": "1",
+          "PropertyFormula": "1000"
+        },
+        {
+          "Name": "Max Jump Mass",
+          "Units": "kg",
+          "DescriptionFormula": "'Heaviest ship (dry mass) the drive can jump: 100 kg per kg of drive. (Placeholder, Tweaker to tune.)'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "[Mass] * 100"
+        },
+        {
+          "Name": "Jump Energy",
+          "Units": "kJ/t",
+          "DescriptionFormula": "'Kilojoules a jump draws from the batteries per tonne of ship dry mass. (Placeholder, Tweaker to tune.)'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "15000"
+        },
+        {
+          "Name": "db",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Max Jump Mass'), 'electricity', PropertyValue('Jump Energy'))",
+          "AttributeType": "Pulsar4X.JumpPoints.JumpDriveAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "ion-engine",
+      "Name": "Ion Drive",
+      "ThrusterSound": { "RumbleHz": 55, "RumbleLevel": 0.15, "HissLevel": 0.2, "HissCutoffHz": 5000, "ToneHz": 180, "ToneLevel": 0.25, "PitchByThrottle": 0.15, "GainByThrottle": 0.7, "Flicker": 0.02, "FlickerHz": 2, "Gain": 0.6 },
+      "Formulas": {
+        "Description": "A low-thrust, high exhaust-velocity electrostatic ion thruster. Needs a large electrical plant.",
+        "Mass": "PropertyValue('Mass')",
+        "Volume": "Max(1, [Mass] / 80)",
+        "HTK": "0.5",
+        "CrewReq": "0",
+        "ResearchCost": "Min(4000, 400 * Pow([Mass] / 1000, 0.5))",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 1000, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 1000, 0.15)"
+      },
+      "ResourceCost": {
+        "light-structure": "[Mass] * 0.15",
+        "precision-assembly": "[Mass] * 0.30",
+        "fluid-system": "[Mass] * 0.10",
+        "magnet-coil": "[Mass] * 0.20",
+        "power-harness": "[Mass] * 0.15",
+        "control-unit": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 1.5
+        },
+        "Placement": {
+          "Exposure": "External",
+          "Faces": "Aft",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "ion-optics",
+            "Side": "Aft",
+            "Op": "disc",
+            "X": 0.0,
+            "W": 0.2,
+            "H": 0.9,
+            "Resources": {
+              "precision-assembly": 1.0
+            },
+            "ArmorLineX": 0.15,
+            "Bond": "Bolted"
+          },
+          {
+            "Id": "discharge-chamber",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.2,
+            "W": 0.35,
+            "H": 0.8,
+            "Resources": {
+              "light-structure": 0.6,
+              "precision-assembly": 0.5,
+              "magnet-coil": 1.0
+            }
+          },
+          {
+            "Id": "propellant-feed",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.55,
+            "W": 0.1,
+            "H": 0.4,
+            "Resources": {
+              "fluid-system": 1.0,
+              "light-structure": 0.2
+            }
+          },
+          {
+            "Id": "power-processing",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.65,
+            "W": 0.35,
+            "H": 1.0,
+            "Resources": {
+              "power-harness": 1.0,
+              "control-unit": 1.0
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "thrust-frame",
+            "Kind": "thrust",
+            "X": 1.0,
+            "Y": 0.5,
+            "Faces": "Fore"
+          },
+          {
+            "Id": "power",
+            "Kind": "power",
+            "X": 0.8,
+            "Y": 0.0,
+            "Faces": "Port"
+          },
+          {
+            "Id": "fuel-feed",
+            "Kind": "fuel",
+            "X": 0.6,
+            "Y": 1.0,
+            "Faces": "Starboard"
+          }
+        ]
+      },
+      "ComponentType": "Engine",
+      "MountType": "ShipComponent, ShipCargo, Fighter",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "component-construction",
+      "Properties": [
+        {
+          "Name": "Mass",
+          "Units": "kg",
+          "DescriptionFormula": "'The size of the engine in kg'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "MaxFormula": "10000",
+          "MinFormula": "100",
+          "StepFormula": "1",
+          "PropertyFormula": "1000"
+        },
+        {
+          "Name": "Exhaust Velocity",
+          "Better": "Higher",
+          "Units": "m/s",
+          "DescriptionFormula": "'Specific Impulse in m/s. Set by the propellant; typical xenon is 40 km/s.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "ExhaustVelocityLookup(PropertyValue('Fuel Type'))"
+        },
+        {
+          "Name": "Thrust",
+          "Better": "Higher",
+          "Units": "N",
+          "DescriptionFormula": "'The maximum thrust output of this engine'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Exhaust Velocity') * PropertyValue('Fuel Consumption')"
+        },
+        {
+          "Name": "Fuel Type",
+          "DescriptionFormula": "'Electric-propulsion propellant (xenon or argon)'",
+          "GuiHint": "GuiFuelTypeSelection",
+          "DataDict": {
+            "fuel-storage": "'electric'"
+          },
+          "PropertyFormula": "UniqueID('xenon-propellant')"
+        },
+        {
+          "Name": "Fuel Consumption",
+          "Better": "Lower",
+          "Units": "kg/s",
+          "DescriptionFormula": "'Fuel Consumption per second'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "[Mass] * 0.000004"
+        },
+        {
+          "Name": "Power Draw",
+          "Better": "Lower",
+          "Units": "kW",
+          "DescriptionFormula": "'Nameplate electrical draw while thrusting, in kW, at 70% thruster efficiency: P = F ve / (2 eta). Passed to NewtonionThrustAtb so the planner can derate thrust when the plant is short.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Thrust') * PropertyValue('Exhaust Velocity') / (2 * 0.70) / 1000"
+        },
+        {
+          "Name": "DataBlob",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Exhaust Velocity'), PropertyValue('Fuel Type'), PropertyValue('Fuel Consumption'), PropertyValue('Power Draw'))",
+          "AttributeType": "Pulsar4X.Movement.NewtonionThrustAtb"
+        },
+        {
+          "Name": "Sensor Signature",
+          "Units": "unknown",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(3500, PropertyValue('Thrust'))",
+          "AttributeType": "Pulsar4X.Sensors.SensorSignatureAtb"
+        }
+      ]
+    }
+  },
+  {
+    "Type": "ComponentTemplate",
+    "Payload": {
+      "UniqueID": "plasma-engine",
+      "Name": "Plasma Drive",
+      "ThrusterSound": { "RumbleHz": 45, "RumbleLevel": 0.35, "HissLevel": 0.4, "HissCutoffHz": 4200, "ToneHz": 120, "ToneLevel": 0.15, "Flicker": 0.06, "FlickerHz": 4, "Gain": 0.8 },
+      "Formulas": {
+        "Description": "A magnetoplasma (VASIMR-style) thruster: still low thrust, higher power and a higher exhaust velocity than the Ion Drive.",
+        "Mass": "PropertyValue('Mass')",
+        "Volume": "Max(1, [Mass] / 60)",
+        "HTK": "0.5",
+        "CrewReq": "0",
+        "ResearchCost": "Min(6000, 600 * Pow([Mass] / 2000, 0.5))",
+        "CreditCost": "[Mass] * Pow(PropertyValue('Mass') / 2000, 0.1)",
+        "BuildPointCost": "[Mass] * Pow(PropertyValue('Mass') / 2000, 0.15)"
+      },
+      "ResourceCost": {
+        "pressure-vessel": "[Mass] * 0.10",
+        "superalloy": "[Mass] * 0.15",
+        "precision-assembly": "[Mass] * 0.25",
+        "magnet-coil": "[Mass] * 0.30",
+        "power-harness": "[Mass] * 0.10",
+        "advanced-control-unit": "[Mass] * 0.10"
+      },
+      "Shape": {
+        "Envelope": {
+          "Aspect": 3.0
+        },
+        "Placement": {
+          "Exposure": "External",
+          "Faces": "Aft",
+          "ClearArcDeg": 0
+        },
+        "Form": "Cylinder",
+        "Zones": [
+          {
+            "Id": "magnetic-nozzle",
+            "Side": "Aft",
+            "Op": "bell",
+            "X": 0.0,
+            "W": 0.25,
+            "H": 0.9,
+            "Resources": {
+              "precision-assembly": 0.6,
+              "magnet-coil": 0.5
+            },
+            "ArmorLineX": 0.2,
+            "Bond": "Bolted"
+          },
+          {
+            "Id": "magnets",
+            "Side": "Center",
+            "Op": "shell",
+            "X": 0.25,
+            "W": 0.35,
+            "H": 0.9,
+            "Thickness": 0.1,
+            "Resources": {
+              "power-harness": 0.4,
+              "magnet-coil": 1.0
+            }
+          },
+          {
+            "Id": "plasma-chamber",
+            "Side": "Center",
+            "Op": "rect",
+            "X": 0.3,
+            "W": 0.25,
+            "H": 0.5,
+            "Resources": {
+              "pressure-vessel": 1.0,
+              "precision-assembly": 0.5,
+              "superalloy": 1.0
+            }
+          },
+          {
+            "Id": "rf-generators",
+            "Side": "Fore",
+            "Op": "rect",
+            "X": 0.6,
+            "W": 0.4,
+            "H": 1.0,
+            "Resources": {
+              "power-harness": 1.0,
+              "advanced-control-unit": 1.0
+            }
+          }
+        ],
+        "Hardpoints": [
+          {
+            "Id": "thrust-frame",
+            "Kind": "thrust",
+            "X": 1.0,
+            "Y": 0.5,
+            "Faces": "Fore"
+          },
+          {
+            "Id": "power",
+            "Kind": "power",
+            "X": 0.8,
+            "Y": 0.0,
+            "Faces": "Port"
+          },
+          {
+            "Id": "fuel-feed",
+            "Kind": "fuel",
+            "X": 0.5,
+            "Y": 1.0,
+            "Faces": "Starboard"
+          }
+        ]
+      },
+      "ComponentType": "Engine",
+      "MountType": "ShipComponent, ShipCargo, Fighter",
+      "CargoTypeID": "general-storage",
+      "IndustryTypeID": "component-construction",
+      "Properties": [
+        {
+          "Name": "Mass",
+          "Units": "kg",
+          "DescriptionFormula": "'The size of the engine in kg'",
+          "GuiHint": "GuiSelectionMaxMinInt",
+          "MaxFormula": "20000",
+          "MinFormula": "400",
+          "StepFormula": "1",
+          "PropertyFormula": "2000"
+        },
+        {
+          "Name": "Exhaust Velocity",
+          "Better": "Higher",
+          "Units": "m/s",
+          "DescriptionFormula": "'Specific Impulse in m/s. Set by the propellant; typical argon is 50 km/s.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "ExhaustVelocityLookup(PropertyValue('Fuel Type'))"
+        },
+        {
+          "Name": "Thrust",
+          "Better": "Higher",
+          "Units": "N",
+          "DescriptionFormula": "'The maximum thrust output of this engine'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Exhaust Velocity') * PropertyValue('Fuel Consumption')"
+        },
+        {
+          "Name": "Fuel Type",
+          "DescriptionFormula": "'Electric-propulsion propellant (argon or xenon)'",
+          "GuiHint": "GuiFuelTypeSelection",
+          "DataDict": {
+            "fuel-storage": "'electric'"
+          },
+          "PropertyFormula": "UniqueID('argon-propellant')"
+        },
+        {
+          "Name": "Fuel Consumption",
+          "Better": "Lower",
+          "Units": "kg/s",
+          "DescriptionFormula": "'Fuel Consumption per second'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "[Mass] * 0.000004"
+        },
+        {
+          "Name": "Power Draw",
+          "Better": "Lower",
+          "Units": "kW",
+          "DescriptionFormula": "'Nameplate electrical draw while thrusting, in kW, at 60% thruster efficiency: P = F ve / (2 eta). Passed to NewtonionThrustAtb so the planner can derate thrust when the plant is short.'",
+          "GuiHint": "GuiTextDisplay",
+          "PropertyFormula": "PropertyValue('Thrust') * PropertyValue('Exhaust Velocity') / (2 * 0.60) / 1000"
+        },
+        {
+          "Name": "DataBlob",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(PropertyValue('Exhaust Velocity'), PropertyValue('Fuel Type'), PropertyValue('Fuel Consumption'), PropertyValue('Power Draw'))",
+          "AttributeType": "Pulsar4X.Movement.NewtonionThrustAtb"
+        },
+        {
+          "Name": "Sensor Signature",
+          "Units": "unknown",
+          "DescriptionFormula": "''",
+          "GuiHint": "None",
+          "PropertyFormula": "AtbConstrArgs(3500, PropertyValue('Thrust'))",
+          "AttributeType": "Pulsar4X.Sensors.SensorSignatureAtb"
         }
       ]
     }

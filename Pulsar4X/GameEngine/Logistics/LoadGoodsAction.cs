@@ -33,24 +33,49 @@ public class LoadGoodsAction : EntityAction
     [JsonProperty]
     bool _plotDestination;
 
+    /// <summary>Cargo drop pods 1219: the goods go aboard packed in drop pods (<see cref="PackedCargo"/>).</summary>
+    [JsonProperty]
+    bool _packInDropPods;
+
     [JsonProperty]
     List<MoveGoodsLine> _lines = new();
 
     /// <summary>The ship's half. It is not queued beside this action. Both use the same lanes.</summary>
     [JsonProperty]
-    CargoTransferOrder _shipOrder;
+    CargoTransferOrder? _shipOrder;
 
-    /// <summary>The second IsFinished in one processor pass must not insert the flight twice.</summary>
+    /// <summary>Concurrent transfers 1222: the ship's half of a fuel top-off run beside the load (<see cref="FuelTopOff"/>).</summary>
+    [JsonProperty]
+    CargoTransferOrder? _fuelOrder;
+
+    /// <summary>A second progress check in one processor pass must not insert the flight twice.</summary>
     [JsonProperty]
     bool _followOn;
+
+    /// <summary>Holding for stock that is in the source colony's industry queue.</summary>
+    [JsonProperty]
+    bool _waiting;
+
+    [JsonProperty]
+    bool _waitLogged;
+
+    [JsonProperty]
+    string _waitStatus = "";
+
+    public override bool IsWaiting => _waiting;
+
+    public override string StatusText => _waiting ? _waitStatus : "";
 
     [JsonConstructor]
     LoadGoodsAction() { }
 
     public static LoadGoodsAction Create(
-        Entity ship, int colonyId, int destId, IReadOnlyList<MoveGoodsLine> lines, bool plotDestination)
+        Entity ship, int colonyId, int destId, IReadOnlyList<MoveGoodsLine> lines, bool plotDestination, bool packInDropPods = false)
     {
         var now = ship.StarSysDateTime;
+        // Cargo drop pods 1222: with a destination named, goods it cannot otherwise land on go packed, asked or not.
+        if (destId != 0 && ship.Manager?.Game.GlobalManager.TryGetGlobalEntityById(destId, out var dest) == true)
+            packInDropPods |= DropPods.PacksFor(ship, dest);
         return new LoadGoodsAction
         {
             RequestingFactionGuid = ship.FactionOwnerID,
@@ -60,6 +85,7 @@ public class LoadGoodsAction : EntityAction
             _colonyId = colonyId,
             _destId = destId,
             _plotDestination = plotDestination,
+            _packInDropPods = packInDropPods,
             _lines = MoveGoodsPlan.CopyLines(lines),
         };
     }
@@ -68,6 +94,7 @@ public class LoadGoodsAction : EntityAction
     {
         base.Rehydrate(game);
         _shipOrder?.Rehydrate(game);
+        _fuelOrder?.Rehydrate(game);
     }
 
     internal override bool IsValidCommand(Game game)
@@ -78,106 +105,192 @@ public class LoadGoodsAction : EntityAction
         return true;
     }
 
+    /// <summary>
+    /// Concurrent transfers 1222: starts a fuel top-off at <paramref name="colony"/> beside the cargo, once per stop. The ship's half runs
+    /// here, as <paramref name="ship"/>'s cargo half does; the colony's half is queued on the colony.
+    /// </summary>
+    internal static CargoTransferOrder? StartTopOff(Entity ship, Entity colony, List<(ICargoable item, long amount)> items, DateTime atDateTime, Game game)
+    {
+        var fuel = FuelTopOff.Start(ship, colony, FuelTopOff.ItemsOf(items));
+        if (fuel == null)
+            return null;
+        if (!fuel.IsValidCommand(game))
+        {
+            fuel.Stop(atDateTime);
+            return null;
+        }
+        fuel.Execute(atDateTime);
+        return fuel;
+    }
+
     internal override void Execute(DateTime atDateTime)
     {
-        if (IsRunning || Status == ActionStatus.Failed)
+        if (Status == ActionStatus.Failed)
+            return;
+        // A live transfer is already moving; the 10-minute action-queue hotloop
+        // re-enters here only to start the next batch or to re-check production.
+        if (_shipOrder != null)
             return;
         if (_entityCommanding == null)
         {
-            Fail("The colony is gone.");
-            _isFinished = true;
+            FailHard("The colony is gone.");
             return;
         }
 
         var game = _entityCommanding.Manager.Game;
         if (!game.GlobalManager.TryGetGlobalEntityById(_colonyId, out var colony))
         {
-            Fail("The colony is gone.");
-            _isFinished = true;
+            FailHard("The colony is gone.");
             return;
         }
-        if (!MarketExchangeAction.InRange(_entityCommanding, colony))
+        if (!MarketExchangeAction.InRange(_entityCommanding, colony) || SurfaceLaunch.Rate(colony, _entityCommanding) <= 0)
         {
-            Fail("out of range");
-            _isFinished = true;
+            FailHard(SurfaceLaunch.BlockedReason(colony, _entityCommanding, _entityCommanding.FactionOwnerID) ?? "out of range");
             return;
         }
 
-        var clamped = MoveGoodsPlan.ClampLines(colony, _entityCommanding, _lines, useLoaded: false);
-        if (clamped.Count == 0)
+        var remaining = RemainingLines();
+        if (remaining.Count == 0)
         {
-            Fail("nothing to load");
-            _isFinished = true;
+            ClearWait();
             return;
         }
 
-        var (shipOrder, colonyOrder) = CargoTransferOrder.CreateLoadPair(
-            _entityCommanding.FactionOwnerID, _entityCommanding, colony, clamped);
-        if (!shipOrder.IsValidCommand(game))
+        var clamped = MoveGoodsPlan.ClampLines(colony, _entityCommanding, remaining, useLoaded: false, pack: _packInDropPods, ShellShare());
+        long partsShort = _packInDropPods ? MoveGoodsPlan.FeedParts(colony, _entityCommanding, remaining, ShellShare()) : 0;
+        var shortIds = ShortItemIds(colony, remaining, clamped, partsShort);
+
+        if (clamped.Count > 0)
         {
-            shipOrder.Stop(atDateTime);
-            Fail("nothing to load");
-            _isFinished = true;
+            if (!TryStartTransfer(atDateTime, game, colony, clamped))
+                return;
             return;
         }
 
-        shipOrder.Execute(atDateTime);
-        shipOrder.Status = ActionStatus.Running;
-        if (!game.OrderHandler.HandleOrder(colonyOrder))
+        // Nothing can move now: either the hold is full, or the source is short.
+        if (shortIds.Count == 0)
         {
-            shipOrder.Stop(atDateTime);
-            Fail("nothing to load");
-            _isFinished = true;
+            ClearWait(); // no room (or nothing resolvable as a shortfall)
             return;
         }
 
-        MoveGoodsPlan.NoteMoved(shipOrder, _lines, loading: true);
-        if (!_lines.Exists(line => line.Loaded > 0))
+        var inProduction = new List<int>();
+        foreach (var id in shortIds)
         {
-            shipOrder.Stop(atDateTime);
-            Fail("nothing to load");
-            _isFinished = true;
+            if (LoadStock.IsInProduction(colony, id))
+                inProduction.Add(id);
+        }
+        if (inProduction.Count > 0)
+        {
+            BeginWait(atDateTime, colony, inProduction);
             return;
         }
 
-        _shipOrder = shipOrder;
-        IsRunning = true;
-        Status = ActionStatus.Running;
+        // Short, and not in the industry queue.
+        if (HasLoaded())
+        {
+            ClearWait(); // keep what already loaded; the rest is not coming
+            return;
+        }
+        FailHard(partsShort > 0 ? DropPods.PartsShortReason(colony, partsShort) : NotInStockReason(colony, shortIds));
     }
 
-    internal override bool IsFinished()
+    protected override void CheckProgress()
     {
-        if (_isFinished)
-            return true;
-        if (Status == ActionStatus.Failed)
-            return _isFinished = true;
-        if (!IsRunning || _shipOrder == null)
-            return false;
-        if (_shipOrder.Status == ActionStatus.Failed)
+        if (_shipOrder != null)
         {
-            Fail(string.IsNullOrEmpty(_shipOrder.FailureMessage) ? "nothing to load" : _shipOrder.FailureMessage);
-            return _isFinished = true;
-        }
-        if (!_shipOrder.IsFinished())
-            return false;
-        if (_followOn || !_plotDestination)
-        {
-            if (!_plotDestination && !_lines.Exists(line => line.Loaded > 0))
+            if (_shipOrder.Status == ActionStatus.Failed)
             {
-                Fail("nothing to load");
-                return _isFinished = true;
+                FailHard(string.IsNullOrEmpty(_shipOrder.FailureMessage) ? "nothing to load" : _shipOrder.FailureMessage);
+                return;
             }
-            return NoteLoaded();
+            if (!_shipOrder.PollFinished())
+                return;
+            _shipOrder = null;
+            // Fall through: complete, wait for production, or leave the next
+            // batch for Execute in this same processor pass.
         }
 
-        _followOn = true;
-        if (!_lines.Exists(line => line.Loaded > 0))
+        if (_waiting)
+            return;
+        if (!IsRunning)
+            return;
+
+        // Concurrent transfers 1222: the ship leaves once the top-off beside the load is done too.
+        // A failed top-off holds the ship, as before.
+        if (_fuelOrder != null)
         {
-            Fail("nothing to load");
-            return _isFinished = true;
+            if (!_fuelOrder.PollFinished() || _fuelOrder.Status == ActionStatus.Failed)
+                return;
+            _fuelOrder = null;
         }
-        if (!InsertDestination())
-            return _isFinished = true;
+
+        DecideAfterBatch();
+    }
+
+    /// <summary>
+    /// After a transfer finishes, or after Execute found nothing to start:
+    /// complete if the request is done / the hold is full / the remainder is
+    /// not in production; wait if it is; otherwise return false so Execute
+    /// can start the next batch.
+    /// </summary>
+    bool DecideAfterBatch()
+    {
+        var remaining = RemainingLines();
+        Entity? colony = null;
+        bool haveColony = _entityCommanding?.Manager != null
+            && _entityCommanding.Manager.Game.GlobalManager.TryGetGlobalEntityById(_colonyId, out colony);
+
+        if (remaining.Count == 0)
+            return CompleteLoad();
+
+        if (!haveColony || colony == null)
+        {
+            if (HasLoaded())
+                return CompleteLoad();
+            FailHard("The colony is gone.");
+            return true;
+        }
+
+        var clamped = MoveGoodsPlan.ClampLines(colony, _entityCommanding!, remaining, useLoaded: false, pack: _packInDropPods, ShellShare());
+        long partsShort = _packInDropPods ? MoveGoodsPlan.FeedParts(colony, _entityCommanding!,remaining, ShellShare()) : 0;
+        if (clamped.Count > 0)
+            return false; // Execute will start the next batch
+
+        var shortIds = ShortItemIds(colony, remaining, clamped, partsShort);
+        if (shortIds.Count == 0)
+            return CompleteLoad(); // no room for the rest
+
+        var inProduction = new List<int>();
+        foreach (var id in shortIds)
+        {
+            if (LoadStock.IsInProduction(colony, id))
+                inProduction.Add(id);
+        }
+        if (inProduction.Count > 0)
+        {
+            var at = _entityCommanding.Manager != null ? _entityCommanding.StarSysDateTime : CreatedDate;
+            BeginWait(at, colony, inProduction);
+            return false;
+        }
+
+        if (HasLoaded())
+            return CompleteLoad();
+        FailHard(partsShort > 0 ? DropPods.PartsShortReason(colony, partsShort) : NotInStockReason(colony, shortIds));
+        return true;
+    }
+
+    bool CompleteLoad()
+    {
+        if (_followOn || !_plotDestination)
+            return NoteLoaded();
+
+        _followOn = true;
+        if (HasLoaded() && !InsertDestination())
+        {
+            Succeed();
+            return true;
+        }
         return NoteLoaded();
     }
 
@@ -195,7 +308,7 @@ public class LoadGoodsAction : EntityAction
 
     bool NoteLoaded()
     {
-        _isFinished = true;
+        Succeed();
         var ship = _entityCommanding;
         if (ship == null || !_lines.Exists(line => line.Loaded > 0))
             return true;
@@ -294,7 +407,7 @@ public class LoadGoodsAction : EntityAction
         foreach (var line in _lines)
         {
             if (line.Loaded > 0)
-                unloadLines.Add(new MoveGoodsLine { ItemId = line.ItemId, Requested = line.Loaded });
+                unloadLines.Add(new MoveGoodsLine { ItemId = line.ItemId, Requested = line.Loaded, Packed = line.Packed });
         }
         var unload = UnloadGoodsAction.Create(ship, _destId, unloadLines);
         unload.ParentGoalId = ParentGoalId;
@@ -330,6 +443,7 @@ public class LoadGoodsAction : EntityAction
     public override void Stop(DateTime at)
     {
         _shipOrder?.Stop(at);
+        _fuelOrder?.Stop(at);
     }
 
     public override EntityAction Clone()
@@ -344,8 +458,195 @@ public class LoadGoodsAction : EntityAction
             _colonyId = _colonyId,
             _destId = _destId,
             _plotDestination = _plotDestination,
+            _packInDropPods = _packInDropPods,
             _lines = MoveGoodsPlan.CopyLines(_lines ?? new List<MoveGoodsLine>()),
         };
+    }
+
+    /// <summary>
+    /// Delegates to the ship's cargo transfer once it has started; 0 if a request
+    /// is known but nothing has started. Null while waiting for production so
+    /// Uxie's bar stays hidden.
+    /// </summary>
+    public double? TryGetProgress()
+    {
+        if (_waiting)
+            return null;
+        if (_shipOrder != null)
+            return _shipOrder.TryGetProgress();
+        long requested = 0;
+        if (_lines != null)
+        {
+            foreach (var line in _lines)
+            {
+                if (line.Requested > 0)
+                    requested += line.Requested;
+            }
+        }
+        return requested > 0 ? 0.0 : null;
+    }
+
+    List<MoveGoodsLine> RemainingLines()
+    {
+        var remaining = new List<MoveGoodsLine>();
+        if (_lines == null)
+            return remaining;
+        foreach (var line in _lines)
+        {
+            long left = line.Requested - line.Loaded;
+            if (left > 0)
+                remaining.Add(new MoveGoodsLine { ItemId = line.ItemId, Requested = left });
+        }
+        return remaining;
+    }
+
+    /// <summary>Drop pod parts 1224: the shell the goods are packed in, for the destination when the load has one.</summary>
+    double ShellShare()
+        => DropPods.ShellShare(_entityCommanding, _entityCommanding.Manager.Game.GlobalManager.TryGetGlobalEntityById(_destId, out var dest) ? dest : null);
+
+    bool HasLoaded() => _lines != null && _lines.Exists(line => line.Loaded > 0);
+
+    /// <summary>
+    /// Item ids that still have a requested amount, room on the ship, and were
+    /// not fully covered by this clamp (source is short). Drop pod parts 1224: with <paramref name="partsShort"/>, the drop pod parts
+    /// themselves too, so the load waits for the ones being made.
+    /// </summary>
+    List<int> ShortItemIds(Entity colony, List<MoveGoodsLine> remaining, List<(ICargoable item, long amount)> clamped, long partsShort)
+    {
+        var taken = new Dictionary<int, long>();
+        foreach (var (item, amount) in clamped)
+        {
+            if (item == null)
+                continue;
+            // Cargo drop pods 1219: packs count as the goods they hold.
+            int id = item is PackedCargo packed ? packed.Contents.ID : item.ID;
+            long units = item is PackedCargo pack ? amount * pack.UnitsPerPack : amount;
+            taken.TryGetValue(id, out var have);
+            taken[id] = have + units;
+        }
+
+        var shortIds = new List<int>();
+        var ship = _entityCommanding;
+        foreach (var line in remaining)
+        {
+            taken.TryGetValue(line.ItemId, out var got);
+            if (got >= line.Requested)
+                continue;
+            ICargoable? cargo = null;
+            if (!LoadStock.TryResolveCargo(colony, line.ItemId, out cargo)
+                && (ship == null || !LoadStock.TryResolveCargo(ship, line.ItemId, out cargo)))
+            {
+                shortIds.Add(line.ItemId);
+                continue;
+            }
+            // No room left for this type is not a stock shortfall.
+            if (ship != null
+                && ship.TryGetDataBlob<CargoStorageDB>(out var store)
+                && cargo != null
+                && store.GetFreeUnitSpace(cargo) <= 0)
+                continue;
+            shortIds.Add(line.ItemId);
+        }
+        if (partsShort > 0 && DropPods.PartsGood(colony) is { } parts)
+            shortIds.Add(parts.ID);
+        return shortIds;
+    }
+
+    bool TryStartTransfer(DateTime atDateTime, Game game, Entity colony, List<(ICargoable item, long amount)> clamped)
+    {
+        var (shipOrder, colonyOrder) = CargoTransferOrder.CreateLoadPair(
+            _entityCommanding.FactionOwnerID, _entityCommanding, colony, clamped);
+        if (!shipOrder.IsValidCommand(game))
+        {
+            shipOrder.Stop(atDateTime);
+            FailHard("nothing to load");
+            return false;
+        }
+
+        shipOrder.Execute(atDateTime);
+        if (!game.OrderHandler.HandleOrder(colonyOrder))
+        {
+            shipOrder.Stop(atDateTime);
+            FailHard("nothing to load");
+            return false;
+        }
+
+        foreach (var line in _lines)
+        {
+            line.Loaded += shipOrder.TakenGoods(line.ItemId, out bool packed);
+            line.Packed |= packed;
+        }
+
+        if (shipOrder.Taken(clamped[0].item.ID) <= 0 && !HasAnyTaken(shipOrder, clamped))
+        {
+            // Escrow took nothing. Stop and treat as a shortfall on the next check.
+            shipOrder.Stop(atDateTime);
+            // Taken was already added; roll it back (all zeros).
+            return false;
+        }
+
+        _shipOrder = shipOrder;
+        _fuelOrder ??= StartTopOff(_entityCommanding, colony, clamped, atDateTime, game);
+        MarkRunning();
+        ClearWait();
+        return true;
+    }
+
+    static bool HasAnyTaken(CargoTransferOrder order, List<(ICargoable item, long amount)> clamped)
+    {
+        foreach (var (item, _) in clamped)
+        {
+            if (item != null && order.Taken(item.ID) > 0)
+                return true;
+        }
+        return false;
+    }
+
+    void BeginWait(DateTime atDateTime, Entity colony, List<int> itemIds)
+    {
+        var names = LoadStock.Names(colony, itemIds);
+        if (names.Count == 0)
+            names.Add("goods");
+        string items = string.Join(", ", names);
+        _waitStatus = "Waiting for stock: " + items + " in production";
+        _waiting = true;
+        MarkRunning();
+        if (_waitLogged || _entityCommanding == null)
+            return;
+        _waitLogged = true;
+        string text = _waitStatus;
+        string place = PlaceName();
+        if (place.Length > 0)
+            text += " at " + place;
+        ShipLogBook.Append(_entityCommanding, atDateTime, ShipLogKind.Action, text + ".");
+    }
+
+    void ClearWait()
+    {
+        _waiting = false;
+        _waitStatus = "";
+        _waitLogged = false;
+    }
+
+    void FailHard(string message)
+    {
+        var at = _entityCommanding?.Manager != null ? _entityCommanding.StarSysDateTime : CreatedDate;
+        _shipOrder?.Stop(at);
+        _shipOrder = null;
+        _fuelOrder?.Stop(at);
+        _fuelOrder = null;
+        ClearWait();
+        Fail(message);
+    }
+
+    string NotInStockReason(Entity colony, List<int> itemIds)
+    {
+        var names = LoadStock.Names(colony ?? _entityCommanding, itemIds);
+        string items = names.Count == 0 ? "goods" : string.Join(", ", names);
+        string place = PlaceName();
+        if (place.Length == 0)
+            place = "the colony";
+        return items + " not in stock at " + place + " and not in production";
     }
 }
 
@@ -371,6 +672,10 @@ public class UnloadGoodsAction : EntityAction
     [JsonProperty]
     CargoTransferOrder _shipOrder;
 
+    /// <summary>Concurrent transfers 1222: the ship's half of a fuel top-off run beside the unload (<see cref="FuelTopOff"/>).</summary>
+    [JsonProperty]
+    CargoTransferOrder _fuelOrder;
+
     [JsonConstructor]
     UnloadGoodsAction() { }
 
@@ -392,6 +697,7 @@ public class UnloadGoodsAction : EntityAction
     {
         base.Rehydrate(game);
         _shipOrder?.Rehydrate(game);
+        _fuelOrder?.Rehydrate(game);
     }
 
     internal override bool IsValidCommand(Game game)
@@ -404,12 +710,11 @@ public class UnloadGoodsAction : EntityAction
 
     internal override void Execute(DateTime atDateTime)
     {
-        if (IsRunning || Status == ActionStatus.Failed)
+        if (Status != ActionStatus.Queued)
             return;
         if (_entityCommanding == null)
         {
             Fail("The colony is gone.");
-            _isFinished = true;
             return;
         }
 
@@ -417,13 +722,13 @@ public class UnloadGoodsAction : EntityAction
         if (!game.GlobalManager.TryGetGlobalEntityById(_colonyId, out var colony))
         {
             Fail("The colony is gone.");
-            _isFinished = true;
             return;
         }
-        if (!MarketExchangeAction.InRange(_entityCommanding, colony))
+        // Cargo drop pods 1219: drop pods alone (packed goods, prefab facilities) can be dropped onto a colony with no Spaceport.
+        bool drop = MoveGoodsPlan.AboardAreDropPods(_entityCommanding, _lines, useLoaded: false) && DropPods.CanDrop(_entityCommanding, colony);
+        if (!drop && (!MarketExchangeAction.InRange(_entityCommanding, colony) || SurfaceLaunch.Rate(_entityCommanding, colony) <= 0))
         {
-            Fail("out of range");
-            _isFinished = true;
+            Fail(SurfaceLaunch.BlockedReason(_entityCommanding, colony, _entityCommanding.FactionOwnerID) ?? "out of range");
             return;
         }
 
@@ -431,7 +736,6 @@ public class UnloadGoodsAction : EntityAction
         if (clamped.Count == 0)
         {
             Fail("no place to unload");
-            _isFinished = true;
             return;
         }
 
@@ -445,17 +749,14 @@ public class UnloadGoodsAction : EntityAction
         {
             shipOrder.Stop(atDateTime);
             Fail("no place to unload");
-            _isFinished = true;
             return;
         }
 
         shipOrder.Execute(atDateTime);
-        shipOrder.Status = ActionStatus.Running;
         if (!game.OrderHandler.HandleOrder(colonyOrder))
         {
             shipOrder.Stop(atDateTime);
             Fail("no place to unload");
-            _isFinished = true;
             return;
         }
 
@@ -464,39 +765,38 @@ public class UnloadGoodsAction : EntityAction
         {
             shipOrder.Stop(atDateTime);
             Fail("no place to unload");
-            _isFinished = true;
             return;
         }
 
         _shipOrder = shipOrder;
-        IsRunning = true;
-        Status = ActionStatus.Running;
+        _fuelOrder = LoadGoodsAction.StartTopOff(_entityCommanding, colony, signed, atDateTime, game);
+        MarkRunning();
     }
 
-    internal override bool IsFinished()
+    protected override void CheckProgress()
     {
-        if (_isFinished)
-            return true;
-        if (Status == ActionStatus.Failed)
-            return _isFinished = true;
         if (!IsRunning || _shipOrder == null)
-            return false;
+            return;
         if (_shipOrder.Status == ActionStatus.Failed)
         {
+            _fuelOrder?.Stop(_entityCommanding?.Manager != null ? _entityCommanding.StarSysDateTime : CreatedDate);
             Fail(string.IsNullOrEmpty(_shipOrder.FailureMessage) ? "no place to unload" : _shipOrder.FailureMessage);
-            return _isFinished = true;
+            return;
         }
-        if (!_shipOrder.IsFinished())
-            return false;
+        if (!_shipOrder.PollFinished())
+            return;
+        // Concurrent transfers 1222: the ship leaves once the top-off beside the unload is done too.
+        // A failed top-off holds the ship, as before.
+        if (_fuelOrder != null && (!_fuelOrder.PollFinished() || _fuelOrder.Status == ActionStatus.Failed))
+            return;
 
-        _isFinished = true;
+        Succeed();
         var ship = _entityCommanding;
         if (ship != null && _lines.Exists(line => line.Delivered > 0))
         {
             DateTime at = ship.Manager != null ? ship.StarSysDateTime : CreatedDate;
             ShipLogBook.Append(ship, at, ShipLogKind.Action, TransferSentence(delivered: true));
         }
-        return true;
     }
 
     string TransferSentence(bool delivered)
@@ -561,6 +861,7 @@ public class UnloadGoodsAction : EntityAction
     public override void Stop(DateTime at)
     {
         _shipOrder?.Stop(at);
+        _fuelOrder?.Stop(at);
     }
 
     public override EntityAction Clone()
@@ -575,5 +876,22 @@ public class UnloadGoodsAction : EntityAction
             _colonyId = _colonyId,
             _lines = MoveGoodsPlan.CopyLines(_lines ?? new List<MoveGoodsLine>()),
         };
+    }
+
+    /// <summary>Delegates to the ship's cargo transfer once it has started; otherwise 0 if a request is known.</summary>
+    public double? TryGetProgress()
+    {
+        if (_shipOrder != null)
+            return _shipOrder.TryGetProgress();
+        long requested = 0;
+        if (_lines != null)
+        {
+            foreach (var line in _lines)
+            {
+                if (line.Requested > 0)
+                    requested += line.Requested;
+            }
+        }
+        return requested > 0 ? 0.0 : null;
     }
 }

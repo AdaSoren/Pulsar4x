@@ -129,7 +129,8 @@ namespace Pulsar4X.Engine
         private void InvokeDateChange(object state)
         {
             Event e = Event.Create(EventType.GlobalDateChange, GameGlobalDateTime, "Game Global Date Change");
-            EventManager.Instance.Publish(e);
+            // Null while the save is read (the setter runs before Initialize); nobody listens yet then.
+            _game?.Events.Publish(e);
 
             GameGlobalDateChangedEvent?.Invoke(GameGlobalDateTime);
         }
@@ -187,6 +188,56 @@ namespace Pulsar4X.Engine
         }
 
         /// <summary>
+        /// Why the clock stopped, per faction. Set by an event or one-shot order pause, cleared when
+        /// time resumes. A plain player pause leaves it empty. Not saved.
+        /// </summary>
+        [JsonIgnore]
+        private readonly Dictionary<int, PauseReason> _pauseReasons = new();
+
+        /// <summary>
+        /// Pauses the timeloop and records <paramref name="reason"/> for <paramref name="factionId"/>.
+        /// The first reason since the clock last resumed is kept; later ones only add to its count.
+        /// The same event passed twice (standing OrdersHalt plus the one-shot) counts once, and a
+        /// one-shot for the same entity at the same instant (a warp's order after its WarpExited)
+        /// names the order on the first reason instead of counting as another.
+        /// Returns false, and does not pause, for a faction that may not stop the clock
+        /// (see <see cref="Game.FactionCanHaltClock"/>).
+        /// </summary>
+        public bool PauseTime(int factionId, Event reason, string? orderName = null)
+        {
+            if (_game != null && !_game.FactionCanHaltClock(factionId))
+                return false;
+
+            lock (_pauseReasons)
+            {
+                if (!_pauseReasons.TryGetValue(factionId, out var first))
+                    _pauseReasons[factionId] = new PauseReason(reason, orderName);
+                else if (ReferenceEquals(first.Event, reason))
+                    first.OrderName ??= orderName;
+                else if (orderName != null && first.OrderName == null
+                         && first.Event.EntityId != null && first.Event.EntityId == reason.EntityId
+                         && first.Event.StarDate == reason.StarDate)
+                    first.OrderName = orderName;
+                else
+                    first.OthersCount++;
+            }
+            PauseTime();
+            return true;
+        }
+
+        public PauseReason? GetPauseReason(int factionId)
+        {
+            lock (_pauseReasons)
+                return _pauseReasons.TryGetValue(factionId, out var reason) ? reason : null;
+        }
+
+        private void ClearPauseReasons()
+        {
+            lock (_pauseReasons)
+                _pauseReasons.Clear();
+        }
+
+        /// <summary>
         /// Blocks until the current step's task has finished. A faulted step still counts as finished.
         /// </summary>
         public void WaitUntilStopped()
@@ -213,6 +264,7 @@ namespace Pulsar4X.Engine
             _timeSimulationCts?.Dispose();
             _timeSimulationCts = new CancellationTokenSource();
             LastFault = null;
+            ClearPauseReasons();
             _timeSimulationTask = Task.Run(() => SimulateTimeAsync(_timeSimulationCts.Token), _timeSimulationCts.Token);
             NotifyWhenStopped(_timeSimulationTask);
         }
@@ -237,6 +289,7 @@ namespace Pulsar4X.Engine
             _timeSimulationCts?.Dispose();
             _timeSimulationCts = new CancellationTokenSource();
             LastFault = null;
+            ClearPauseReasons();
             _timeSimulationTask = Task.Run(() => SimulateTimeUntil(toDate, _timeSimulationCts.Token), _timeSimulationCts.Token);
             NotifyWhenStopped(_timeSimulationTask);
 
@@ -263,10 +316,32 @@ namespace Pulsar4X.Engine
             EntityDictionary[datetime][action].Add(jumpPair);
         }
 
+        /// <summary>
+        /// A single, clearable, earliest-wins cap on this pulse. Not stored in
+        /// <see cref="EntityDictionary"/>: those jump keys are not always removed
+        /// and a leftover one can pin the clock. Times at or behind
+        /// <see cref="GameGlobalDateTime"/> are ignored so a just-consumed cap
+        /// cannot zero-length-loop after unpause.
+        /// </summary>
+        [JsonIgnore]
+        DateTime? _haltingInterrupt;
+
         internal void AddHaltingInterupt(DateTime datetime)
         {
-            throw new NotImplementedException();
+            if (datetime <= GameGlobalDateTime)
+                return;
+            if (_haltingInterrupt is DateTime existing && existing <= datetime)
+                return;
+            _haltingInterrupt = datetime;
         }
+
+        internal void ClearHaltingInterupt()
+        {
+            _haltingInterrupt = null;
+        }
+
+        /// <summary>The armed cap, if any. For tests and diagnostics.</summary>
+        internal DateTime? HaltingInterrupt => _haltingInterrupt;
 
         /// <summary>
         /// Performs a continious time simulation, where ticks are generated by the _tickSource timer.
@@ -332,10 +407,22 @@ namespace Pulsar4X.Engine
         private bool AdvanceOneStep(DateTime targetDateTime)
         {
             StarSystem? current = null;
+            // The step runs on a pool thread: the static id and event paths on this thread work for this game.
+            using var gameScope = _game.EnterScope();
             try
             {
+                // From here to ApplyPending, a transfer between systems from any thread is queued.
+                _game.Transfers.BeginStep();
+                _game.RefreshHaltingInterupts();
                 DateTime nextInterupt = ProcessNextInterupt(targetDateTime);
-                var activeSystems = _game.Systems.Where(s => s.ActivityState != SystemActivityState.Stasis);
+                // Lazy galaxy: systems asked for during the last step (a jump into a stub, a survey of one) are built
+                // here, on this thread, in graph-id order, before any system runs or takes ids.
+                _game.Galaxy?.RunPendingBuilds();
+                var activeSystems = _game.Systems.Where(s => s.ActivityState != SystemActivityState.Stasis).ToList();
+                // Id blocks are topped up here, on this thread and in system order, in both modes, so a threaded run
+                // hands out the same ids as a single-threaded one.
+                foreach (var starSys in activeSystems)
+                    starSys.TopUpIdBlocks();
 
                 if (_game.Settings.EnableMultiThreading)
                 {
@@ -350,6 +437,31 @@ namespace Pulsar4X.Engine
                     }
                 }
 
+                // Transfers between systems asked for during the step (jumps, fleet moves) are applied here, on this
+                // thread, in entity-id order, after every system has run and before the clock moves on.
+                _game.Transfers.ApplyPending();
+
+                EntityManager.ThrowIfDuplicateIds(_game);
+
+                // Delayed 1s Hostile stance reactions (runs even if FactionAiEnabled is off).
+                Pulsar4X.Factions.StanceReaction.Tick(_game, nextInterupt);
+
+                // Hires from other factions' pools by factions that hire for themselves: on this thread, after every
+                // system has run, in faction then colony id order, so they read and write other systems' pools safely.
+                Pulsar4X.People.Recruitment.HireAbroad(_game);
+
+                // Eliminate NPC factions that have lost all colonies (keeping them dormant while former colonies remain under occupation).
+                Pulsar4X.Factions.FactionElimination.Sweep(_game, nextInterupt);
+
+                // Ground-unit spice harvesting and sandworm checks once per game day.
+                if (nextInterupt.Date > GameGlobalDateTime.Date)
+                    Pulsar4X.GroundCombat.SpiceHarvesting.TickDay(_game, nextInterupt);
+
+                // The faction brain: on this thread, after every system has run, in faction id order (deterministic in both modes).
+                Pulsar4X.Factions.Ai.FactionAi.Tick(_game, nextInterupt);
+
+                _game.CaptainReports.Post(_game);
+
                 GameGlobalDateTime = nextInterupt;
                 return true;
             }
@@ -361,6 +473,33 @@ namespace Pulsar4X.Engine
                 _subpulseStopwatch.Reset();
                 return false;
             }
+            finally
+            {
+                // A step that faulted (or was cancelled) still applies what it queued: an order that asked for a
+                // transfer has already moved on (a jump marks itself running), and the queue is not saved.
+                if (_game.Transfers.InStep)
+                {
+                    try
+                    {
+                        _game.Transfers.ApplyPending();
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        if (LastFault == null)
+                            NoteFault(ex, system: null);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A message subscriber failed after its first await, off the simulation thread. Keeps the
+        /// first fault of the run, the same as an escaped step does.
+        /// </summary>
+        internal void NoteBackgroundFault(Exception ex)
+        {
+            if (LastFault == null)
+                NoteFault(ex, system: null);
         }
 
         private void NoteFault(Exception ex, StarSystem? system)
@@ -387,26 +526,50 @@ namespace Pulsar4X.Engine
 
         private DateTime ProcessNextInterupt(DateTime maxDateTime)
         {
-            if (EntityDictionary.Keys.Count == 0) return maxDateTime;
-
-            DateTime nextInteruptDateTime = EntityDictionary.Keys.Min();
-
-            if (nextInteruptDateTime > maxDateTime) return maxDateTime;
-
-            foreach (var delegateListPair in EntityDictionary[nextInteruptDateTime])
+            DateTime cap = maxDateTime;
+            if (_haltingInterrupt is DateTime halt)
             {
-                foreach (var jumpPair in delegateListPair.Value) //foreach entity in the value list
-                {
-                    //delegateListPair.Key.DynamicInvoke(_game, jumpPair);
-                    PulseActionDictionary.DoAction(delegateListPair.Key, _game, jumpPair);
-                }
-
+                if (halt <= GameGlobalDateTime)
+                    _haltingInterrupt = null;
+                else if (halt < cap)
+                    cap = halt;
             }
 
-            // SetJump writes the exit and the entry as two keys. Drop only the one
-            // that just ran so a later entry key stays, and the next step can move past.
-            EntityDictionary.Remove(nextInteruptDateTime);
-            return nextInteruptDateTime;
+            DateTime stepEnd;
+            if (EntityDictionary.Keys.Count == 0)
+            {
+                stepEnd = cap;
+            }
+            else
+            {
+                DateTime nextInteruptDateTime = EntityDictionary.Keys.Min();
+                if (nextInteruptDateTime > cap)
+                {
+                    stepEnd = cap;
+                }
+                else
+                {
+                    foreach (var delegateListPair in EntityDictionary[nextInteruptDateTime])
+                    {
+                        foreach (var jumpPair in delegateListPair.Value) //foreach entity in the value list
+                        {
+                            //delegateListPair.Key.DynamicInvoke(_game, jumpPair);
+                            PulseActionDictionary.DoAction(delegateListPair.Key, _game, jumpPair);
+                        }
+                    }
+
+                    // SetJump writes the exit and the entry as two keys. Drop only the one
+                    // that just ran so a later entry key stays, and the next step can move past.
+                    EntityDictionary.Remove(nextInteruptDateTime);
+                    stepEnd = nextInteruptDateTime;
+                }
+            }
+
+            // Consumed: the step ends at the cap. A later halt is re-armed on the
+            // next AdvanceOneStep by RefreshHaltingInterupts.
+            if (_haltingInterrupt is DateTime consumed && stepEnd >= consumed)
+                _haltingInterrupt = null;
+            return stepEnd;
         }
 
         public bool Equals(MasterTimePulse? other)

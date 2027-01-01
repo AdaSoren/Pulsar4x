@@ -65,215 +65,6 @@ namespace Pulsar4X.Factions
          *
          */
 
-        public static Entity LoadFromJson(Game game, string filePath)
-        {
-            string fileContents = File.ReadAllText(filePath);
-            var rootDirectory = (string?)Path.GetDirectoryName(filePath) ?? "Data/basemod/";
-            var rootJson = JObject.Parse(fileContents);
-
-            var name = rootJson["name"].ToString();
-            var faction = CreateFaction(game, name);
-            var factionInfoDB = faction.GetDataBlob<FactionInfoDB>();
-            var factionDataStore = factionInfoDB.Data;
-
-            var componentDesignsToLoad = (JArray?)rootJson["componentDesigns"];
-            foreach(var componentDesignToLoad in componentDesignsToLoad)
-            {
-                string path = componentDesignToLoad.ToString();
-                string fullPath = Path.Combine(rootDirectory, path);
-
-                if(Directory.Exists(fullPath))
-                {
-                    var files = Directory.GetFiles(fullPath, "*.json", SearchOption.AllDirectories);
-                    foreach(var file in files)
-                    {
-                        ComponentDesignFromJson.Create(faction, factionDataStore, file);
-                    }
-                }
-                else
-                {
-                    ComponentDesignFromJson.Create(faction, factionDataStore, fullPath);
-                }
-            }
-
-            var ordnanceDesignsToLoad = (JArray?)rootJson["ordnanceDesigns"];
-            foreach(var ordnanceDesignToLoad in ordnanceDesignsToLoad)
-            {
-                string path = ordnanceDesignToLoad.ToString();
-                string fullPath = Path.Combine(rootDirectory, path);
-
-                if(Directory.Exists(fullPath))
-                {
-                    var files = Directory.GetFiles(fullPath, "*.json", SearchOption.AllDirectories);
-                    foreach(var file in files)
-                    {
-                        OrdnanceDesignFromJson.Create(faction, file);
-                    }
-                }
-                else
-                {
-                    OrdnanceDesignFromJson.Create(faction, fullPath);
-                }
-            }
-
-            var shipDesignsToLoad = (JArray?)rootJson["shipDesigns"];
-            foreach(var shipDesignToLoad in shipDesignsToLoad)
-            {
-                string path = shipDesignToLoad.ToString();
-                string fullPath = Path.Combine(rootDirectory, path);
-
-                if(Directory.Exists(fullPath))
-                {
-                    var files = Directory.GetFiles(fullPath, "*.json", SearchOption.AllDirectories);
-                    foreach(var file in files)
-                    {
-                        ShipDesignFromJson.Create(faction, factionDataStore, file);
-                    }
-                }
-                else
-                {
-                    ShipDesignFromJson.Create(faction, factionDataStore, fullPath);
-                }
-            }
-
-            var speciesToLoad = (JArray?)rootJson["species"];
-            foreach(var toLoad in speciesToLoad)
-            {
-                string path = toLoad.ToString();
-                string fullPath = Path.Combine(rootDirectory, path);
-
-                if(Directory.Exists(fullPath))
-                {
-                    var files = Directory.GetFiles(fullPath, "*.json", SearchOption.AllDirectories);
-                    foreach(var file in files)
-                    {
-                        SpeciesFactory.CreateFromJson(faction, game.GlobalManager, file);
-                    }
-                }
-                else
-                {
-                    SpeciesFactory.CreateFromJson(faction, game.GlobalManager, fullPath);
-                }
-            }
-
-            var coloniesToLoad = (JArray?)rootJson["colonies"];
-            if(coloniesToLoad != null)
-            {
-                foreach(var colonyToLoad in coloniesToLoad)
-                {
-                    var systemId = colonyToLoad["systemId"].ToString();
-
-                    var system = game.Systems.Find(s => s.ID.Equals(systemId));
-                    if(system == null) throw new NullReferenceException("invalid systemId in json");
-                    var location = NameLookup.GetFirstEntityWithName(system, colonyToLoad["location"].ToString());
-
-                    // Mark the colony location as geo surveyed
-                    if(location.TryGetDataBlob<GeoSurveyableDB>(out var geoSurveyableDB))
-                    {
-                        geoSurveyableDB.GeoSurveyStatus[faction.Id] = 0;
-                    }
-
-                    var speciesName = colonyToLoad["species"]["name"].ToString();
-                    var species = faction.GetDataBlob<FactionInfoDB>().Species.Find(s => s.GetOwnersName().Equals(speciesName));
-                    if(species == null) throw new NullReferenceException("invalid species name in json");
-                    var population = (long?)colonyToLoad["species"]["population"] ?? 0;
-
-                    var colony = ColonyFactory.CreateColony(faction, species, location, population);
-
-                    var installationsToAdd = (JArray?)colonyToLoad["installations"];
-                    if(installationsToAdd != null)
-                    {
-                        foreach(var install in installationsToAdd)
-                        {
-                            var installId = install["id"].ToString();
-                            var amount = (int?)install["amount"] ?? 1;
-
-                            colony.AddComponent(
-                                factionInfoDB.InternalComponentDesigns[installId],
-                                amount
-                            );
-                        }
-                    }
-
-                    LoadCargo(colony, factionDataStore, (JArray?)colonyToLoad["cargo"]);
-
-                    //TODO: optionally set this from json
-                    Scientist scientistEntity = CommanderFactory.CreateScientist(faction, colony);
-                    colony.GetDataBlob<TeamsHousedDB>().AddTeam(scientistEntity);
-
-                    ReCalcProcessor.ReCalcAbilities(colony);
-                }
-            }
-
-            var fleetsToLoad = (JArray?)rootJson["fleets"];
-            if(fleetsToLoad != null)
-            {
-                foreach(var fleetToLoad in fleetsToLoad)
-                {
-                    var fleetName = (string?)fleetToLoad["name"] ?? NameFactory.GetFleetName(game);
-                    var systemId = fleetToLoad["location"]["systemId"].ToString();
-                    var system = game.Systems.Find(s => s.ID.Equals(systemId));
-                    if(system == null) throw new NullReferenceException("invalid systemId in json");
-                    var location = NameLookup.GetFirstEntityWithName(system, fleetToLoad["location"]["body"].ToString());
-
-                    var fleet = FleetFactory.Create(system, faction.Id, fleetName);
-                    var fleetDB = fleet.GetDataBlob<FleetDB>();
-                    fleetDB.SetParent(faction);
-
-                    var shipsInFleet = (JArray?)fleetToLoad["ships"];
-                    if(shipsInFleet != null)
-                    {
-                        foreach(var shipToLoad in shipsInFleet)
-                        {
-                            var designId = shipToLoad["designId"].ToString();
-                            var shipName = (string?)shipToLoad["name"] ?? NameFactory.GetShipName(game);
-                            var ship = ShipFactory.CreateShip(factionInfoDB.ShipDesigns[designId], faction, location, shipName);
-                            fleetDB.AddChild(ship);
-
-                            var commanderDB = CommanderFactory.CreateShipCaptain(game);
-                            commanderDB.CommissionedOn = game.TimePulse.GameGlobalDateTime - TimeSpan.FromDays(365.25 * 10);
-                            commanderDB.RankedOn = game.TimePulse.GameGlobalDateTime - TimeSpan.FromDays(365);
-                            var commander = CommanderFactory.Create(system, faction.Id, commanderDB);
-                            ship.GetDataBlob<ShipInfoDB>().CommanderID = commander.Id;
-
-                            if(fleetDB.FlagShipID < 0)
-                                fleetDB.FlagShipID = ship.Id;
-
-                            LoadCargo(ship, factionDataStore, (JArray?)shipToLoad["cargo"]);
-                        }
-                    }
-                }
-            }
-
-            return faction;
-        }
-
-        private static void LoadCargo(Entity target, FactionDataStore factionDataStore, JArray? cargoArray)
-        {
-            if(cargoArray == null) return;
-
-            foreach(var toAdd in cargoArray)
-            {
-                var cargoId = toAdd["id"].ToString();
-                var amount = (int?)toAdd["amount"] ?? 1;
-                var type = (string?)toAdd["type"] ?? "byMass";
-
-                switch(type)
-                {
-                    case "byVolume":
-                        CargoTransferProcessor.AddRemoveCargoVolume(target, factionDataStore.CargoGoods[cargoId], amount);
-                        break;
-                    case "byCount":
-                        CargoTransferProcessor.AddStartingCount(target, factionDataStore.CargoGoods[cargoId], amount);
-                        break;
-                    default:
-                        CargoTransferProcessor.AddRemoveCargoMass(target, factionDataStore.CargoGoods[cargoId], amount);
-                        break;
-                }
-            }
-        }
-
-
         public static Entity CreateFaction(Game game, string factionName)
         {
             var name = new NameDB(factionName);
@@ -297,8 +88,9 @@ namespace Pulsar4X.Factions
             var factionEntity = Entity.Create();
             game.GlobalManager.AddEntity(factionEntity, blobs);
 
-            factionInfo.EventLog = FactionEventLog.Create(factionEntity.Id, game.TimePulse);
-            factionInfo.EventLog.Subscribe();
+            factionInfo.EventLog = FactionEventLog.Create(factionEntity.Id, game.TimePulse, game.Settings.DefaultHaltOnEvents,
+                game.Settings.Retention?.EventLog);
+            factionInfo.EventLog.Subscribe(game.Events);
 
             // Need to unlock the starting data in the game
             // foreach(var id in game.StartingGameData.DefaultItems["player-starting-items"].Items)
@@ -321,6 +113,8 @@ namespace Pulsar4X.Factions
             game.SpaceMaster.SetAccess(factionEntity.Id, AccessRole.SM);
             name.SetName(factionEntity.Id, factionName);
             game.Factions.Add(factionEntity.Id, factionEntity);
+            // Any species already created are people, so a later ship or market can find them by id.
+            SpeciesCargo.Register(factionInfo.Data, factionInfo.Species);
             return factionEntity;
         }
 
@@ -355,13 +149,15 @@ namespace Pulsar4X.Factions
             var factionEntity = Entity.Create();
             game.GlobalManager.AddEntity(factionEntity, blobs);
 
-            factionInfo.EventLog = FactionEventLog.Create(factionEntity.Id, game.TimePulse);
-            factionInfo.EventLog.Subscribe();
+            factionInfo.EventLog = FactionEventLog.Create(factionEntity.Id, game.TimePulse, game.Settings.DefaultHaltOnEvents,
+                game.Settings.Retention?.EventLog);
+            factionInfo.EventLog.Subscribe(game.Events);
 
             // Add this faction to the SM's access list.
             game.SpaceMaster.SetAccess(factionEntity.Id, AccessRole.SM);
             name.SetName(factionEntity.Id, factionName);
             game.Factions.Add(factionEntity.Id, factionEntity);
+            SpeciesCargo.Register(factionInfo.Data, factionInfo.Species);
             return factionEntity;
         }
 
@@ -383,10 +179,10 @@ namespace Pulsar4X.Factions
         {
             Entity faction = CreatePlayerFaction(game, owningPlayer, factionName);
 
-            var factionInfo = faction.GetDataBlob<FactionInfoDB>();
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfo)) throw new KeyNotFoundException(nameof(FactionInfoDB));
             factionInfo.EventLog.Unsubscribe();
-            factionInfo.EventLog = SpaceMasterEventLog.Create();
-            factionInfo.EventLog.Subscribe();
+            factionInfo.EventLog = SpaceMasterEventLog.Create(game.Settings.Retention?.EventLog);
+            factionInfo.EventLog.Subscribe(game.Events);
 
             return faction;
         }
@@ -399,18 +195,62 @@ namespace Pulsar4X.Factions
         /// </summary>
         public static void PlaceFactions(Game game, ModDataStore data)
         {
+            // One faction with a bad reference must not hide the rest, so every placed faction is checked
+            // for missing start references before any of them is built. All the misses are then listed together.
+            var errors = new List<ModLoadError>();
+            foreach (var blueprint in data.Factions.Values)
+                FindMissingReferences(game, blueprint, errors);
+            if (errors.Count > 0)
+                throw new ModLoadException(errors);
+
             foreach (var blueprint in data.Factions.Values)
                 PlaceFaction(game, data, blueprint);
             SeedSurveyCharts(game);
             AssignStandingJobs(game);
         }
 
-        static void PlaceFaction(Game game, ModDataStore data, FactionBlueprint blueprint)
+        /// <summary>
+        /// Adds an error for every component design and ship design <paramref name="blueprint"/> names
+        /// that the loaded data does not have.
+        /// </summary>
+        static void FindMissingReferences(Game game, FactionBlueprint blueprint, List<ModLoadError> errors)
+        {
+            foreach (var id in blueprint.ComponentDesigns ?? new List<string>())
+            {
+                if (!game.StartingGameData.ComponentDesigns.ContainsKey(id))
+                {
+                    errors.Add(new ModLoadError(
+                        blueprint.ModNamespace,
+                        blueprint.JsonFileName,
+                        nameof(FactionBlueprint),
+                        blueprint.UniqueID,
+                        nameof(FactionBlueprint.ComponentDesigns),
+                        id));
+                }
+            }
+
+            foreach (var id in blueprint.ShipDesigns ?? new List<string>())
+            {
+                if (!game.StartingGameData.ShipDesigns.ContainsKey(id))
+                {
+                    errors.Add(new ModLoadError(
+                        blueprint.ModNamespace,
+                        blueprint.JsonFileName,
+                        nameof(FactionBlueprint),
+                        blueprint.UniqueID,
+                        nameof(FactionBlueprint.ShipDesigns),
+                        id));
+                }
+            }
+        }
+
+        /// <summary>Places one faction blueprint (also used by <see cref="Pulsar4X.Factions.Ai.PirateSpawner"/>). Null when its body is not found.</summary>
+        internal static Entity? PlaceFaction(Game game, ModDataStore data, FactionBlueprint blueprint)
         {
             if (string.IsNullOrEmpty(blueprint.Name) || string.IsNullOrEmpty(blueprint.Body))
-                return;
+                return null;
             if (!TryFindBody(game, blueprint.System, blueprint.Body, out var system, out var body))
-                return;
+                return null;
 
             var faction = CreateBasicFaction(
                 game,
@@ -419,7 +259,7 @@ namespace Pulsar4X.Factions
                 blueprint.StartingFunds);
             faction.FactionOwnerID = faction.Id;
 
-            var info = faction.GetDataBlob<FactionInfoDB>();
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
             if (!info.KnownSystems.Contains(system.ID))
                 info.KnownSystems.Add(system.ID);
 
@@ -429,6 +269,7 @@ namespace Pulsar4X.Factions
                 var species = SpeciesFactory.CreateFromBlueprint(system, speciesBlueprint);
                 species.FactionOwnerID = faction.Id;
                 info.Species.Add(species);
+                SpeciesCargo.Register(info.Data, info.Species);
             }
 
             // Designs look up resources, templates, and tech levels. A blueprint faction does not
@@ -442,19 +283,48 @@ namespace Pulsar4X.Factions
             UnlockAll(lockedTechs, info);
             foreach (var id in lockedTechs)
                 info.Data.IncrementTechLevel(id);
+            GroundCombat.GroundTech.LearnAll(info.Data, game.StartingGameData);
 
             ComponentDesigner.StartResearched = true;
             foreach (var id in blueprint.ComponentDesigns ?? new List<string>())
-                ComponentDesignFromJson.Create(faction, info.Data, game.StartingGameData.ComponentDesigns[id]);
+            {
+                if (!game.StartingGameData.ComponentDesigns.TryGetValue(id, out var componentDesignBlueprint))
+                {
+                    // PlaceFactions checks for these first and lists them all together.
+                    throw new ModLoadException(new ModLoadError(
+                        blueprint.ModNamespace,
+                        blueprint.JsonFileName,
+                        nameof(FactionBlueprint),
+                        blueprint.UniqueID,
+                        nameof(FactionBlueprint.ComponentDesigns),
+                        id));
+                }
+
+                ComponentDesignFromJson.Create(faction, info.Data, componentDesignBlueprint);
+            }
             ComponentDesigner.StartResearched = false;
 
             foreach (var id in blueprint.ShipDesigns ?? new List<string>())
-                ShipDesignFromJson.Create(faction, info.Data, game.StartingGameData.ShipDesigns[id]);
+            {
+                if (!game.StartingGameData.ShipDesigns.TryGetValue(id, out var shipDesignBlueprint))
+                {
+                    // Checked ahead in PlaceFactions, kept here so the single-faction call still names the reference.
+                    throw new ModLoadException(new ModLoadError(
+                        blueprint.ModNamespace,
+                        blueprint.JsonFileName,
+                        nameof(FactionBlueprint),
+                        blueprint.UniqueID,
+                        nameof(FactionBlueprint.ShipDesigns),
+                        id));
+                }
+
+                ShipDesignFromJson.Create(faction, info.Data, shipDesignBlueprint);
+            }
 
             foreach (var fleet in blueprint.Fleets ?? new List<FactionBlueprint.FleetBlueprint>())
             {
                 var fleetEntity = FleetFactory.Create(system, faction.Id, fleet.Name);
-                var fleetDB = fleetEntity.GetDataBlob<FleetDB>();
+                if (!fleetEntity.TryGetDataBlob<FleetDB>(out var fleetDB)) throw new KeyNotFoundException(nameof(FleetDB));
                 fleetDB.SetParent(faction);
                 if (fleet.Ships == null)
                     continue;
@@ -466,11 +336,15 @@ namespace Pulsar4X.Factions
                         info.ShipDesigns[ship.DesignId], faction, body, randomRadian, ship.Name);
                     fleetDB.AddChild(shipEntity);
 
-                    var commanderDB = CommanderFactory.CreateShipCaptain(game);
-                    commanderDB.CommissionedOn = game.TimePulse.GameGlobalDateTime - TimeSpan.FromDays(365.25 * 10);
-                    commanderDB.RankedOn = game.TimePulse.GameGlobalDateTime - TimeSpan.FromDays(365);
-                    var commander = CommanderFactory.Create(system, faction.Id, commanderDB);
-                    shipEntity.GetDataBlob<ShipInfoDB>().CommanderID = commander.Id;
+                    if (!ship.NoCaptain)
+                    {
+                        var commanderDB = CommanderFactory.CreateShipCaptain(game);
+                        commanderDB.CommissionedOn = game.TimePulse.GameGlobalDateTime - TimeSpan.FromDays(365.25 * 10);
+                        commanderDB.RankedOn = game.TimePulse.GameGlobalDateTime - TimeSpan.FromDays(365);
+                        var commander = CommanderFactory.Create(system, faction.Id, commanderDB);
+                        if (!shipEntity.TryGetDataBlob<ShipInfoDB>(out var shipInfoDB)) throw new KeyNotFoundException(nameof(ShipInfoDB));
+                        shipInfoDB.CommanderID = commander.Id;
+                    }
 
                     if (fleetDB.FlagShipID < 0)
                         fleetDB.FlagShipID = shipEntity.Id;
@@ -481,6 +355,11 @@ namespace Pulsar4X.Factions
 
             if (Enum.TryParse<FactionStance>(blueprint.Stance, ignoreCase: true, out var stance))
                 SetStanceTowardSystem(game, faction, system, stance);
+
+            // A scenario may name the faction brain's goal profile (docs/plans/ai-faction-goals-proposal.md 5.4).
+            if (Pulsar4X.Factions.Ai.FactionAi.ParseProfile(blueprint.AiProfile) is { } aiProfile)
+                Pulsar4X.Factions.Ai.FactionAi.Attach(game, faction, aiProfile);
+            return faction;
         }
 
         /// <summary>
@@ -489,7 +368,7 @@ namespace Pulsar4X.Factions
         /// </summary>
         static void SetStanceTowardSystem(Game game, Entity faction, StarSystem system, FactionStance stance)
         {
-            var info = faction.GetDataBlob<FactionInfoDB>();
+            if (!faction.TryGetDataBlob<FactionInfoDB>(out var info)) throw new KeyNotFoundException(nameof(FactionInfoDB));
             foreach (var other in game.Factions.Values)
             {
                 if (other.Id == faction.Id || other.Id == game.GameMasterFaction.Id)
@@ -544,12 +423,15 @@ namespace Pulsar4X.Factions
                     if (factionName.DefaultName == CeresStart.SurveyFactionName
                         && fleetName.DefaultName == CeresStart.SurveyFleetName)
                     {
-                        AgentProcessor.AssignGoal(fleet, new Goal(GoalType.SurveyStanding) { Name = "Survey the belt" });
+                        // The AI asks the same gate as the player (docs/plans/bridge-levels-review.md): a standing job is a ship goal.
+                        if (CommandGate.Check(fleet, OrderKind.ShipGoal).Allowed)
+                            AgentProcessor.AssignGoal(fleet, new Goal(GoalType.SurveyStanding) { Name = "Survey the belt" });
                     }
                     else if (factionName.DefaultName == CeresStart.MiningFactionName
                         && fleetName.DefaultName == CeresStart.MiningFleetName)
                     {
-                        AgentProcessor.AssignGoal(fleet, new Goal(GoalType.MineStanding) { Name = "Mine the belt" });
+                        if (CommandGate.Check(fleet, OrderKind.ShipGoal).Allowed)
+                            AgentProcessor.AssignGoal(fleet, new Goal(GoalType.MineStanding) { Name = "Mine the belt" });
                     }
                 }
             }
@@ -564,7 +446,8 @@ namespace Pulsar4X.Factions
             Entity? survey = null;
             foreach (var faction in game.Factions.Values)
             {
-                if (faction.GetDataBlob<NameDB>().DefaultName == CeresStart.SurveyFactionName)
+                if (!faction.TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                if (nameDB.DefaultName == CeresStart.SurveyFactionName)
                 {
                     survey = faction;
                     break;
@@ -579,12 +462,14 @@ namespace Pulsar4X.Factions
             {
                 foreach (var colony in system.GetAllEntitiesWithDataBlob<ColonyInfoDB>())
                 {
-                    if (colony.GetDataBlob<NameDB>().DefaultName != CeresStart.DepotFactionName)
+                    if (!colony.TryGetDataBlob<NameDB>(out var colonyNameDB)) throw new KeyNotFoundException(nameof(NameDB));
+                    if (colonyNameDB.DefaultName != CeresStart.DepotFactionName)
                         continue;
                     if (!colony.HasDataBlob<LogiBaseDB>())
                         return;
                     depot = colony;
-                    ceres = colony.GetDataBlob<ColonyInfoDB>().PlanetEntity;
+                    if (!colony.TryGetDataBlob<ColonyInfoDB>(out var colonyInfoDB)) throw new KeyNotFoundException(nameof(ColonyInfoDB));
+                    ceres = colonyInfoDB.PlanetEntity;
                     break;
                 }
                 if (depot != null)
@@ -596,7 +481,8 @@ namespace Pulsar4X.Factions
             var rocks = new List<(Entity body, double distance, int id)>();
             foreach (var body in ceres.Manager.GetAllEntitiesWithDataBlob<SystemBodyInfoDB>())
             {
-                if (body.GetDataBlob<SystemBodyInfoDB>().BodyType != BodyType.Asteroid)
+                if (!body.TryGetDataBlob<SystemBodyInfoDB>(out var systemBodyInfoDB)) throw new KeyNotFoundException(nameof(SystemBodyInfoDB));
+                if (systemBodyInfoDB.BodyType != BodyType.Asteroid)
                     continue;
                 if (!body.HasDataBlob<GeoSurveyableDB>() || !body.TryGetDataBlob<MineralsDB>(out var minerals))
                     continue;
@@ -616,9 +502,10 @@ namespace Pulsar4X.Factions
             {
                 if (listed >= CeresStart.ChartCount)
                     break;
-                var geo = body.GetDataBlob<GeoSurveyableDB>();
-                geo.GeoSurveyStatus[survey.Id] = 0;
-                body.GetDataBlob<MineralsDB>().GrantFactionPartialAccess(surveyInfo.FactionMask);
+                if (!body.TryGetDataBlob<GeoSurveyableDB>(out var geo)) throw new KeyNotFoundException(nameof(GeoSurveyableDB));
+                GeoSurveyLevels.MarkComplete(geo, survey.Id, GeoSurveyLevels.CrustLevel);
+                if (!body.TryGetDataBlob<MineralsDB>(out var mineralsDB)) throw new KeyNotFoundException(nameof(MineralsDB));
+                mineralsDB.GrantFactionAccess(surveyInfo.FactionMask);
                 if (!IntelBook.TryConsign(
                         depot,
                         survey,

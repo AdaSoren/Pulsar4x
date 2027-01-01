@@ -32,6 +32,7 @@ public class YardHoldsHullTests
         var modLoader = new ModLoader();
         var store = new ModDataStore();
         modLoader.LoadModManifest("Data/basemod/modInfo.json", store);
+        modLoader.LoadScenario("Data/scenarios/warp-tech-start/scenarioInfo.json", store);
         var game = new Game(new NewGameSettings { MaxSystems = 4, CreatePlayerFaction = false }, store);
         game.Settings.EnforceSingleThread = true;
         return game;
@@ -41,7 +42,7 @@ public class YardHoldsHullTests
     public void QuietSystems()
     {
         foreach (var sys in Game.Systems)
-            sys.SetActivityState(SystemActivityState.Stasis);
+            sys.SetActivityStateInternal(SystemActivityState.Stasis);
     }
 
     [Test]
@@ -55,7 +56,8 @@ public class YardHoldsHullTests
         Complete(world, colony, design);
 
         Assert.That(ShipCount(world), Is.EqualTo(ships));
-        var hull = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Hulls.Single();
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var hull = industryAbilityDB.ProductionLines[LineId].Hulls.Single();
         Assert.That(hull.DesignId, Is.EqualTo(design.UniqueID));
         Assert.That(hull.Name, Is.Not.Empty);
         Assert.That(hull.Mass, Is.EqualTo(design.MassPerUnit));
@@ -81,17 +83,20 @@ public class YardHoldsHullTests
         var colony = Colony(world, heavy.MassPerUnit, light.MassPerUnit);
         Complete(world, colony, light);
         Complete(world, colony, heavy);
-        string lightName = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Hulls
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var colonyIndustryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        string lightName = colonyIndustryAbilityDB.ProductionLines[LineId].Hulls
             .Single(hull => hull.DesignId == light.UniqueID).Name;
 
         new LaunchComplexProcessor().ProcessEntity(colony, 0);
 
-        var waiting = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Hulls;
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var waiting = industryAbilityDB.ProductionLines[LineId].Hulls;
         Assert.That(waiting.Select(hull => hull.DesignId), Is.EquivalentTo(new[] { light.UniqueID, heavy.UniqueID }));
         Assert.That(ShipCount(world), Is.EqualTo(0));
         var beforeFuel = YardLine(world, colony).Hulls;
-        Assert.That(beforeFuel.Single(hull => hull.DesignId == light.UniqueID).Reason, Is.EqualTo(LaunchComplexProcessor.NotEnoughFuel));
-        Assert.That(beforeFuel.Single(hull => hull.DesignId == heavy.UniqueID).Reason, Is.EqualTo(LaunchComplexProcessor.OverTonnage));
+        // A pad made without a design burns the default launch fuel, RP-1, and the reason names it.
+        Assert.That(beforeFuel.Single(hull => hull.DesignId == light.UniqueID).Reason, Is.EqualTo(LaunchComplexProcessor.NotEnoughOf("RP-1")));
+        Assert.That(beforeFuel.Single(hull => hull.DesignId == heavy.UniqueID).Reason, Does.StartWith(LaunchComplexProcessor.OverTonnage));
         var pads = YardView(world, colony).Pads;
         Assert.That(pads.Single().MaxTonnage, Is.EqualTo(light.MassPerUnit));
         Assert.That(pads.Single().Free, Is.True);
@@ -99,12 +104,15 @@ public class YardHoldsHullTests
         StockFuel(world, colony);
         new LaunchComplexProcessor().ProcessEntity(colony, 0);
 
-        var left = colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Hulls.Single();
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB2)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        var left = industryAbilityDB2.ProductionLines[LineId].Hulls.Single();
         Assert.That(left.DesignId, Is.EqualTo(heavy.UniqueID));
-        Assert.That(YardLine(world, colony).Hulls.Single().Reason, Is.EqualTo(LaunchComplexProcessor.OverTonnage));
+        Assert.That(YardLine(world, colony).Hulls.Single().Reason, Does.StartWith(LaunchComplexProcessor.OverTonnage));
         var ship = world.System.GetAllEntitiesWithDataBlob<ShipInfoDB>().Single();
-        Assert.That(ship.GetDataBlob<NameDB>().GetName(world.Faction.Id), Is.EqualTo(lightName));
-        Assert.That(ship.GetDataBlob<ShipInfoDB>().Design, Is.SameAs(light));
+        if (!ship.TryGetDataBlob<NameDB>(out var nameDB)) throw new KeyNotFoundException(nameof(NameDB));
+        Assert.That(nameDB.GetName(world.Faction.Id), Is.EqualTo(lightName));
+        if (!ship.TryGetDataBlob<ShipInfoDB>(out var shipInfoDB)) throw new KeyNotFoundException(nameof(ShipInfoDB));
+        Assert.That(shipInfoDB.Design, Is.SameAs(light));
     }
 
     [Test]
@@ -120,7 +128,8 @@ public class YardHoldsHullTests
         new LaunchComplexProcessor().ProcessManager(world.System, 0);
 
         Assert.That(ShipCount(world), Is.EqualTo(ships));
-        Assert.That(colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Hulls, Has.Count.EqualTo(1));
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        Assert.That(industryAbilityDB.ProductionLines[LineId].Hulls, Has.Count.EqualTo(1));
         Assert.That(YardLine(world, colony).Hulls.Single().Reason, Is.EqualTo(LaunchComplexProcessor.NoFreePad));
     }
 
@@ -135,14 +144,17 @@ public class YardHoldsHullTests
         var fits = translator.Translate(world.Faction, colony, new QueueIndustryJobCommand(
             colony.Id, LineId, design.UniqueID, 1, false, false));
         Assert.That(fits.Accepted, Is.True, fits.RejectionReason);
-        Assert.That(colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs, Has.Count.EqualTo(1));
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        Assert.That(industryAbilityDB.ProductionLines[LineId].Jobs, Has.Count.EqualTo(1));
 
-        colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].MaxVolume = design.MassPerUnit - 1;
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB2)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        industryAbilityDB2.ProductionLines[LineId].MaxVolume = design.MassPerUnit - 1;
         var refused = translator.Translate(world.Faction, colony, new QueueIndustryJobCommand(
             colony.Id, LineId, design.UniqueID, 1, false, false));
         Assert.That(refused.Accepted, Is.False);
         Assert.That(refused.RejectionReason, Does.Contain("slip"));
-        Assert.That(colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].Jobs, Has.Count.EqualTo(1));
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB3)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        Assert.That(industryAbilityDB3.ProductionLines[LineId].Jobs, Has.Count.EqualTo(1));
 
         var widget = new ComponentDesign
         {
@@ -154,30 +166,35 @@ public class YardHoldsHullTests
             CargoTypeID = "general-storage",
         };
         world.Info.IndustryDesigns[widget.UniqueID] = widget;
-        colony.GetDataBlob<IndustryAbilityDB>().ProductionLines[LineId].IndustryTypeRates["component-construction"] = 10;
+        if (!colony.TryGetDataBlob<IndustryAbilityDB>(out var industryAbilityDB4)) throw new KeyNotFoundException(nameof(IndustryAbilityDB));
+        industryAbilityDB4.ProductionLines[LineId].IndustryTypeRates["component-construction"] = 10;
         var componentJob = translator.Translate(world.Faction, colony, new QueueIndustryJobCommand(
             colony.Id, LineId, widget.UniqueID, 1, false, false));
-        Assert.That(componentJob.Accepted, Is.True, componentJob.RejectionReason);
+        Assert.That(componentJob.Accepted, Is.False);
+        Assert.That(componentJob.RejectionReason, Does.Contain("Shipyards build only ships"));
 
         var line = YardLine(world, colony);
         Assert.That(line.Constructibles.Single(item => item.DesignId == design.UniqueID).OverSlip, Is.True);
         Assert.That(line.Constructibles.Single(item => item.DesignId == design.UniqueID).SlipReason, Does.Contain("slip"));
-        Assert.That(line.Constructibles.Single(item => item.DesignId == widget.UniqueID).OverSlip, Is.False);
+        Assert.That(line.Constructibles.Select(item => item.DesignId), Does.Not.Contain(widget.UniqueID));
     }
 
     static void Complete(World world, Entity colony, ShipDesign design)
     {
         var job = new IndustryJob(world.Info, design.UniqueID);
         job.InitialiseJob(1, false);
-        design.OnConstructionComplete(colony, colony.GetDataBlob<CargoStorageDB>(), LineId, job, design);
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var cargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        design.OnConstructionComplete(colony, cargoStorageDB, LineId, job, design);
     }
 
     static void StockFuel(World world, Entity colony)
     {
-        world.Info.Data.Unlock("methalox");
-        var fuel = world.Info.Data.CargoGoods.GetAny("methalox");
+        // The pad's launch fuel (the default, RP-1): a launch burns only that.
+        world.Info.Data.Unlock("rp-1");
+        var fuel = world.Info.Data.CargoGoods.GetAny("rp-1");
         Assert.That(fuel, Is.Not.Null);
-        Assert.That(colony.GetDataBlob<CargoStorageDB>().AddCargoByUnit(fuel!, 2_000_000), Is.EqualTo(2_000_000));
+        if (!colony.TryGetDataBlob<CargoStorageDB>(out var colonyCargoStorageDB)) throw new KeyNotFoundException(nameof(CargoStorageDB));
+        Assert.That(colonyCargoStorageDB.AddCargoByUnit(fuel!, 2_000_000), Is.EqualTo(2_000_000));
     }
 
     static IndustryView YardView(World world, Entity colony)
@@ -220,7 +237,7 @@ public class YardHoldsHullTests
             new NameDB("Body"),
             new PositionDB(),
             new OrbitDB(),
-            MassVolumeDB.NewFromMassAndRadius_m(1e24, 6_000_000),
+            MassVolumeDB.NewFromMassAndRadius_m(6.565e24, 6_000_000), // Earth's climb to orbit: slip and pad ratings count as they are
         });
 
         var line = new IndustryAbilityDB.ProductionLine
@@ -247,8 +264,9 @@ public class YardHoldsHullTests
         var faction = FactionFactory.CreateFaction(Game, "Yard-" + Guid.NewGuid().ToString("N"));
         var system = new StarSystem();
         system.Initialize(Game, "Yard-" + Guid.NewGuid().ToString("N"), -1);
-        system.SetActivityState(SystemActivityState.Stasis);
-        return new World { System = system, Faction = faction, Info = faction.GetDataBlob<FactionInfoDB>() };
+        system.SetActivityStateInternal(SystemActivityState.Stasis);
+        if (!faction.TryGetDataBlob<FactionInfoDB>(out var factionInfoDB)) throw new KeyNotFoundException(nameof(FactionInfoDB));
+        return new World { System = system, Faction = faction, Info = factionInfoDB };
     }
 
     sealed class World

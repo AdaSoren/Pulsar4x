@@ -7,7 +7,7 @@ namespace Pulsar4X.Client.Interface.Menus;
 
 public class SaveGame : UniquePulsarGuiWindow<SaveGame>
 {
-    private string _filePath = Path.Combine(PulsarMainWindow.GetAppDataPath(), PulsarMainWindow.SavesPath);
+    private string _filePath = Path.Combine(PulsarMainWindow.GetAppDataPath() ?? "", PulsarMainWindow.SavesPath);
     private string _fileName = "savegame.sav";
     private string? _error;
 
@@ -15,11 +15,11 @@ public class SaveGame : UniquePulsarGuiWindow<SaveGame>
 
     internal static SaveGame GetInstance()
     {
-        if(_uiState.TryGetUniqueWindow<SaveGame>(out var window))
+        if(_uiState.WindowManager.TryGetUniqueWindow<SaveGame>(out var window))
         {
             return window;
         }
-        return _uiState.AddUniqueWindow(new SaveGame());
+        return _uiState.WindowManager.AddUniqueWindow(new SaveGame());
     }
 
     internal override void Display()
@@ -27,7 +27,7 @@ public class SaveGame : UniquePulsarGuiWindow<SaveGame>
         if (!IsActive)
             return;
 
-        bool accepted = FileDialog.DisplaySave(ref _filePath, ref _fileName, ref IsActive, _error);
+        bool accepted = FileDialog.DisplaySave(ref _filePath, ref _fileName, ref IsActive, FileDialogLocations.GameSave(), _error);
         if (!accepted)
         {
             if (!IsActive)
@@ -56,6 +56,6 @@ public class SaveGame : UniquePulsarGuiWindow<SaveGame>
 
     public void UpdateSaveName(string name)
     {
-        _fileName = name + ".sav";
+        _fileName = name + FileDialogLocations.SaveExtension;
     }
 }
